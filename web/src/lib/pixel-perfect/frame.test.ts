@@ -7,7 +7,9 @@ import {
   fitBox,
   gapsOf,
   markAt,
+  markHandle,
   placeReference,
+  resizeMark,
   rulerEnd,
   rulerLabel,
 } from "@/lib/pixel-perfect/frame"
@@ -123,5 +125,27 @@ describe("ruler", () => {
     [{ x: 0, y: 0 }, { x: 30, y: 40 }, 2.625, "30 × 40 px · ↗ 50 · 11.4 × 15.2 dp"],
   ])("%o to %o", (a, b, density, want) => {
     expect(rulerLabel(a, b, density)).toBe(want)
+  })
+})
+
+describe("mark handles", () => {
+  const m = { x: 100, y: 100, w: 200, h: 50 }
+  test.each([
+    [100, 100, "nw"],
+    [300, 150, "se"],
+    [200, 101, "n"],
+    [299, 120, "e"],
+    [102, 149, "sw"],
+    [200, 125, null],
+    [400, 125, null],
+  ])("%d, %d", (x, y, want) => {
+    expect(markHandle(m, x, y, 4)).toBe(want as ReturnType<typeof markHandle>)
+  })
+  test("resizing a side keeps the others", () => {
+    expect(resizeMark(m, "w", 80, 0)).toEqual({ x: 80, y: 100, w: 220, h: 50 })
+    expect(resizeMark(m, "s", 0, 200)).toEqual({ x: 100, y: 100, w: 200, h: 100 })
+  })
+  test("dragging past the opposite side flips it", () => {
+    expect(resizeMark(m, "ne", 50, 160)).toEqual({ x: 50, y: 150, w: 50, h: 10 })
   })
 })

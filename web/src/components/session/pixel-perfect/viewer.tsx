@@ -17,9 +17,13 @@ import {
   gapsOf,
   type Insets,
   type Mark,
+  type Handle,
+  handleCursor,
   markAt,
+  markHandle,
   type PadColor,
   type Point,
+  resizeMark,
   rulerEnd,
   rulerLabel,
   spanBox,
@@ -56,7 +60,7 @@ export type ViewerProps = {
 
 type Drag =
   | { kind: "move"; index: number; dx: number; dy: number }
-  | { kind: "resize"; index: number; ax: number; ay: number }
+  | { kind: "resize"; index: number; handle: Handle; orig: Mark }
   | { kind: "new"; ax: number; ay: number; index: number | null }
   | { kind: "pan"; x: number; y: number; cx: number; cy: number }
   | { kind: "ruler"; a: Point }
@@ -102,7 +106,6 @@ export function Viewer(p: ViewerProps) {
   const [grid, setGrid] = useState(loadGrid)
   const [ruler, setRuler] = useState(false)
   const [measure, setMeasure] = useState<{ a: Point; b: Point } | null>(null)
-  const [panning, setPanning] = useState(false)
   const size = p.size
   const { screen, reference, inverted, opacity, blend, padding, image, color, showPadding, marks, selected } = p
   const density = p.density ?? null
@@ -278,7 +281,36 @@ export function Viewer(p: ViewerProps) {
   }
 
   const editable = !!p.onMarks
-  const slop = scale ? 8 / scale : 0
+  const slop = scale ? 6 / scale : 0
+
+  /** The selected mark's handle under the point first, then any mark's. */
+  const handleAt = (x: number, y: number) => {
+    if (!editable) return null
+    const order = selected !== null ? [selected, ...marks.keys()] : [...marks.keys()].toReversed()
+    for (const i of order) {
+      const m = marks[i]
+      const h = m ? markHandle(m, x, y, slop) : null
+      if (m && h) return { index: i, handle: h, mark: m }
+    }
+    return null
+  }
+
+  const cursorAt = (x: number, y: number) => {
+    const d = drag.current
+    if (d?.kind === "pan") return "grabbing"
+    if (space.current) return "grab"
+    if (d?.kind === "move") return "move"
+    if (d?.kind === "resize") return handleCursor[d.handle]
+    if (ruler || d) return "crosshair"
+    const h = handleAt(x, y)
+    if (h) return handleCursor[h.handle]
+    if (markAt(marks, x, y) >= 0) return editable ? "move" : "pointer"
+    return editable ? "crosshair" : "grab"
+  }
+
+  const setCursor = (cursor: string) => {
+    if (display.current && display.current.style.cursor !== cursor) display.current.style.cursor = cursor
+  }
 
   const onDown = (e: PointerEvent) => {
     if (!size || !scale) return
@@ -287,7 +319,7 @@ export function Viewer(p: ViewerProps) {
     if (e.button === 1 || (e.button === 0 && space.current)) {
       e.preventDefault()
       drag.current = { kind: "pan", x: vx, y: vy, cx, cy }
-      setPanning(true)
+      setCursor("grabbing")
       return
     }
     if (e.button !== 0) return
@@ -297,9 +329,11 @@ export function Viewer(p: ViewerProps) {
       setMeasure({ a, b: a })
       return
     }
-    const sel = selected !== null ? marks[selected] : undefined
-    if (editable && sel && Math.abs(x - (sel.x + sel.w)) <= slop && Math.abs(y - (sel.y + sel.h)) <= slop) {
-      drag.current = { kind: "resize", index: selected!, ax: sel.x, ay: sel.y }
+    const h = handleAt(x, y)
+    if (h) {
+      p.onSelect?.(h.index)
+      drag.current = { kind: "resize", index: h.index, handle: h.handle, orig: h.mark }
+      setCursor(handleCursor[h.handle])
       return
     }
     const i = markAt(marks, x, y)
@@ -312,13 +346,14 @@ export function Viewer(p: ViewerProps) {
     if (editable) drag.current = { kind: "new", ax: x, ay: y, index: null }
     else {
       drag.current = { kind: "pan", x: vx, y: vy, cx, cy }
-      setPanning(true)
+      setCursor("grabbing")
     }
   }
 
   const onMove = (e: PointerEvent) => {
     const { x, y, vx, vy } = point(e)
     const d = drag.current
+    setCursor(cursorAt(x, y))
     if (d?.kind === "pan") {
       hideLens()
       if (!size) return
@@ -344,9 +379,8 @@ export function Viewer(p: ViewerProps) {
       next[d.index] = clampMark({ ...m, x: x - d.dx, y: y - d.dy }, size)
       p.onMarks(next, d.index)
     } else if (d.kind === "resize") {
-      const m = marks[d.index]
-      if (!m) return
-      next[d.index] = clampMark({ ...m, ...spanBox(d.ax, d.ay, x, y) }, size)
+      if (!marks[d.index]) return
+      next[d.index] = clampMark(resizeMark(d.orig, d.handle, clamp(x, 0, size.w), clamp(y, 0, size.h)), size)
       p.onMarks(next, d.index)
     } else {
       const span = spanBox(d.ax, d.ay, clamp(x, 0, size.w), clamp(y, 0, size.h))
@@ -361,12 +395,13 @@ export function Viewer(p: ViewerProps) {
     }
   }
 
-  const onUp = () => {
+  const onUp = (e: PointerEvent) => {
     if (drag.current?.kind === "ruler" && measure && measure.a.x === measure.b.x && measure.a.y === measure.b.y) {
       setMeasure(null)
     }
-    if (drag.current?.kind === "pan") setPanning(false)
     drag.current = null
+    const { x, y } = point(e)
+    setCursor(cursorAt(x, y))
   }
 
   const toggleGrid = () => {
@@ -390,7 +425,7 @@ export function Viewer(p: ViewerProps) {
       e.preventDefault()
       if (!space.current) {
         space.current = true
-        setPanning(true)
+        if (!drag.current) setCursor("grab")
       }
       return
     }
@@ -427,12 +462,11 @@ export function Viewer(p: ViewerProps) {
   const onKeyUp = (e: KeyboardEvent) => {
     if (e.key === " ") {
       space.current = false
-      if (drag.current?.kind !== "pan") setPanning(false)
+      if (!drag.current) setCursor(editable || ruler ? "crosshair" : "grab")
     }
   }
 
   const pct = Math.round(scale * (typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) * 100)
-  const cursor = panning ? "cursor-grab" : ruler || editable ? "cursor-crosshair" : "cursor-grab"
 
   return (
     <div className={cn("flex min-h-0 min-w-0", p.className)}>
@@ -444,12 +478,11 @@ export function Viewer(p: ViewerProps) {
         onKeyUp={onKeyUp}
         onBlur={() => {
           space.current = false
-          setPanning(false)
         }}
       >
         <canvas
           ref={display}
-          className={cn("absolute inset-0 size-full touch-none", cursor)}
+          className={cn("absolute inset-0 size-full touch-none", editable ? "cursor-crosshair" : "cursor-grab")}
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}

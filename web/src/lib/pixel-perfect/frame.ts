@@ -218,11 +218,64 @@ export function drawMarks(ctx: Ctx, marks: Mark[], k: number, unit: number, sele
       ctx.fillStyle = "#fff"
       ctx.strokeStyle = `rgb(${markColor})`
       ctx.lineWidth = unit * 1.5
-      ctx.fillRect((m.x + m.w) * k - hs / 2, (m.y + m.h) * k - hs / 2, hs, hs)
-      ctx.strokeRect((m.x + m.w) * k - hs / 2, (m.y + m.h) * k - hs / 2, hs, hs)
+      for (const [hx, hy] of handlePoints(m)) {
+        ctx.fillRect(hx * k - hs / 2, hy * k - hs / 2, hs, hs)
+        ctx.strokeRect(hx * k - hs / 2, hy * k - hs / 2, hs, hs)
+      }
     }
   })
   ctx.restore()
+}
+
+export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"
+
+function handlePoints(m: Box): [number, number][] {
+  const [x0, y0, x1, y1, xm, ym] = [m.x, m.y, m.x + m.w, m.y + m.h, m.x + m.w / 2, m.y + m.h / 2]
+  return [
+    [x0, y0],
+    [xm, y0],
+    [x1, y0],
+    [x1, ym],
+    [x1, y1],
+    [xm, y1],
+    [x0, y1],
+    [x0, ym],
+  ]
+}
+
+/** The edge or corner of a mark within slop of the point, corners first; null when none is. */
+export function markHandle(m: Box, x: number, y: number, slop: number): Handle | null {
+  const inX = x >= m.x - slop && x <= m.x + m.w + slop
+  const inY = y >= m.y - slop && y <= m.y + m.h + slop
+  if (!inX || !inY) return null
+  const n = Math.abs(y - m.y) <= slop
+  const s = Math.abs(y - (m.y + m.h)) <= slop
+  const w = Math.abs(x - m.x) <= slop
+  const e = Math.abs(x - (m.x + m.w)) <= slop
+  const v = n ? "n" : s ? "s" : ""
+  const h = w ? "w" : e ? "e" : ""
+  return v || h ? ((v + h) as Handle) : null
+}
+
+/** The mark with the dragged edge or corner moved to the point; it may flip over the opposite side. */
+export function resizeMark(m: Mark, handle: Handle, x: number, y: number): Mark {
+  let [x0, y0, x1, y1] = [m.x, m.y, m.x + m.w, m.y + m.h]
+  if (handle.includes("w")) x0 = x
+  if (handle.includes("e")) x1 = x
+  if (handle.includes("n")) y0 = y
+  if (handle.includes("s")) y1 = y
+  return { ...m, ...spanBox(x0, y0, x1, y1) }
+}
+
+export const handleCursor: Record<Handle, string> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
 }
 
 /** Lines between the source pixels of a picture magnified z times, from (x0, y0) on the canvas. */
