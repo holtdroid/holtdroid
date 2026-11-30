@@ -88,8 +88,8 @@ func (c *CA) GetCert(name string) (*tls.Certificate, error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: serial(),
 		Subject:      pkix.Name{CommonName: name, Organization: []string{"Holtdroid"}},
-		NotBefore:    now.Add(-48 * time.Hour),
-		NotAfter:     now.Add(365 * 24 * time.Hour),
+		NotBefore:    now.Add(-24 * time.Hour),
+		NotAfter:     now.Add(7 * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

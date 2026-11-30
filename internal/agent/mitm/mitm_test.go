@@ -491,6 +491,9 @@ func TestAndroidName(t *testing.T) {
 	if _, err := cert.Verify(x509.VerifyOptions{DNSName: "example.com", Roots: roots}); err != nil {
 		t.Fatal(err)
 	}
+	if d := cert.NotAfter.Sub(cert.NotBefore); d > 30*24*time.Hour {
+		t.Fatalf("leaf validity %v exceeds Chromium's limit", d)
+	}
 }
 
 func TestMessageListsAreEmptied(t *testing.T) {

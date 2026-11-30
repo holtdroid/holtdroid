@@ -5968,7 +5968,10 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   `/data/misc/user/*/cacerts-added`: Chrome on Android checks servers
   against its own root store and ignores system CAs it doesn't know, but
   trusts user-added ones (checked live: without them Chrome showed "Your
-  connection is not private"). Turning it off stops
+  connection is not private"). Leaf certificates are valid for 8 days
+  (`-24h` to `+7d`): Android treats system-store CAs as known roots, so
+  Chromium/WebView rejects longer leaves with `ERR_CERT_VALIDITY_TOO_LONG`
+  (`-213`, 200 days since March 2026 and tightening further). Turning it off stops
   decrypting new connections; the CA stays trusted until the session ends.
   Apps that pin certificates or trust only their own CAs in a network
   security config refuse the proxy's certificate: their connections fail
@@ -6083,7 +6086,7 @@ on real apps, and each part had its own failure modes and settings.
 - **Marked areas instead of found differences**: rectangles drawn by hand, moved, resized by any edge or corner,
   deleted and noted; the cursor shows what a drag will do. They
   live in the browser until saved with a recording or exported.
-- **Export is one large PNG**, four tiles a row: the device with padding and marks, the reference, the difference
+- **Export is one large JPEG** (quality 0.92 — PNG ran ~35 MiB), four tiles a row: the device with padding and marks, the reference, the difference
   and the inverted reference at 50%; the reference over the device at 25, 50, 75 and 100%; the difference blend at
   the same steps; and every mark magnified with the pixel grid, under the logo.
 - **Comparisons are saved into the recording**, not compared on it: `POST …/recording/pixel-perfect` stores the
