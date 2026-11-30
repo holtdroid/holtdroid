@@ -341,6 +341,10 @@ func (f *Frida) loadUserScripts(sess *frida.Session, pid int) {
 				log.Warn("user script error", "description", m.Description)
 			case "log":
 				log.Info("user script", "message", m.Payload)
+			case "send":
+				if p, ok := m.Payload.(map[string]any); ok && p["holtdroid"] == "console" {
+					log.Info("user script", "level", p["level"], "message", p["message"])
+				}
 			}
 		})
 		if err := script.Load(); err != nil {

@@ -4,8 +4,15 @@ const scope = globalThis as Record<string, unknown>
 scope.Java = Java
 
 let tag = "frida"
+type Level = "i" | "w" | "e"
 
-function logcat(level: "i" | "w" | "e", message: string) {
+function format(data: unknown[]) {
+  return data.map((d) => (typeof d === "string" ? d : (JSON.stringify(d) ?? String(d)))).join(" ")
+}
+
+function emit(level: Level, data: unknown[]) {
+  const message = format(data)
+  send({ holtdroid: "console", level, message })
   if (!Java.available) {
     return
   }
@@ -15,22 +22,12 @@ function logcat(level: "i" | "w" | "e", message: string) {
   })
 }
 
-function format(data: unknown[]) {
-  return data.map((d) => (typeof d === "string" ? d : (JSON.stringify(d) ?? String(d)))).join(" ")
-}
-
-const original = { log: console.log, warn: console.warn, error: console.error }
-console.log = (...data: unknown[]) => {
-  original.log(...data)
-  logcat("i", format(data))
-}
-console.warn = (...data: unknown[]) => {
-  original.warn(...data)
-  logcat("w", format(data))
-}
-console.error = (...data: unknown[]) => {
-  original.error(...data)
-  logcat("e", format(data))
+scope.console = {
+  log: (...data: unknown[]) => emit("i", data),
+  info: (...data: unknown[]) => emit("i", data),
+  debug: (...data: unknown[]) => emit("i", data),
+  warn: (...data: unknown[]) => emit("w", data),
+  error: (...data: unknown[]) => emit("e", data),
 }
 
 rpc.exports = {
@@ -40,7 +37,7 @@ rpc.exports = {
     try {
       ;(0, eval)(source)
     } catch (e) {
-      console.error(`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
+      emit("e", [`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`])
     }
     return {}
   },
