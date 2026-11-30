@@ -3,6 +3,7 @@ import type { Adb } from "@yume-chan/adb"
 import {
   ActivityIcon,
   AppWindowIcon,
+  BrushCleaningIcon,
   CpuIcon,
   MemoryStickIcon,
   DatabaseIcon,
@@ -146,10 +147,8 @@ function AppActions({
   const client = useMemo(() => agentClient(provider, id), [provider, id])
   const pkg = session.package
   const action = useMutation({
-    mutationFn: (a: "restart" | "reinstall") =>
-      unwrap(client.POST("/v1/app/{action}", { params: { path: { action: a } } })),
-    onSuccess: (_, a) =>
-      toast(a === "reinstall" ? "Reinstalling the app" : appRunning ? "Restarting the app" : "Starting the app"),
+    mutationFn: (a: AppAction) => unwrap(client.POST("/v1/app/{action}", { params: { path: { action: a } } })),
+    onSuccess: (_, a) => toast(actionToast(a, appRunning)),
     onError: (e) => toast.error("Action failed", { description: e.message }),
   })
   const appData = useAppData()
@@ -180,6 +179,30 @@ function AppActions({
       >
         Installs this build again from scratch; its data is cleared
       </Row>
+      <Row
+        selected={false}
+        busy={action.isPending && action.variables === "clear-data"}
+        disabled={busy}
+        icon={EraserIcon}
+        title="Clear data"
+        onClick={() => {
+          if (window.confirm(`Clear all data of ${pkg}? The app starts again fresh.`)) action.mutate("clear-data")
+        }}
+      >
+        Wipes its storage and starts it again; the build stays installed
+      </Row>
+      {session.capabilities?.root && (
+        <Row
+          selected={false}
+          busy={action.isPending && action.variables === "clear-cache"}
+          disabled={busy}
+          icon={BrushCleaningIcon}
+          title="Clear cache"
+          onClick={() => action.mutate("clear-cache")}
+        >
+          Empties its cache and compiled code, keeps its data, and starts it again
+        </Row>
+      )}
       {appData.data?.enabled && session.capabilities?.appData !== false && (
         <Row
           selected={false}
@@ -206,6 +229,21 @@ function AppActions({
   )
 }
 
+type AppAction = "restart" | "reinstall" | "clear-data" | "clear-cache"
+
+function actionToast(a: AppAction, running: boolean) {
+  switch (a) {
+    case "reinstall":
+      return "Reinstalling the app"
+    case "clear-data":
+      return "Clearing the app's data"
+    case "clear-cache":
+      return "Clearing the app's cache"
+    default:
+      return running ? "Restarting the app" : "Starting the app"
+  }
+}
+
 function AdbActions({ adb, pkg }: { adb: Adb; pkg: string }) {
   const command = useMutation({
     mutationFn: ({ cmd }: { cmd: string; done: string }) => run(adb, cmd),
@@ -225,19 +263,6 @@ function AdbActions({ adb, pkg }: { adb: Adb; pkg: string }) {
         onClick={() => command.mutate({ cmd: `am force-stop ${shq(pkg)}`, done: "App stopped" })}
       >
         Kills it, like Settings › Force stop
-      </Row>
-      <Row
-        selected={false}
-        disabled={command.isPending}
-        icon={EraserIcon}
-        title="Clear data"
-        onClick={() => {
-          if (window.confirm(`Clear all data of ${pkg}? The app is stopped and starts fresh.`)) {
-            command.mutate({ cmd: `pm clear ${shq(pkg)}`, done: "App data cleared" })
-          }
-        }}
-      >
-        Wipes its storage and stops it; the build stays installed
       </Row>
     </>
   )

@@ -30,6 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description restart starts the app again (or a closed one); reinstall uninstalls it, clearing its data, and installs the build again; clear-data clears its data with pm clear and clear-cache empties its cache/ and code_cache/ (400 without root), then each starts it again. The app runs instrumented again as at launch. */
         post: operations["appAction"];
         delete?: never;
         options?: never;
@@ -637,6 +638,23 @@ export interface paths {
         post: operations["startWebDriver"];
         /** @description Closes the WebDriver session, if any. */
         delete: operations["stopWebDriver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/webdriver/app/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs an app action (as POST /v1/app/{action}) and waits for it, then reattaches the open WebDriver session to the restarted app under the same session id: chrome is started again by chromedriver, Holtdroid WebView opens its first page again, an app's WebView is waited for. 400 without an open WebDriver session or, for clear-cache, without root. */
+        post: operations["resetWebDriverApp"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1859,7 +1877,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                action: "restart" | "reinstall";
+                action: "restart" | "reinstall" | "clear-data" | "clear-cache";
             };
             cookie?: never;
         };
@@ -3337,6 +3355,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    resetWebDriverApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action: "restart" | "reinstall" | "clear-data" | "clear-cache";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDriverSession"];
+                };
             };
             /** @description Error */
             default: {

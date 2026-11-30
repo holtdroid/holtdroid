@@ -64,6 +64,7 @@ export function MarkerPin({
   left,
   flip,
   open,
+  highlighted,
   editable,
   onOpen,
   onChange,
@@ -75,6 +76,8 @@ export function MarkerPin({
   /** open to the left of the time, near the end of the timeline */
   flip?: boolean
   open: boolean
+  /** the marker a link pointed at, drawn above the others with a ring */
+  highlighted?: boolean
   editable: boolean
   onOpen: (open: boolean) => void
   onChange: (next: RecordingMarker) => void
@@ -88,6 +91,7 @@ export function MarkerPin({
         className={cn(
           "absolute top-0 flex flex-col hover:z-10 focus-within:z-10",
           flip ? "-translate-x-[calc(100%-1px)] items-end" : "-translate-x-px items-start",
+          highlighted && "z-10",
         )}
         style={{ left: `${p}%`, maxWidth: `min(10rem, ${flip ? p : 100 - p}%)` }}
       >
@@ -101,6 +105,7 @@ export function MarkerPin({
               flip ? "rounded-[6px_6px_0_6px]" : "rounded-[6px_6px_6px_0]",
               m.soft,
               open && "ring-1 ring-current",
+              highlighted && "ring-2 ring-current ring-offset-1 ring-offset-background",
             )}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onOpen(!open)}

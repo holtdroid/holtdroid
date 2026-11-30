@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -21,6 +22,7 @@ type webDriver struct {
 	session string
 	url     string
 	last    contract.WebDriverStart
+	resets  []contract.AppAction
 }
 
 func (d *device) StartWebDriver(_ context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
@@ -43,6 +45,18 @@ func (d *device) StartWebDriver(_ context.Context, in contract.WebDriverStart) (
 		}
 	}
 	return contract.WebDriverSession{SessionID: w.session, Capabilities: caps}, nil
+}
+
+func (d *device) ResetWebDriverApp(_ context.Context, action contract.AppAction) (contract.WebDriverSession, error) {
+	w := &d.wd
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.session == "" {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: no WebDriver session is open on this device", contract.ErrInvalid)
+	}
+	w.resets = append(w.resets, action)
+	w.url = "about:blank"
+	return contract.WebDriverSession{SessionID: w.session, Capabilities: map[string]any{"browserName": "chrome"}}, nil
 }
 
 func (d *device) StopWebDriver(context.Context) error {
@@ -137,4 +151,16 @@ func (p *Provider) ScriptsURL(id string) string {
 		return ""
 	}
 	return d.scripts
+}
+
+// WebDriverAppResets are the app actions run under a session's WebDriver
+// session, in order.
+func (p *Provider) WebDriverAppResets(id string) []contract.AppAction {
+	d, err := p.device(id)
+	if err != nil {
+		return nil
+	}
+	d.wd.mu.Lock()
+	defer d.wd.mu.Unlock()
+	return slices.Clone(d.wd.resets)
 }

@@ -186,6 +186,7 @@ export function Timeline({
   time,
   lanes,
   markers,
+  highlight,
   editable,
   editing,
   onEditing,
@@ -196,6 +197,8 @@ export function Timeline({
   time: number
   lanes: Lanes
   markers: RecordingMarker[]
+  /** the marker a link pointed at */
+  highlight?: string
   editable: boolean
   editing: string | null
   onEditing: (id: string | null) => void
@@ -261,6 +264,7 @@ export function Timeline({
             left={(m.t / Math.max(1, duration)) * 100}
             flip={pinFlips(m.t, duration)}
             open={editing === m.id}
+            highlighted={highlight === m.id}
             editable={editable}
             onOpen={(open) => {
               if (open) onSeek(m.t)

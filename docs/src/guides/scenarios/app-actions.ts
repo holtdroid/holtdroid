@@ -70,9 +70,9 @@ export default {
       target: "app-clear",
       set: { dataCleared: true },
       text: {
-        en: "Clear data wipes everything the app stored, as after a fresh install, without reinstalling.",
-        ru: "Clear data стирает всё, что приложение сохранило, как после новой установки, но без переустановки.",
-        uk: "Clear data стирає все, що застосунок зберіг, як після нового встановлення, але без перевстановлення.",
+        en: "Clear data wipes everything the app stored and starts it again, as after a fresh install, without reinstalling.",
+        ru: "Clear data стирает всё, что приложение сохранило, и запускает его заново, как после новой установки, но без переустановки.",
+        uk: "Clear data стирає все, що застосунок зберіг, і запускає його знову, як після нового встановлення, але без перевстановлення.",
       },
     },
     {

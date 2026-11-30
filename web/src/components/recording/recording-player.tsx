@@ -233,8 +233,9 @@ export function RecordingPlayer({
   }, [])
 
   useEffect(() => {
-    if (linked.t !== undefined) void player.seek(linked.t)
-  }, [player, linked])
+    const t = detail.markers.find((m) => m.id === linked.marker)?.t ?? linked.t
+    if (t !== undefined) void player.seek(t)
+  }, [player, linked, detail.markers])
   useEffect(() => player.update(manifest), [player, manifest])
   useEffect(() => player.setTouches(telemetry.touches), [player, telemetry])
   useEffect(() => player.setShowTouches(showTouches), [player, showTouches])
@@ -645,6 +646,7 @@ export function RecordingPlayer({
           time={state.time}
           lanes={lanes}
           markers={markers}
+          highlight={linked.marker}
           editable={own}
           editing={editing}
           onEditing={setEditing}

@@ -1,6 +1,10 @@
 package agent
 
 import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/holtdroid/holtdroid/internal/contract"
@@ -29,5 +33,35 @@ func TestWebViewVersion(t *testing.T) {
 		if got != want {
 			t.Errorf("%q: got %q, want %q", out, got, want)
 		}
+	}
+}
+
+func TestWebDriverAlias(t *testing.T) {
+	var got []string
+	chromedriver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		_, _ = w.Write([]byte(`{"value":null}`))
+	}))
+	t.Cleanup(chromedriver.Close)
+	w := &WebDriver{log: slog.New(slog.DiscardHandler), addr: strings.TrimPrefix(chromedriver.URL, "http://"), alias: "first", session: "second"}
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/webdriver/session/first/url", http.StatusOK},
+		{http.MethodPost, "/webdriver/session/first/element", http.StatusOK},
+		{http.MethodGet, "/webdriver/session/second/url", http.StatusNotFound},
+		{http.MethodGet, "/webdriver/session/firstx/url", http.StatusNotFound},
+		{http.MethodDelete, "/webdriver/session/first", http.StatusOK},
+		{http.MethodGet, "/webdriver/session/first/url", http.StatusNotFound},
+	} {
+		rec := httptest.NewRecorder()
+		w.ServeHTTP(rec, httptest.NewRequest(c.method, c.path, nil))
+		if rec.Code != c.want {
+			t.Errorf("%s %s = %d, want %d", c.method, c.path, rec.Code, c.want)
+		}
+	}
+	if strings.Join(got, ",") != "GET /session/second/url,POST /session/second/element,DELETE /session/second" {
+		t.Fatalf("chromedriver saw %v", got)
 	}
 }

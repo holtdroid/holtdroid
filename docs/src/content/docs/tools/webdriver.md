@@ -139,20 +139,21 @@ Under `/wd/hub/session/{sessionId}/holtdroid/` a test reaches the device
 with the same token. The calls take and return plain JSON (not wrapped in
 `value`); an error is `{"status": …, "detail": "…"}`.
 
-| Call                                                | What                                                                                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET network`                                       | VPN location, external IP and country                                                                                                |
-| `PUT network/location` `{"location": "pl"}`         | Switch the VPN location                                                                                                              |
-| `GET`, `PATCH device`                               | Device settings. `{"networkProfile": "subway"}` emulates a bad network, `"full"` turns it off; `{"networkRegion": {…}}` a region     |
-| `GET`, `PUT dns`                                    | DNS rewrites and the TTL limit                                                                                                       |
-| `POST dns/flush`                                    | Clear Android's DNS cache                                                                                                            |
-| `GET dns/log?after={id}`                            | DNS queries newer than a cursor: `{"items": […], "last": 42}`; pass `last` as the next `after`                                       |
-| `GET connections?since={RFC 3339 time}`             | Connections open now or closed since then: host, address, port, VPN location, CDN edge, bytes; `addresses` says where each server is |
-| `GET screenshot`                                    | The whole screen as PNG, system dialogs included                                                                                     |
-| `GET ui`                                            | The native views on the screen                                                                                                       |
-| `GET`, `POST clipboard`                             | The device's clipboard, `{"text": "…"}`                                                                                              |
-| `POST markers` `{"kind": "start", "label": "…"}`    | A marker on the recording, see below                                                                                                 |
-| `GET recording`, `POST recording` `{"share": true}` | The session's recording: `{active, id, url, share}`; the POST makes a public link                                                    |
+| Call                                                                     | What                                                                                                                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET network`                                                            | VPN location, external IP and country                                                                                                |
+| `PUT network/location` `{"location": "pl"}`                              | Switch the VPN location                                                                                                              |
+| `GET`, `PATCH device`                                                    | Device settings. `{"networkProfile": "subway"}` emulates a bad network, `"full"` turns it off; `{"networkRegion": {…}}` a region     |
+| `GET`, `PUT dns`                                                         | DNS rewrites and the TTL limit                                                                                                       |
+| `POST dns/flush`                                                         | Clear Android's DNS cache                                                                                                            |
+| `GET dns/log?after={id}`                                                 | DNS queries newer than a cursor: `{"items": […], "last": 42}`; pass `last` as the next `after`                                       |
+| `GET connections?since={RFC 3339 time}`                                  | Connections open now or closed since then: host, address, port, VPN location, CDN edge, bytes; `addresses` says where each server is |
+| `GET screenshot`                                                         | The whole screen as PNG, system dialogs included                                                                                     |
+| `GET ui`                                                                 | The native views on the screen                                                                                                       |
+| `GET`, `POST clipboard`                                                  | The device's clipboard, `{"text": "…"}`                                                                                              |
+| `POST markers` `{"kind": "start", "label": "…"}`                         | A marker on the recording; the answer has links that open the recording at it, see below                                             |
+| `POST app/clear-data`, `app/clear-cache`, `app/restart`, `app/reinstall` | Clear the app's data or cache, restart or reinstall it; the WebDriver session stays open, see below                                  |
+| `GET recording`, `POST recording` `{"share": true}`                      | The session's recording: `{active, id, url, share}`; the POST makes a public link                                                    |
 
 DNS and connections need the session's VPN sidecar. A typical check of
 what the app talked to:
@@ -186,6 +187,23 @@ player; the label holds up to 120 characters.
 | `end`   | pin   | it ended, when pass or fail doesn't fit |
 | `note`  | star  | anything else worth coming back to      |
 
+The answer to `POST markers` links straight to that moment:
+
+```json
+{
+  "recording": "20261201T101500Z-…",
+  "marker": { "id": "b3556e5f", "t": 84200, "label": "CheckoutTest.paysInPoland: expected PLN", "icon": "bug" },
+  "url": "https://android.example.com/recordings/20261201T101500Z-…#t=84.2&marker=b3556e5f",
+  "share": "https://android.example.com/r/a592cd8e…#t=84.2&marker=b3556e5f"
+}
+```
+
+The player opens at the marker and highlights it on the timeline. `url`
+needs a portal account; `share` is there once the recording is shared
+(`POST recording {"share": true}`) and opens for anyone with the link, which
+suits a test dashboard. Put the failure marker's link into the test report
+and a failed test is one click away from the moment it failed.
+
 A recording keeps up to 200 markers.
 
 ## Several tests on one device
@@ -195,22 +213,39 @@ suite) can share one WebDriver session instead of starting a device per
 test:
 
 - keep one driver open across the class and quit it after the last test;
+- give each test a clean app with `POST app/clear-data`;
 - bracket each test with a `start` marker and a `pass` or `fail` marker, so
-  the recording reads as a list of tests;
-- reset what a test leaves behind before the next one: for a browser
-  `driver.manage().deleteAllCookies()`, clearing `localStorage` and
-  `sessionStorage`, or DevTools' `Storage.clearDataForOrigin`.
+  the recording reads as a list of tests.
+
+`app/clear-data` stops the app, clears its data (`pm clear`) and starts it
+again under the same instrumentation as at launch, so DevTools keep
+working. `app/clear-cache` empties only its cache and compiled code (needs
+a device with root), `app/restart` starts it cold and `app/reinstall`
+installs the build again. Each waits until the app is back and reattaches
+the WebDriver session to it under the same session id: Chrome is started
+again by chromedriver, Holtdroid WebView opens its first page again and an
+app's WebView is waited for. Pages opened before are gone, so call it before
+the test opens its first page. A Selenium DevTools connection opened before
+has to be opened again. The same actions are on the session page's App
+card, and for scripts at `POST /s/{provider}/{id}/v1/app/{action}` with an
+`api`-scoped token, where the app restarts but no WebDriver session is
+touched.
+
+For a browser that should keep its app but lose a test's traces, the
+lighter reset is `driver.manage().deleteAllCookies()`, clearing
+`localStorage` and `sessionStorage`, or DevTools'
+`Storage.clearDataForOrigin`.
 
 A session lives at most as long as the account's session limit allows and
 is stopped after the idle timeout; every WebDriver command and extension
-call counts as activity. Restarting or reinstalling the app ends the
-WebDriver session, so a test that needs a clean app starts a new session.
+call counts as activity.
 
 ## A JUnit 5 and Selenide integration
 
-The example keeps one device per test class, marks each test on the
-recording and adds the recording's link to an Allure report. It needs
-Selenide 7, Selenium 4, JUnit 5 and Allure; nothing else.
+The example keeps one device per test class, gives each test a clean app,
+marks each test on the recording and puts links to the test's start and to
+its failure into an Allure report. It needs Selenide 7, Selenium 4, JUnit 5
+and Allure; nothing else.
 
 A Selenide driver provider that opens Holtdroid sessions:
 
@@ -250,12 +285,15 @@ public final class Holtdroid {
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final String AUTH = "Basic " + Base64.getEncoder()
         .encodeToString(("ci:" + HoltdroidDriverProvider.TOKEN).getBytes(StandardCharsets.UTF_8));
+    private static final Pattern URL = Pattern.compile("\"url\":\"([^\"]+)\"");
+    private static final Pattern SHARE = Pattern.compile("\"share\":\"([^\"]+)\"");
 
     public static String call(String method, String path, String json) {
         var id = ((RemoteWebDriver) WebDriverRunner.getWebDriver()).getSessionId();
         var request = HttpRequest.newBuilder(URI.create(HoltdroidDriverProvider.HUB + "/session/" + id + "/holtdroid/" + path))
             .header("Authorization", AUTH)
             .header("Content-Type", "application/json")
+            .timeout(Duration.ofMinutes(3))
             .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json))
             .build();
         try {
@@ -265,17 +303,27 @@ public final class Holtdroid {
         }
     }
 
-    public static void marker(String kind, String label) {
-        call("POST", "markers", "{\"kind\":\"" + kind + "\",\"label\":" + quote(label) + "}");
+    /** Pins a marker now and returns the link that opens the recording at it (the public one once shared). */
+    public static String marker(String kind, String label) {
+        var answer = call("POST", "markers", "{\"kind\":\"" + kind + "\",\"label\":" + quote(label) + "}");
+        var share = SHARE.matcher(answer);
+        if (share.find()) return share.group(1);
+        var url = URL.matcher(answer);
+        return url.find() ? url.group(1) : null;
+    }
+
+    /** Clears the app's data and starts it again; the WebDriver session stays open. */
+    public static void clearApp() {
+        call("POST", "app/clear-data", null);
+    }
+
+    /** Makes the recording viewable without signing in, so marker links open from any dashboard. */
+    public static void shareRecording() {
+        call("POST", "recording", "{\"share\":true}");
     }
 
     public static void location(String location) {
         call("PUT", "network/location", "{\"location\":" + quote(location) + "}");
-    }
-
-    public static String recordingUrl() {
-        var recording = ((HasCapabilities) WebDriverRunner.getWebDriver()).getCapabilities().getCapability("holtdroid:recording");
-        return recording instanceof Map<?, ?> m ? String.valueOf(m.get("url")) : null;
     }
 
     private static String quote(String s) {
@@ -287,14 +335,19 @@ public final class Holtdroid {
 A JUnit 5 extension that marks every test and links the recording:
 
 ```java
-public class HoltdroidMarkers implements BeforeEachCallback, TestWatcher, AfterAllCallback {
+public class HoltdroidMarkers implements BeforeAllCallback, BeforeEachCallback, TestWatcher, AfterAllCallback {
+    @Override
+    public void beforeAll(ExtensionContext context) {
+        WebDriverRunner.getAndCheckWebDriver();
+        Holtdroid.shareRecording();
+    }
+
     @Override
     public void beforeEach(ExtensionContext context) {
-        WebDriverRunner.getAndCheckWebDriver();
-        Holtdroid.marker("start", testName(context));
-        var url = Holtdroid.recordingUrl();
-        if (url != null) {
-            Allure.link("Holtdroid recording", url);
+        Holtdroid.clearApp();
+        var start = Holtdroid.marker("start", testName(context));
+        if (start != null) {
+            Allure.link("Recording: test start", start);
         }
     }
 
@@ -305,7 +358,12 @@ public class HoltdroidMarkers implements BeforeEachCallback, TestWatcher, AfterA
 
     @Override
     public void testFailed(ExtensionContext context, Throwable cause) {
-        Holtdroid.marker("fail", testName(context) + ": " + cause.getMessage());
+        var failure = Holtdroid.marker("fail", testName(context) + ": " + cause.getMessage());
+        if (failure != null) {
+            Allure.link("Recording: failure", failure);
+            Allure.addAttachment("Holtdroid recording", "text/uri-list", failure);
+            System.out.println("Holtdroid recording at the failure: " + failure);
+        }
     }
 
     @Override
@@ -335,12 +393,6 @@ class CheckoutTest {
         Configuration.timeout = 10_000;
     }
 
-    @AfterEach
-    void cleanUp() {
-        Selenide.clearBrowserCookies();
-        Selenide.clearBrowserLocalStorage();
-    }
-
     @Test
     void paysInPoland() {
         Holtdroid.location("pl");
@@ -360,7 +412,12 @@ class CheckoutTest {
 ```
 
 `TestWatcher` runs after the test's `@AfterEach`, while the driver is still
-open, so the result marker lands right after the test. With JUnit's
+open, so the result marker lands right after the test. In the report a
+failed test carries **Recording: failure**, a link that opens the player at
+the failure, also as a `text/uri-list` attachment and in the console output
+for runners without Allure. The recording is shared once per class so the
+links open from a dashboard without a portal account; drop
+`shareRecording()` to keep them for signed-in people only. With JUnit's
 parallel execution each thread keeps its own driver and so its own device;
 the account's device limit caps how many run at once.
 

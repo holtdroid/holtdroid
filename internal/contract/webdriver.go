@@ -70,6 +70,32 @@ func registerWebDriver(api huma.API, a Agent, tags []string) {
 	}, func(ctx context.Context, _ *struct{}) (*struct{}, error) {
 		return nil, toHuma(a.StopWebDriver(ctx))
 	})
+	registerWebDriverApp(api, a, tags)
+}
+
+type webDriverAppInput struct {
+	Action AppAction `path:"action" enum:"restart,reinstall,clear-data,clear-cache"`
+}
+
+func registerWebDriverApp(api huma.API, a Agent, tags []string) {
+	huma.Register(api, huma.Operation{
+		OperationID: "resetWebDriverApp", Method: http.MethodPost, Path: "/v1/webdriver/app/{action}", Tags: tags,
+		Description: "Runs an app action (as POST /v1/app/{action}) and waits for it, then reattaches the open WebDriver session to the " +
+			"restarted app under the same session id: chrome is started again by chromedriver, Holtdroid WebView opens its first page again, " +
+			"an app's WebView is waited for. 400 without an open WebDriver session or, for clear-cache, without root.",
+	}, func(ctx context.Context, in *webDriverAppInput) (*body[WebDriverSession], error) {
+		s, err := a.ResetWebDriverApp(ctx, in.Action)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[WebDriverSession]{s}, nil
+	})
+}
+
+func (a *AgentClient) ResetWebDriverApp(ctx context.Context, action AppAction) (WebDriverSession, error) {
+	var s WebDriverSession
+	err := a.c.withTimeout(webDriverStartTimeout).do(ctx, http.MethodPost, "/v1/webdriver/app/"+string(action), nil, &s)
+	return s, err
 }
 
 func (a *AgentClient) StartWebDriver(ctx context.Context, in WebDriverStart) (WebDriverSession, error) {

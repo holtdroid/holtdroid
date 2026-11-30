@@ -298,6 +298,21 @@ func TestWebDriverExtensions(t *testing.T) {
 	if c := decode[WebDriverConnections](t, ext(http.MethodGet, "connections?since=2026-01-01T00:00:00Z", nil)); c.Items == nil || c.Addresses == nil {
 		t.Fatalf("connections = %+v", c)
 	}
+	id, _ := parseWDID(created.Value.SessionID)
+	for _, action := range []string{"clear-data", "clear-cache", "restart"} {
+		if rec := ext(http.MethodPost, "app/"+action, nil); rec.Code != http.StatusOK {
+			t.Fatalf("app %s: %d %s", action, rec.Code, rec.Body)
+		}
+	}
+	if got := h.provider.WebDriverAppResets(id.id); len(got) != 3 || got[0] != contract.AppClearData || got[1] != contract.AppClearCache {
+		t.Fatalf("app actions = %v", got)
+	}
+	if rec := ext(http.MethodGet, "app/clear-data", nil); rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET an app action: %d", rec.Code)
+	}
+	if rec := h.do(http.MethodGet, "/wd/hub/session/"+created.Value.SessionID+"/title", "ada", "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("the session after clearing the app: %d %s", rec.Code, rec.Body)
+	}
 	if rec := ext(http.MethodPost, "clipboard", map[string]string{"text": "hi"}); rec.Code != http.StatusNoContent {
 		t.Fatalf("clipboard: %d %s", rec.Code, rec.Body)
 	}
@@ -346,14 +361,26 @@ func TestWebDriverRecording(t *testing.T) {
 		return h.do(method, "/wd/hub/session/"+created.Value.SessionID+"/holtdroid/"+name, "ada", "", body)
 	}
 	time.Sleep(300 * time.Millisecond)
+	var failed WebDriverMarker
 	for _, m := range []map[string]any{
 		{"kind": "start", "label": "LoginTest.wrongPassword"},
 		{"kind": "fail", "label": strings.Repeat("expected <Welcome> but was <Error> ", 10)},
 		{"kind": "end", "label": "LoginTest.wrongPassword"},
 	} {
-		if rec := ext(http.MethodPost, "markers", m); rec.Code != http.StatusOK {
+		rec := ext(http.MethodPost, "markers", m)
+		if rec.Code != http.StatusOK {
 			t.Fatalf("marker %v: %d %s", m, rec.Code, rec.Body)
 		}
+		if m["kind"] == "fail" {
+			failed = decode[WebDriverMarker](t, rec)
+		}
+	}
+	if rec := ext(http.MethodPost, "markers", map[string]any{"kind": "note"}); !strings.Contains(rec.Body.String(), "&marker=") {
+		t.Fatalf("marker link escaped: %s", rec.Body)
+	}
+	if want := "https://android.example.com/recordings/" + id + "#t="; !strings.HasPrefix(failed.URL, want) ||
+		!strings.HasSuffix(failed.URL, "&marker="+failed.Marker.ID) || failed.Share != "" {
+		t.Fatalf("marker links = %+v", failed)
 	}
 	if rec := ext(http.MethodPost, "markers", map[string]any{"kind": "boom"}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown kind: %d", rec.Code)
@@ -369,13 +396,17 @@ func TestWebDriverRecording(t *testing.T) {
 	if again := decode[WebDriverRecording](t, ext(http.MethodGet, "recording", nil)); again.Share != shared.Share {
 		t.Fatalf("share link changed: %+v", again)
 	}
+	note := decode[WebDriverMarker](t, ext(http.MethodPost, "markers", map[string]any{"kind": "note", "label": "after sharing"}))
+	if !strings.HasPrefix(note.Share, shared.Share+"#t=") || note.Marker.Icon != "star" {
+		t.Fatalf("marker after sharing = %+v", note)
+	}
 
 	detail := decode[RecordingDetail](t, h.do(http.MethodGet, "/api/v1/recordings/"+id, "ada", "", nil))
 	var icons []string
 	for _, m := range detail.Markers {
 		icons = append(icons, m.Icon+":"+m.Label[:min(len(m.Label), 12)])
 	}
-	if strings.Join(icons, ",") != "flag:LoginTest,flag:LoginTest.wr,bug:expected <We,pin:LoginTest.wr" {
+	if strings.Join(icons, ",") != "flag:LoginTest,flag:LoginTest.wr,bug:expected <We,pin:LoginTest.wr,star:,star:after sharin" {
 		t.Fatalf("markers = %v", icons)
 	}
 	if l := detail.Markers[2].Label; len([]rune(l)) != 120 || !strings.HasSuffix(l, "…") {

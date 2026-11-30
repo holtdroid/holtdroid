@@ -494,6 +494,29 @@ func truncateRunes(s string, n int) string {
 	return s
 }
 
+// WebDriverMarker is a pinned marker with links that open the recording at
+// it: the portal's page and, once the recording is shared, the public one.
+type WebDriverMarker struct {
+	SessionMarker
+	URL   string `json:"url"`
+	Share string `json:"share,omitempty"`
+}
+
+func markerHash(m RecordingMarker) string {
+	return "#t=" + strconv.FormatFloat(float64(m.T)/1000, 'f', 1, 64) + "&marker=" + m.ID
+}
+
+func (s *Server) markerLinks(ctx context.Context, id wdID, m SessionMarker) WebDriverMarker {
+	base := strings.TrimRight(s.cfg.PublicURL, "/")
+	v := WebDriverMarker{SessionMarker: m, URL: base + "/recordings/" + m.Recording + markerHash(m.Marker)}
+	if _, sess, err := s.ownedSession(ctx, id.provider, id.id); err == nil {
+		if e, err := s.recordingEntry(ctx, recordingRef{userDir(sess.Owner), m.Recording}); err == nil && e.share != "" {
+			v.Share = base + "/r/" + e.share + markerHash(m.Marker)
+		}
+	}
+	return v
+}
+
 // WebDriverRecording is the recording of a WebDriver session: the portal's
 // page for it (signed in) and, once shared, a public link.
 type WebDriverRecording struct {
@@ -557,8 +580,7 @@ func (s *Server) webDriverRecording(w http.ResponseWriter, r *http.Request, id w
 		writeJSONError(w, httpStatus(err), err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	writeExtJSON(w, v)
 }
 
 type wdExtension struct {
@@ -585,6 +607,15 @@ func httpStatus(err error) int {
 		return se.GetStatus()
 	}
 	return http.StatusInternalServerError
+}
+
+// writeExtJSON writes an extension's answer; links keep their & as is, so
+// a client can take them out of the JSON without a JSON parser.
+func writeExtJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
@@ -627,11 +658,26 @@ func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id w
 			writeJSONError(w, httpStatus(err), err.Error())
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(m)
+		writeExtJSON(w, s.markerLinks(r.Context(), id, m))
 		return
 	case "recording":
 		s.webDriverRecording(w, r, id)
+		return
+	case "app/restart", "app/clear-data", "app/clear-cache", "app/reinstall":
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "POST an app action")
+			return
+		}
+		action := contract.AppAction(strings.TrimPrefix(name, "app/"))
+		c, err := s.agentClient(r.Context(), id.provider, id.id)
+		if err == nil {
+			_, err = c.ResetWebDriverApp(r.Context(), action)
+		}
+		if err != nil {
+			writeJSONError(w, httpStatus(err), err.Error())
+			return
+		}
+		writeExtJSON(w, map[string]string{"action": string(action)})
 		return
 	case "connections":
 		if r.Method != http.MethodGet {
@@ -718,8 +764,7 @@ func (s *Server) webDriverConnections(w http.ResponseWriter, r *http.Request, id
 		}
 	}
 	info := s.ipInfo(addrs)
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(WebDriverConnections{Items: l.Items, Database: info.Database, Addresses: info.Addresses})
+	writeExtJSON(w, WebDriverConnections{Items: l.Items, Database: info.Database, Addresses: info.Addresses})
 }
 
 func (s *Server) webDriverCommand(w http.ResponseWriter, r *http.Request) {

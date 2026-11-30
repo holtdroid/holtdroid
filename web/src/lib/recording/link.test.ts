@@ -26,3 +26,9 @@ test("a cache finding stays only with its tab", () => {
   expect(hash).toBe("#t=1&tab=cache&finding=buster%3AGET+https%3A%2F%2Fa.example%2Fx")
   expect(parseView(hash)).toEqual({ t: 1000, tab: "cache", finding: "buster:GET https://a.example/x" })
 })
+
+test("a link to a marker", () => {
+  const hash = viewHash({ t: 5400, marker: "29835494" })
+  expect(hash).toBe("#t=5.4&marker=29835494")
+  expect(parseView(hash)).toEqual({ t: 5400, marker: "29835494" })
+})

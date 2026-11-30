@@ -53,6 +53,7 @@ type Agent interface {
 	SetCamera(ctx context.Context, in SetCamera) (Camera, error)
 	StartWebDriver(ctx context.Context, in WebDriverStart) (WebDriverSession, error)
 	StopWebDriver(ctx context.Context) error
+	ResetWebDriverApp(ctx context.Context, action AppAction) (WebDriverSession, error)
 	MITMAgent
 }
 
@@ -62,6 +63,11 @@ type AppAction string
 const (
 	AppRestart   AppAction = "restart"
 	AppReinstall AppAction = "reinstall"
+	// AppClearData clears the app's data (pm clear) and starts it again.
+	AppClearData AppAction = "clear-data"
+	// AppClearCache empties the app's cache/ and code_cache/ (root) and
+	// starts it again.
+	AppClearCache AppAction = "clear-cache"
 )
 
 // DisplayUnsupportedCodec is the WebSocket close code of /display/scrcpy
@@ -77,7 +83,7 @@ type locationInput struct {
 }
 
 type appInput struct {
-	Action AppAction `path:"action" enum:"restart,reinstall"`
+	Action AppAction `path:"action" enum:"restart,reinstall,clear-data,clear-cache"`
 }
 
 type installInput struct {
@@ -253,6 +259,9 @@ func RegisterAgent(api huma.API, a Agent) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "appAction", Method: http.MethodPost, Path: "/v1/app/{action}", Tags: tags, DefaultStatus: http.StatusAccepted,
+		Description: "restart starts the app again (or a closed one); reinstall uninstalls it, clearing its data, and installs the build again; " +
+			"clear-data clears its data with pm clear and clear-cache empties its cache/ and code_cache/ (400 without root), then each starts it again. " +
+			"The app runs instrumented again as at launch.",
 	}, func(ctx context.Context, in *appInput) (*struct{}, error) {
 		return nil, toHuma(a.App(ctx, in.Action))
 	})

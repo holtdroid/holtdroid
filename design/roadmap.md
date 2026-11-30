@@ -218,6 +218,7 @@ locations, emulated networks, DNS and connections. Off by default
 - [x] Extensions under `/wd/hub/session/{sid}/holtdroid/`: network, location, device (network conditions), DNS, DNS log, connections with places, screenshot, ui, clipboard, markers; agent `GET /v1/dns/log` and `/v1/connections/log`; launch-time `network`, `region`, `dns`, `device`, `name`; checked live on 2026-11-30 (Chromium on the emulator: launch with `lte-good` and dark theme, switch to `pl`, `subway`, DNS log after example.com, connections with DB-IP places, a marker, a screenshot)
 - [x] Recording links (`holtdroid:recording`, `GET`/`POST holtdroid/recording` with share links) and test markers (`kind` start/pass/fail/skip/end/note); several tests per device as one session per class bracketed by markers
 - [x] Docs page "WebDriver (Selenium)" (`tools/webdriver`) in three languages with a JUnit 5 and Selenide example; contracts.md, architecture.md
+- [x] Links to a marker (`#t=…&marker=…` in the player, returned by `holtdroid/markers`) for test reports; `clear-data` and `clear-cache` app actions (agent, session page, `holtdroid/app/{action}` with the WebDriver session reattached under the same id)
 - [ ] Integration in the first consumer's suite
 
 ## Phase 4.15 — Frida scripts (decision #198)

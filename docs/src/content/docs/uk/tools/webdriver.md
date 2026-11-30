@@ -138,20 +138,21 @@ devTools.addListener(Network.responseReceived(), r -> System.out.println(r.getRe
 пристрою з тим самим токеном. Виклики приймають і повертають звичайний JSON
 (без обгортки `value`); помилка має вигляд `{"status": …, "detail": "…"}`.
 
-| Виклик                                              | Що                                                                                                                                      |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET network`                                       | VPN-локація, зовнішній IP і країна                                                                                                      |
-| `PUT network/location` `{"location": "pl"}`         | Змінити VPN-локацію                                                                                                                     |
-| `GET`, `PATCH device`                               | Налаштування пристрою. `{"networkProfile": "subway"}` емулює погану мережу, `"full"` вимикає її; `{"networkRegion": {…}}` — регіон      |
-| `GET`, `PUT dns`                                    | Підміни DNS і обмеження TTL                                                                                                             |
-| `POST dns/flush`                                    | Скинути DNS-кеш Android                                                                                                                 |
-| `GET dns/log?after={id}`                            | DNS-запити, новіші за курсор: `{"items": […], "last": 42}`; передайте `last` як наступний `after`                                       |
-| `GET connections?since={час RFC 3339}`              | З'єднання, відкриті зараз або закриті після цього часу: хост, адреса, порт, VPN-локація, CDN-edge, байти; `addresses` — де кожен сервер |
-| `GET screenshot`                                    | Увесь екран у PNG, разом із системними діалогами                                                                                        |
-| `GET ui`                                            | Нативні view на екрані                                                                                                                  |
-| `GET`, `POST clipboard`                             | Буфер обміну пристрою, `{"text": "…"}`                                                                                                  |
-| `POST markers` `{"kind": "start", "label": "…"}`    | Маркер на записі, див. нижче                                                                                                            |
-| `GET recording`, `POST recording` `{"share": true}` | Запис сесії: `{active, id, url, share}`; POST створює публічне посилання                                                                |
+| Виклик                                                                   | Що                                                                                                                                      |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET network`                                                            | VPN-локація, зовнішній IP і країна                                                                                                      |
+| `PUT network/location` `{"location": "pl"}`                              | Змінити VPN-локацію                                                                                                                     |
+| `GET`, `PATCH device`                                                    | Налаштування пристрою. `{"networkProfile": "subway"}` емулює погану мережу, `"full"` вимикає її; `{"networkRegion": {…}}` — регіон      |
+| `GET`, `PUT dns`                                                         | Підміни DNS і обмеження TTL                                                                                                             |
+| `POST dns/flush`                                                         | Скинути DNS-кеш Android                                                                                                                 |
+| `GET dns/log?after={id}`                                                 | DNS-запити, новіші за курсор: `{"items": […], "last": 42}`; передайте `last` як наступний `after`                                       |
+| `GET connections?since={час RFC 3339}`                                   | З'єднання, відкриті зараз або закриті після цього часу: хост, адреса, порт, VPN-локація, CDN-edge, байти; `addresses` — де кожен сервер |
+| `GET screenshot`                                                         | Увесь екран у PNG, разом із системними діалогами                                                                                        |
+| `GET ui`                                                                 | Нативні view на екрані                                                                                                                  |
+| `GET`, `POST clipboard`                                                  | Буфер обміну пристрою, `{"text": "…"}`                                                                                                  |
+| `POST markers` `{"kind": "start", "label": "…"}`                         | Маркер на записі; у відповіді посилання, що відкривають запис на ньому, див. нижче                                                      |
+| `POST app/clear-data`, `app/clear-cache`, `app/restart`, `app/reinstall` | Очистити дані чи кеш застосунку, перезапустити або перевстановити його; WebDriver-сесія лишається відкритою, див. нижче                 |
+| `GET recording`, `POST recording` `{"share": true}`                      | Запис сесії: `{active, id, url, share}`; POST створює публічне посилання                                                                |
 
 DNS і з'єднання потребують VPN-сайдкара сесії. Типова перевірка того, з ким
 спілкувався застосунок:
@@ -185,6 +186,23 @@ curl -s -u "ci:$HOLTDROID_TOKEN" "$X/connections?since=$SINCE" | jq -r '.items[]
 | `end`   | пін     | він закінчився, коли pass і fail не пасують |
 | `note`  | зірка   | щось інше, до чого варто повернутися        |
 
+Відповідь на `POST markers` веде просто в цей момент:
+
+```json
+{
+  "recording": "20261201T101500Z-…",
+  "marker": { "id": "b3556e5f", "t": 84200, "label": "CheckoutTest.paysInPoland: expected PLN", "icon": "bug" },
+  "url": "https://android.example.com/recordings/20261201T101500Z-…#t=84.2&marker=b3556e5f",
+  "share": "https://android.example.com/r/a592cd8e…#t=84.2&marker=b3556e5f"
+}
+```
+
+Плеєр відкривається на маркері й підсвічує його на шкалі. Для `url`
+потрібен акаунт у порталі; `share` з'являється, коли запис поширено
+(`POST recording {"share": true}`), і відкривається в будь-кого з
+посиланням — це зручно для панелі автотестів. Покладіть посилання маркера
+падіння у звіт, і тест, що впав, в одному кліку від моменту, де він упав.
+
 Запис вміщує до 200 маркерів.
 
 ## Кілька тестів на одному пристрої
@@ -194,22 +212,38 @@ curl -s -u "ci:$HOLTDROID_TOKEN" "$X/connections?since=$SINCE" | jq -r '.items[]
 
 - тримайте один драйвер відкритим на весь клас і закривайте після
   останнього тесту;
+- давайте кожному тесту чистий застосунок через `POST app/clear-data`;
 - обрамлюйте кожен тест маркером `start` і маркером `pass` або `fail`, тоді
-  запис читається як список тестів;
-- скидайте те, що лишив тест, перед наступним: для браузера
-  `driver.manage().deleteAllCookies()`, очищення `localStorage` і
-  `sessionStorage` або `Storage.clearDataForOrigin` у DevTools.
+  запис читається як список тестів.
+
+`app/clear-data` зупиняє застосунок, очищає його дані (`pm clear`) і запускає
+знову з тим самим інструментуванням, що й на старті, тож DevTools працюють
+далі. `app/clear-cache` очищає лише кеш і скомпільований код (потрібен
+пристрій із root), `app/restart` запускає застосунок з нуля, `app/reinstall`
+ставить збірку знову. Кожна дія чекає, поки застосунок підніметься, і
+перепідключає WebDriver-сесію до нього з тим самим id сесії: Chrome знову
+запускає chromedriver, Holtdroid WebView знову відкриває першу сторінку,
+WebView застосунку дочікуємося. Відкриті раніше сторінки зникають, тож
+викликайте її до того, як тест відкриє першу сторінку. З'єднання Selenium
+DevTools, відкрите раніше, треба відкрити знову. Ті самі дії є в картці App
+на сторінці сесії, а для скриптів — `POST /s/{provider}/{id}/v1/app/{action}`
+з токеном зі scope `api`; там застосунок перезапускається, а WebDriver-сесія
+не зачіпається.
+
+Якщо браузеру треба зберегти застосунок, але стерти сліди тесту, легше
+скидання — `driver.manage().deleteAllCookies()`, очищення `localStorage` і
+`sessionStorage` або `Storage.clearDataForOrigin` у DevTools.
 
 Сесія живе не довше, ніж дозволяє ліміт акаунта, і зупиняється після
 простою; кожна команда WebDriver і кожен виклик розширення вважаються
-активністю. Перезапуск або перевстановлення застосунку завершують
-WebDriver-сесію, тож тесту з чистим застосунком потрібна нова сесія.
+активністю.
 
 ## Інтеграція з JUnit 5 і Selenide
 
-Приклад тримає один пристрій на тестовий клас, позначає кожен тест на
-записі й додає посилання на запис у звіт Allure. Потрібні Selenide 7,
-Selenium 4, JUnit 5 і Allure — більше нічого.
+Приклад тримає один пристрій на тестовий клас, дає кожному тесту чистий
+застосунок, позначає кожен тест на записі й кладе у звіт Allure посилання на
+початок тесту та на його падіння. Потрібні Selenide 7, Selenium 4, JUnit 5 і
+Allure — більше нічого.
 
 Провайдер драйвера Selenide, що відкриває сесії Holtdroid:
 
@@ -249,12 +283,15 @@ public final class Holtdroid {
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final String AUTH = "Basic " + Base64.getEncoder()
         .encodeToString(("ci:" + HoltdroidDriverProvider.TOKEN).getBytes(StandardCharsets.UTF_8));
+    private static final Pattern URL = Pattern.compile("\"url\":\"([^\"]+)\"");
+    private static final Pattern SHARE = Pattern.compile("\"share\":\"([^\"]+)\"");
 
     public static String call(String method, String path, String json) {
         var id = ((RemoteWebDriver) WebDriverRunner.getWebDriver()).getSessionId();
         var request = HttpRequest.newBuilder(URI.create(HoltdroidDriverProvider.HUB + "/session/" + id + "/holtdroid/" + path))
             .header("Authorization", AUTH)
             .header("Content-Type", "application/json")
+            .timeout(Duration.ofMinutes(3))
             .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json))
             .build();
         try {
@@ -264,17 +301,27 @@ public final class Holtdroid {
         }
     }
 
-    public static void marker(String kind, String label) {
-        call("POST", "markers", "{\"kind\":\"" + kind + "\",\"label\":" + quote(label) + "}");
+    /** Pins a marker now and returns the link that opens the recording at it (the public one once shared). */
+    public static String marker(String kind, String label) {
+        var answer = call("POST", "markers", "{\"kind\":\"" + kind + "\",\"label\":" + quote(label) + "}");
+        var share = SHARE.matcher(answer);
+        if (share.find()) return share.group(1);
+        var url = URL.matcher(answer);
+        return url.find() ? url.group(1) : null;
+    }
+
+    /** Clears the app's data and starts it again; the WebDriver session stays open. */
+    public static void clearApp() {
+        call("POST", "app/clear-data", null);
+    }
+
+    /** Makes the recording viewable without signing in, so marker links open from any dashboard. */
+    public static void shareRecording() {
+        call("POST", "recording", "{\"share\":true}");
     }
 
     public static void location(String location) {
         call("PUT", "network/location", "{\"location\":" + quote(location) + "}");
-    }
-
-    public static String recordingUrl() {
-        var recording = ((HasCapabilities) WebDriverRunner.getWebDriver()).getCapabilities().getCapability("holtdroid:recording");
-        return recording instanceof Map<?, ?> m ? String.valueOf(m.get("url")) : null;
     }
 
     private static String quote(String s) {
@@ -286,14 +333,19 @@ public final class Holtdroid {
 Розширення JUnit 5, що позначає кожен тест і додає посилання на запис:
 
 ```java
-public class HoltdroidMarkers implements BeforeEachCallback, TestWatcher, AfterAllCallback {
+public class HoltdroidMarkers implements BeforeAllCallback, BeforeEachCallback, TestWatcher, AfterAllCallback {
+    @Override
+    public void beforeAll(ExtensionContext context) {
+        WebDriverRunner.getAndCheckWebDriver();
+        Holtdroid.shareRecording();
+    }
+
     @Override
     public void beforeEach(ExtensionContext context) {
-        WebDriverRunner.getAndCheckWebDriver();
-        Holtdroid.marker("start", testName(context));
-        var url = Holtdroid.recordingUrl();
-        if (url != null) {
-            Allure.link("Holtdroid recording", url);
+        Holtdroid.clearApp();
+        var start = Holtdroid.marker("start", testName(context));
+        if (start != null) {
+            Allure.link("Recording: test start", start);
         }
     }
 
@@ -304,7 +356,12 @@ public class HoltdroidMarkers implements BeforeEachCallback, TestWatcher, AfterA
 
     @Override
     public void testFailed(ExtensionContext context, Throwable cause) {
-        Holtdroid.marker("fail", testName(context) + ": " + cause.getMessage());
+        var failure = Holtdroid.marker("fail", testName(context) + ": " + cause.getMessage());
+        if (failure != null) {
+            Allure.link("Recording: failure", failure);
+            Allure.addAttachment("Holtdroid recording", "text/uri-list", failure);
+            System.out.println("Holtdroid recording at the failure: " + failure);
+        }
     }
 
     @Override
@@ -334,12 +391,6 @@ class CheckoutTest {
         Configuration.timeout = 10_000;
     }
 
-    @AfterEach
-    void cleanUp() {
-        Selenide.clearBrowserCookies();
-        Selenide.clearBrowserLocalStorage();
-    }
-
     @Test
     void paysInPoland() {
         Holtdroid.location("pl");
@@ -359,7 +410,12 @@ class CheckoutTest {
 ```
 
 `TestWatcher` спрацьовує після `@AfterEach` тесту, поки драйвер ще
-відкритий, тож маркер результату лягає одразу після тесту. При паралельному
+відкритий, тож маркер результату лягає одразу після тесту. У звіті тест, що
+впав, має **Recording: failure** — посилання, що відкриває плеєр на падінні;
+воно ж лежить вкладенням `text/uri-list` і у виводі консолі для раннерів без
+Allure. Запис поширюється раз на клас, щоб посилання відкривалися з панелі
+автотестів без акаунта в порталі; приберіть `shareRecording()`, щоб вони
+відкривалися лише після входу. При паралельному
 запуску JUnit у кожного потоку свій драйвер, а отже свій пристрій; скільки
 їх працює одночасно, обмежує ліміт пристроїв акаунта.
 

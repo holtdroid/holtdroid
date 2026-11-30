@@ -46,8 +46,10 @@ type WebDriver struct {
 	cmd      *exec.Cmd
 	major    string
 	addr     string
+	alias    string
 	session  string
 	debugger string
+	start    contract.WebDriverStart
 }
 
 func NewWebDriver(dev Device, pkg, serial, adb, cacheDir string, hc *http.Client, log *slog.Logger) *WebDriver {
@@ -90,12 +92,50 @@ func openCommand(pkg string, o contract.WebViewOpen) string {
 	return strings.Join(args, " ")
 }
 
+// Start opens the device's WebDriver session. Its id stays the one the
+// client knows even when Reattach replaces chromedriver's session behind it.
 func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.session != "" {
+	if w.alias != "" {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: a WebDriver session is open on this device", contract.ErrBusy)
 	}
+	s, err := w.open(ctx, in)
+	if err != nil {
+		return s, err
+	}
+	w.alias, w.start = s.SessionID, in
+	w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
+	return s, nil
+}
+
+// Current is what the open WebDriver session was started with.
+func (w *WebDriver) Current() (contract.WebDriverStart, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.start, w.alias != ""
+}
+
+// Reattach opens a new chromedriver session for the same WebDriver session,
+// after the app was restarted or cleared and the old one lost its browser.
+func (w *WebDriver) Reattach(ctx context.Context) (contract.WebDriverSession, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.alias == "" {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: no WebDriver session is open on this device", contract.ErrInvalid)
+	}
+	_ = w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
+	s, err := w.open(ctx, w.start)
+	if err != nil {
+		w.alias, w.session, w.debugger = "", "", ""
+		return s, err
+	}
+	w.log.Info("webdriver session reattached", "session", w.alias, "chromedriver", w.session)
+	s.SessionID = w.alias
+	return s, nil
+}
+
+func (w *WebDriver) open(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
 	target := cmp.Or(in.Target, contract.WebDriverChrome)
 	major, err := w.milestone(ctx, target)
 	if err != nil {
@@ -144,22 +184,21 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 	if resp.Value.SessionID == "" {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: chromedriver: %s", contract.ErrInvalid, strings.ReplaceAll(resp.Value.Message[:min(len(resp.Value.Message), 600)], "\n", " "))
 	}
-	w.session = resp.Value.SessionID
+	w.session, w.debugger = resp.Value.SessionID, ""
 	if o, ok := resp.Value.Capabilities["goog:chromeOptions"].(map[string]any); ok {
 		w.debugger, _ = o["debuggerAddress"].(string)
 	}
-	w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
 	return contract.WebDriverSession{SessionID: resp.Value.SessionID, Capabilities: resp.Value.Capabilities}, nil
 }
 
 func (w *WebDriver) Stop(ctx context.Context) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.session == "" {
+	if w.alias == "" {
 		return nil
 	}
 	err := w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
-	w.session, w.debugger = "", ""
+	w.alias, w.session, w.debugger = "", "", ""
 	return err
 }
 
@@ -167,20 +206,21 @@ func (w *WebDriver) Stop(ctx context.Context) error {
 // frees the device for the next one.
 func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
-	addr, session, debugger := w.addr, w.session, w.debugger
+	addr, alias, session, debugger := w.addr, w.alias, w.session, w.debugger
 	w.mu.Unlock()
 	rest := strings.TrimPrefix(r.URL.Path, contract.AgentWebDriverPath)
-	if session != "" && debugger != "" && rest == "/cdp/"+session {
+	if alias != "" && debugger != "" && rest == "/cdp/"+alias {
 		w.serveCDP(rw, r, debugger)
 		return
 	}
-	if addr == "" || session == "" || !strings.HasPrefix(rest, "/session/"+session) {
+	tail, ok := strings.CutPrefix(rest, "/session/"+alias)
+	if addr == "" || alias == "" || !ok || (tail != "" && !strings.HasPrefix(tail, "/")) {
 		rw.Header().Set("Content-Type", "application/json")
 		rw.WriteHeader(http.StatusNotFound)
 		_, _ = rw.Write([]byte(`{"value":{"error":"invalid session id","message":"no such WebDriver session on this device","stacktrace":""}}`))
 		return
 	}
-	if r.Method == http.MethodDelete && rest == "/session/"+session {
+	if r.Method == http.MethodDelete && tail == "" {
 		_ = w.Stop(r.Context())
 		rw.Header().Set("Content-Type", "application/json")
 		_, _ = rw.Write([]byte(`{"value":null}`))
@@ -188,7 +228,7 @@ func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	rp := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
 		pr.SetURL(&url.URL{Scheme: "http", Host: addr})
-		pr.Out.URL.Path, pr.Out.URL.RawPath = rest, ""
+		pr.Out.URL.Path, pr.Out.URL.RawPath = "/session/"+session+tail, ""
 		pr.Out.Host = addr
 	}}
 	rp.ServeHTTP(rw, r)

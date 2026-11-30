@@ -558,7 +558,19 @@ func (a *Agent) handle(ctx context.Context, req appRequest, apk *string) error {
 		return a.export(req.export)
 	}
 	a.kill(ctx)
-	if req.action != contract.AppReinstall {
+	switch req.action {
+	case contract.AppClearData:
+		if _, err := a.dev.Shell(ctx, "pm clear "+a.cfg.Package); err != nil {
+			a.log.Warn("clear the app's data", "err", err)
+		}
+		return nil
+	case contract.AppClearCache:
+		if _, err := a.dev.Shell(ctx, fmt.Sprintf(clearCacheScript, a.cfg.Package)); err != nil {
+			a.log.Warn("clear the app's cache", "err", err)
+		}
+		return nil
+	case contract.AppReinstall:
+	default:
 		return nil
 	}
 	a.setStatus(contract.StateInstalling, "Reinstalling the APK")
@@ -976,8 +988,30 @@ func (a *Agent) followLocationGeo(ctx context.Context, location string) {
 	}
 }
 
+var errNoRoot = fmt.Errorf("%w: clearing the cache needs root on the device", contract.ErrInvalid)
+
 func (a *Agent) App(_ context.Context, action contract.AppAction) error {
+	if action == contract.AppClearCache && !a.cfg.Root {
+		return errNoRoot
+	}
 	return a.request(appRequest{action: action})
+}
+
+// runApp runs an app action and waits until the app is up again.
+func (a *Agent) runApp(ctx context.Context, action contract.AppAction) error {
+	if action == contract.AppClearCache && !a.cfg.Root {
+		return errNoRoot
+	}
+	done := make(chan error, 1)
+	if err := a.request(appRequest{action: action, done: done}); err != nil {
+		return err
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (a *Agent) Install(ctx context.Context, req contract.Install) error {
@@ -1078,36 +1112,53 @@ func (a *Agent) SetCamera(ctx context.Context, in contract.SetCamera) (contract.
 	return a.cam.Set(ctx, in)
 }
 
+const clearCacheScript = `for r in /data/data/%[1]s /data/user_de/0/%[1]s; do rm -rf "$r/cache/"* "$r/code_cache/"* 2>/dev/null; done; true`
+
 func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
 	if a.Status(ctx).State != contract.StateReady {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: the device is not ready", contract.ErrInvalid)
 	}
-	if in.Target == contract.WebDriverApp && in.Link != "" {
-		cmd := "am start -W -a android.intent.action.VIEW -d " + shellQuote(in.Link) + " -p " + shellQuote(a.cfg.Package)
-		if _, err := a.dev.Shell(ctx, cmd); err != nil {
-			return contract.WebDriverSession{}, err
-		}
-	}
-	if in.Target == contract.WebDriverApp && a.currentApp() == nil {
-		done := make(chan error, 1)
-		if err := a.request(appRequest{action: contract.AppRestart, done: done}); err != nil {
-			return contract.WebDriverSession{}, err
-		}
-		select {
-		case err := <-done:
-			if err != nil {
-				return contract.WebDriverSession{}, err
-			}
-		case <-ctx.Done():
-			return contract.WebDriverSession{}, ctx.Err()
-		}
-	}
-	if in.Target == contract.WebDriverApp {
-		if err := a.waitForPage(ctx, cmp.Or(in.Process, a.cfg.Package)); err != nil {
-			return contract.WebDriverSession{}, err
-		}
+	if err := a.prepareApp(ctx, in); err != nil {
+		return contract.WebDriverSession{}, err
 	}
 	return a.webdrv.Start(ctx, in)
+}
+
+// prepareApp gets an app target's WebView page up: its deep link, the app
+// started when it is closed, and a page to attach to.
+func (a *Agent) prepareApp(ctx context.Context, in contract.WebDriverStart) error {
+	if in.Target != contract.WebDriverApp {
+		return nil
+	}
+	if in.Link != "" {
+		cmd := "am start -W -a android.intent.action.VIEW -d " + shellQuote(in.Link) + " -p " + shellQuote(a.cfg.Package)
+		if _, err := a.dev.Shell(ctx, cmd); err != nil {
+			return err
+		}
+	}
+	if a.currentApp() == nil {
+		if err := a.runApp(ctx, contract.AppRestart); err != nil {
+			return err
+		}
+	}
+	return a.waitForPage(ctx, cmp.Or(in.Process, a.cfg.Package))
+}
+
+// ResetWebDriverApp restarts, clears or reinstalls the app under an open
+// WebDriver session and reattaches the session to it, so a test suite gets
+// a clean app between tests without a new device.
+func (a *Agent) ResetWebDriverApp(ctx context.Context, action contract.AppAction) (contract.WebDriverSession, error) {
+	start, ok := a.webdrv.Current()
+	if !ok {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: no WebDriver session is open on this device", contract.ErrInvalid)
+	}
+	if err := a.runApp(ctx, action); err != nil {
+		return contract.WebDriverSession{}, err
+	}
+	if err := a.prepareApp(ctx, start); err != nil {
+		return contract.WebDriverSession{}, err
+	}
+	return a.webdrv.Reattach(ctx)
 }
 
 // waitForPage waits until process shows a WebView page chromedriver can

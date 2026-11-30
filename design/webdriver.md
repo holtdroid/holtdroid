@@ -203,19 +203,20 @@ Agent API endpoint, audited as the UI's calls are (`session.location`,
 `session.clipboard`); errors are `{status, detail}`, 404 for an unknown
 name and 405 for a method the route doesn't take.
 
-| Method and path                    | What                                                                                                                                                                       | Agent                                |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `GET network`                      | `{location, externalIp, country, route}`                                                                                                                                   | `GET /v1/network`                    |
-| `PUT network/location`             | `{location}`: switch the VPN location mid-test                                                                                                                             | `PUT /v1/network/location`           |
-| `GET`/`PATCH device`               | `DeviceState` / any `DeviceSettings`; bad network is `{networkProfile}` (`full` turns it off), a region `{networkRegion}`                                                  | `GET`/`PATCH /v1/device`             |
-| `GET`/`PUT dns`, `POST dns/flush`  | rewrites and TTL, clearing Android's cache                                                                                                                                 | `/v1/dns`, `/v1/dns/flush`           |
-| `GET dns/log?after={id}`           | `{items, last}`: queries newer than `after` (the last 2000 kept); `last` is the next cursor                                                                                | **new** `GET /v1/dns/log`            |
-| `GET connections?since={RFC 3339}` | `{items, database, addresses}`: open connections and the ones that closed at or after `since`, with the api's DB-IP place of each address                                  | **new** `GET /v1/connections/log`    |
-| `GET screenshot`                   | PNG of the whole screen                                                                                                                                                    | `GET /v1/device/screenshot`          |
-| `GET ui`                           | native views (system dialogs over a WebView)                                                                                                                               | `GET /v1/device/ui`                  |
-| `GET`/`POST clipboard`             | `{text}`                                                                                                                                                                   | `/v1/clipboard`                      |
-| `POST markers`                     | `{label, kind?, icon?}` at this moment on the running recording; `kind` `start`, `pass`, `fail`, `skip`, `end`, `note` gives the icon (flag, check, bug, alert, pin, star) | api `POST …/recording/markers` logic |
-| `GET`/`POST recording`             | `{active, id, url, share}`: the recording, its portal page and, after `POST {share: true}`, its public `/r/{token}` link                                                   | api recordings and share logic       |
+| Method and path                                          | What                                                                                                                                                                       | Agent                                     |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `GET network`                                            | `{location, externalIp, country, route}`                                                                                                                                   | `GET /v1/network`                         |
+| `PUT network/location`                                   | `{location}`: switch the VPN location mid-test                                                                                                                             | `PUT /v1/network/location`                |
+| `GET`/`PATCH device`                                     | `DeviceState` / any `DeviceSettings`; bad network is `{networkProfile}` (`full` turns it off), a region `{networkRegion}`                                                  | `GET`/`PATCH /v1/device`                  |
+| `GET`/`PUT dns`, `POST dns/flush`                        | rewrites and TTL, clearing Android's cache                                                                                                                                 | `/v1/dns`, `/v1/dns/flush`                |
+| `GET dns/log?after={id}`                                 | `{items, last}`: queries newer than `after` (the last 2000 kept); `last` is the next cursor                                                                                | **new** `GET /v1/dns/log`                 |
+| `GET connections?since={RFC 3339}`                       | `{items, database, addresses}`: open connections and the ones that closed at or after `since`, with the api's DB-IP place of each address                                  | **new** `GET /v1/connections/log`         |
+| `GET screenshot`                                         | PNG of the whole screen                                                                                                                                                    | `GET /v1/device/screenshot`               |
+| `GET ui`                                                 | native views (system dialogs over a WebView)                                                                                                                               | `GET /v1/device/ui`                       |
+| `GET`/`POST clipboard`                                   | `{text}`                                                                                                                                                                   | `/v1/clipboard`                           |
+| `POST markers`                                           | `{label, kind?, icon?}` at this moment on the running recording; `kind` `start`, `pass`, `fail`, `skip`, `end`, `note` gives the icon (flag, check, bug, alert, pin, star) | api `POST …/recording/markers` logic      |
+| `POST app/{restart\|reinstall\|clear-data\|clear-cache}` | a clean app between tests: the action runs, then the WebDriver session is reattached under the same id                                                                     | **new** `POST /v1/webdriver/app/{action}` |
+| `GET`/`POST recording`                                   | `{active, id, url, share}`: the recording, its portal page and, after `POST {share: true}`, its public `/r/{token}` link                                                   | api recordings and share logic            |
 
 A test takes `last` (DNS) or the time (connections) before an action and
 reads what happened after it. Without a VPN sidecar DNS and connections
@@ -226,14 +227,22 @@ The new session's capabilities also carry `holtdroid:recording`
 
 ## Several tests on one device
 
+Marker answers carry `url` (and `share` once the recording is shared):
+the recording page with `#t={seconds}&marker={id}`, which the player
+reads to seek to the marker and highlight it. Tests put the failure
+marker's link into their report.
+
 A device takes about half a minute to start, so the documented pattern
 keeps one WebDriver session per test class (or suite) and brackets each test
 with markers: `start` with the test's name, then `pass` or `fail` with the
 assertion's message. The recording then reads as a list of tests, and the
 share link goes into the test report. State between tests is reset from the
-test (cookies, storage, DevTools' `Storage.clearDataForOrigin`); there is no
-app-restart extension, since restarting or reinstalling the app ends the
-WebDriver session. A recording keeps up to 200 markers. The public page
+test with `POST app/clear-data` (or `clear-cache`, `restart`,
+`reinstall`): the agent runs the app action, then opens a new chromedriver
+session with the same start parameters and keeps answering to the session
+id the client knows, so the test goes on with the same driver. Pages and a
+DevTools connection opened before are gone. Lighter resets (cookies,
+storage, DevTools' `Storage.clearDataForOrigin`) stay with the test. A recording keeps up to 200 markers. The public page
 `tools/webdriver` has a JUnit 5 and Selenide example (a driver provider, a
 small client for the extensions and an extension that sets the markers and
 adds the recording link to Allure).
