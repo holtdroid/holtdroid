@@ -2,12 +2,17 @@ import { DownloadIcon, ShieldCheckIcon } from "lucide-react"
 import { useMemo, useRef, useState } from "react"
 import { type DevToolsEntry, sessionBase } from "@/api/client"
 import { Chip, NetworkView } from "@/components/recording/devtools-view"
+import { type Clocks, ClocksContext, PlayheadContext } from "@/components/recording/json-view"
 import { CachePanel } from "@/components/session/cache-panel"
+import { HttpsLimits } from "@/components/session/https-limits"
 import { LiveToolbar } from "@/components/session/live-toolbar"
 import { SocketsPanel } from "@/components/session/sockets-panel"
+import { useDevice } from "@/components/session/use-device"
 import { useMITM, useMITMFlow, useSetMITM } from "@/components/session/use-mitm"
 import { Switch } from "@/components/ui/switch"
 import { useEventSource } from "@/hooks/use-event-source"
+import { useNow } from "@/hooks/use-now"
+import { wallClock } from "@/lib/format"
 import { rebase } from "@/lib/mitm"
 import { DevToolsLog } from "@/lib/recording/devtools"
 import { cn } from "@/lib/utils"
@@ -64,13 +69,13 @@ export function MITMPanel({ provider, id }: { provider: string; id: string }) {
             {v.label}
           </Chip>
         ))}
-        <label
-          className="ml-auto flex cursor-pointer items-center gap-2 px-2 text-xs select-none"
-          title="Installs this session's CA into Android's system store and decrypts new HTTPS connections. Apps that pin their certificates fail while it is on."
-        >
+        <label className="ml-auto flex cursor-pointer items-center gap-2 pl-2 text-xs select-none">
           <Switch checked={inspect} disabled={set.isPending} onCheckedChange={(v) => set.mutate(v)} size="sm" />
           Decrypt HTTPS
         </label>
+        <span className="pr-2">
+          <HttpsLimits />
+        </span>
         <a href={`${base}/v1/mitm/ca.pem`} download className={link} title="This session's CA certificate">
           <ShieldCheckIcon className="size-3.5" />
           CA
@@ -119,13 +124,25 @@ function MITMRequests({ provider, id }: { provider: string; id: string }) {
   const timer = useRef<number | undefined>(undefined)
   const lastSeq = useRef(0)
   const origin = useRef<number | undefined>(undefined)
+  const [base, setBase] = useState<number>()
+  const device = useDevice(provider, id)
+  const now = useNow(1000)
 
   const flush = () => {
     timer.current = undefined
     const add = pending.current
     pending.current = []
+    setBase(origin.current)
     setLines((prev) => [...prev, ...add].slice(-maxRequests))
   }
+
+  const offset = device.data?.timeOffset ?? 0
+  const zone = device.data?.timeZone
+  const startedAt = base ?? now
+  const clocks = useMemo<Clocks>(
+    () => ({ startedAt, offsetAt: () => offset, zoneAt: () => zone, label: (t) => wallClock(startedAt + t) }),
+    [startedAt, offset, zone],
+  )
 
   useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/mitm/live`, {
     line: (e) => {
@@ -175,7 +192,17 @@ function MITMRequests({ provider, id }: { provider: string; id: string }) {
         {log.requests.length} requests
       </LiveToolbar>
       <div className="flex min-h-0 flex-1 flex-col">
-        <NetworkView log={log} time={Number.POSITIVE_INFINITY} onSeek={() => {}} picked={picked} onPick={setPicked} />
+        <ClocksContext value={clocks}>
+          <PlayheadContext value={now - startedAt}>
+            <NetworkView
+              log={log}
+              time={Number.POSITIVE_INFINITY}
+              onSeek={() => {}}
+              picked={picked}
+              onPick={setPicked}
+            />
+          </PlayheadContext>
+        </ClocksContext>
       </div>
     </div>
   )

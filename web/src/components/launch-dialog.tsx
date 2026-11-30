@@ -28,6 +28,7 @@ import { WebViewChoice } from "@/components/launch/webview-choice"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { HttpsLimits } from "@/components/session/https-limits"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -676,13 +677,10 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                   rememberInspectHttps(v === true)
                 }}
               />
-              <Label
-                htmlFor="launch-inspect-https"
-                className="font-normal"
-                title="Installs the session's own CA so the MITM tab shows HTTPS too. Apps that pin their certificates can't connect while it is on; it can be turned on and off in the session"
-              >
+              <Label htmlFor="launch-inspect-https" className="font-normal">
                 Decrypt HTTPS
               </Label>
+              <HttpsLimits />
             </div>
           )}
           {scriptGaps.length > 0 && (

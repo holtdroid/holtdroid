@@ -75,8 +75,8 @@ export const rememberSaveAppData = (save: boolean) => write(saveAppDataKey, save
 
 const inspectHttpsKey = "holtdroid:inspect-https"
 
-/** Whether sessions start with the traffic proxy decrypting HTTPS (decision #199). */
-export const inspectHttpsPreference = () => read(inspectHttpsKey) === "1"
+/** Whether sessions start with the traffic proxy decrypting HTTPS (decision #199); on until turned off. */
+export const inspectHttpsPreference = () => read(inspectHttpsKey) !== "0"
 
 export const rememberInspectHttps = (on: boolean) => write(inspectHttpsKey, on ? "1" : "0")
 

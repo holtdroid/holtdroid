@@ -5984,10 +5984,13 @@ always on, with the switch deciding only whether HTTPS is decrypted.
 HTTPS only when decryption is on; pass-through costs one extra local hop.
 DNS and Routes stay separate tools: the proxy can't answer or rewrite DNS
 and sees only TCP 80/443, while Routes covers every connection and where
-its servers are. go-mitmproxy keeps every WebSocket message of a connection
-in memory until it closes, so a chatty socket that lives for hours grows the
-agent; if that bites, the agent trims it through the library's hooks or a
-fork. Rewrite rules, breakpoints and replay are not built yet.
+its servers are. go-mitmproxy keeps every WebSocket message and SSE event
+of a connection in a list until it closes; the agent empties those lists in
+its message hooks, under the library's unexported mutex reached through
+reflection (a test fails if a library update renames it), so a socket that
+lives for hours costs nothing. The launch dialog turns decryption on by
+default (an info icon names what it breaks); the API and WebDriver keep it
+off unless asked. Rewrite rules, breakpoints and replay are not built yet.
 
 ## 200. Technical accounts: users without sign-in, with admin-issued tokens
 

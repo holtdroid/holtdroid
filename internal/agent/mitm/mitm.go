@@ -13,11 +13,13 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/lqqyt2423/go-mitmproxy/cert"
 	"github.com/lqqyt2423/go-mitmproxy/proxy"
@@ -342,13 +344,47 @@ func (a *addon) WebSocketStart(f *proxy.Flow) {
 	a.p.sink.Socket(contract.DevToolsSocket{ID: f.Id.String(), URL: u.String(), State: "open", Status: http.StatusSwitchingProtocols})
 }
 
+// WebSocketMessage hands on the flow's new messages and empties its list,
+// which go-mitmproxy would otherwise keep until the socket closes. The list
+// is guarded by an unexported mutex, reached through reflection.
 func (a *addon) WebSocketMessage(f *proxy.Flow) {
-	ms := f.WebSocket.Messages
-	if len(ms) == 0 {
+	ws := f.WebSocket
+	mu := mutexOf(ws)
+	if mu == nil {
 		return
 	}
-	m := ms[len(ms)-1]
-	a.p.sink.Frame(f.Id.String(), m.FromClient, m.Type, m.Content)
+	mu.Lock()
+	ms := slices.Clone(ws.Messages)
+	clear(ws.Messages)
+	ws.Messages = ws.Messages[:0]
+	mu.Unlock()
+	for _, m := range ms {
+		a.p.sink.Frame(f.Id.String(), m.FromClient, m.Type, m.Content)
+	}
+}
+
+// SSEMessage drops the events go-mitmproxy collects for a streamed
+// response; the proxy doesn't keep them.
+func (a *addon) SSEMessage(f *proxy.Flow) {
+	sse := f.SSE
+	if mu := mutexOf(sse); mu != nil {
+		mu.Lock()
+		clear(sse.Events)
+		sse.Events = sse.Events[:0]
+		mu.Unlock()
+	}
+}
+
+// mutexOf returns the unexported mu field of *WebSocketData or *SSEData.
+func mutexOf[T any](v *T) *sync.Mutex {
+	if v == nil {
+		return nil
+	}
+	f := reflect.ValueOf(v).Elem().FieldByName("mu")
+	if !f.IsValid() || f.Type() != reflect.TypeFor[sync.Mutex]() {
+		return nil
+	}
+	return (*sync.Mutex)(unsafe.Pointer(f.UnsafeAddr())) //nolint:gosec // the library's own lock over its message list
 }
 
 func (a *addon) WebSocketEnd(f *proxy.Flow) {

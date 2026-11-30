@@ -31,7 +31,7 @@ Each session has its own certificate authority, made when the session
 starts and kept only in its agent's memory. Without it the proxy can't read
 HTTPS:
 
-- **Decrypt HTTPS off** (the default): plain HTTP and `ws://` sockets are
+- **Decrypt HTTPS off**: plain HTTP and `ws://` sockets are
   shown in full; each HTTPS connection passes through untouched and shows as
   one `CONNECT` line with its host, address and times.
 - **Decrypt HTTPS on**: the agent installs the session's CA into Android's
@@ -41,8 +41,11 @@ HTTPS:
   or restarted. Turning it off again passes new connections through; the CA
   stays trusted until the session ends.
 
-Turn it on in the launch dialog (**Decrypt HTTPS**, remembered by your
-browser, also for quick launches) or with the switch in the tab. The
+The launch dialog has **Decrypt HTTPS** on by default; your browser
+remembers when you turn it off, also for quick launches. The switch in the
+tab turns it on and off during the session, and the info icon next to both
+lists what it can break. Launches through the API or WebDriver decrypt only
+with `inspectHttps: true`. The
 switch's neighbours download the session's **CA** certificate and a **HAR**
 of the kept requests with their bodies.
 
@@ -98,5 +101,3 @@ sockets through DevTools, so nothing is there twice; their console stays.
   media and fonts, aren't kept.
 - HTTPS to a bare IP address without a server name gets a certificate that
   apps reject.
-- The library keeps every message of an open WebSocket in memory until it
-  closes, so a busy socket that stays open for hours grows the agent.

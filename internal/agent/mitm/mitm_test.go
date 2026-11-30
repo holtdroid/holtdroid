@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/lqqyt2423/go-mitmproxy/proxy"
 
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
@@ -288,5 +289,26 @@ func TestAndroidName(t *testing.T) {
 	roots.AddCert(ca.GetRootCA())
 	if _, err := cert.Verify(x509.VerifyOptions{DNSName: "example.com", Roots: roots}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMessageListsAreEmptied(t *testing.T) {
+	if mutexOf(&proxy.WebSocketData{}) == nil || mutexOf(&proxy.SSEData{}) == nil {
+		t.Fatal("go-mitmproxy's message lists have no mu field any more; WebSockets would keep every message")
+	}
+	s := &sink{}
+	a := &addon{p: &Proxy{sink: s}}
+	f := &proxy.Flow{WebSocket: &proxy.WebSocketData{}, SSE: &proxy.SSEData{}}
+	for i := range 3 {
+		f.WebSocket.Messages = append(f.WebSocket.Messages, &proxy.WebSocketMessage{Type: 1, Content: []byte{'a' + byte(i)}, FromClient: i == 0})
+	}
+	a.WebSocketMessage(f)
+	f.SSE.Events = append(f.SSE.Events, &proxy.SSEEvent{Data: "x"})
+	a.SSEMessage(f)
+	if len(f.WebSocket.Messages) != 0 || len(f.SSE.Events) != 0 {
+		t.Fatalf("kept %d messages, %d events", len(f.WebSocket.Messages), len(f.SSE.Events))
+	}
+	if strings.Join(s.frames, ",") != ">a,<b,<c" {
+		t.Fatalf("frames = %v", s.frames)
 	}
 }
