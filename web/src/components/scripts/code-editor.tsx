@@ -1,4 +1,5 @@
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete"
+import { indentWithTab } from "@codemirror/commands"
 import { javascript, javascriptLanguage } from "@codemirror/lang-javascript"
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { Compartment, EditorState } from "@codemirror/state"
@@ -134,6 +135,7 @@ export function CodeEditor({
           theme,
           syntaxHighlighting(highlight),
           keymap.of([
+            indentWithTab,
             {
               key: "Mod-s",
               preventDefault: true,
