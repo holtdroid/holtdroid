@@ -22,6 +22,7 @@ import (
 
 	"github.com/holtdroid/holtdroid/internal/agent/conns"
 	"github.com/holtdroid/holtdroid/internal/agent/dns"
+	"github.com/holtdroid/holtdroid/internal/agent/mitm"
 	"github.com/holtdroid/holtdroid/internal/agent/redroid"
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/netem"
@@ -95,6 +96,7 @@ type Config struct {
 	// system_server, whose detach crashes it on some phones (Samsung A05);
 	// on redroid that attach breaks frida-server for the app (decision #82).
 	NoWallpaper bool
+	MITM        MITMConfig
 }
 
 func DefaultConfig() Config {
@@ -187,6 +189,7 @@ type Agent struct {
 	mic      *Microphone
 	cam      *Camera
 	webdrv   *WebDriver
+	traffic  *traffic
 	actions  chan appRequest
 	launches chan App
 	busy     atomic.Bool
@@ -246,6 +249,14 @@ func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Log
 	}
 	if cfg.ClashAPI != "" || cfg.ConnectionsAPI != "" {
 		a.conns = conns.New(log)
+	}
+	if cfg.MITM.Listen != "" {
+		t, err := newTraffic(cfg.MITM, a.watch, dev, cfg.Version, log)
+		if err != nil {
+			log.Error("traffic proxy", "err", err)
+		} else {
+			a.traffic, a.watch.proxy = t, t.page
+		}
 	}
 	return a
 }
@@ -315,6 +326,20 @@ func (a *Agent) Run(parent context.Context) {
 			}
 		}()
 	}
+	if t := a.traffic; t != nil {
+		go func() {
+			if err := t.proxy.Run(ctx); err != nil {
+				a.log.Error("traffic proxy", "err", err)
+			}
+		}()
+		if a.resolver != nil {
+			events, cancel := a.resolver.Subscribe()
+			go func() {
+				defer cancel()
+				t.learnNames(ctx, events)
+			}()
+		}
+	}
 
 	a.setStatus(contract.StateBooting, "Booting Android")
 	booted := make(chan struct{})
@@ -342,6 +367,12 @@ func (a *Agent) Run(parent context.Context) {
 	go a.controls.syncRadios(ctx, 2*time.Second, a.log)
 	if err := a.controls.resetNetwork(ctx); err != nil {
 		a.log.Warn("reset network profile", "err", err)
+	}
+	if t := a.traffic; t != nil && a.cfg.MITM.Inspect {
+		if err := t.install(ctx); err != nil {
+			a.log.Warn("HTTPS stays encrypted", "err", err)
+			t.proxy.SetInspect(false)
+		}
 	}
 	if _, err := a.dev.Shell(ctx, "setprop debug.wm.disable_deprecated_abi_dialog true"); err != nil {
 		a.log.Warn("turn the 32-bit app warning off", "err", err)
@@ -809,6 +840,61 @@ func (a *Agent) WatchStatus(ctx context.Context, send func(contract.StatusEvent)
 
 func (a *Agent) WatchDevTools(ctx context.Context, send func(contract.DevToolsEntry) error) error {
 	return a.watch.watchLive(ctx, send)
+}
+
+func (a *Agent) MITM(context.Context) contract.MITMState {
+	if a.traffic == nil {
+		return contract.MITMState{}
+	}
+	return a.traffic.state()
+}
+
+func (a *Agent) SetMITM(ctx context.Context, in contract.SetMITM) (contract.MITMState, error) {
+	if a.traffic == nil {
+		return contract.MITMState{}, fmt.Errorf("%w: this session has no traffic proxy", contract.ErrInvalid)
+	}
+	return a.traffic.set(ctx, in)
+}
+
+func (a *Agent) MITMCA(context.Context) ([]byte, error) {
+	if a.traffic == nil {
+		return nil, fmt.Errorf("%w: this session has no traffic proxy", contract.ErrNotFound)
+	}
+	return a.traffic.proxy.CA().PEM(), nil
+}
+
+func (a *Agent) MITMFlows(context.Context) (contract.MITMFlows, error) {
+	if a.traffic == nil {
+		return contract.MITMFlows{Flows: []contract.DevToolsRequest{}}, nil
+	}
+	return a.traffic.list(), nil
+}
+
+func (a *Agent) MITMFlow(_ context.Context, id string) (contract.DevToolsRequest, error) {
+	if a.traffic == nil {
+		return contract.DevToolsRequest{}, fmt.Errorf("%w: no flow %q", contract.ErrNotFound, id)
+	}
+	return a.traffic.flow(id)
+}
+
+func (a *Agent) WatchMITM(ctx context.Context, send func(contract.DevToolsEntry) error) error {
+	if a.traffic == nil {
+		<-ctx.Done()
+		return nil
+	}
+	return a.watch.watchLive(ctx, func(e contract.DevToolsEntry) error {
+		if e.Target != contract.MITMTarget {
+			return nil
+		}
+		return send(e)
+	})
+}
+
+func (a *Agent) MITMHAR(context.Context) ([]byte, error) {
+	if a.traffic == nil {
+		return mitm.HAR(nil, a.cfg.Version)
+	}
+	return a.traffic.har()
 }
 
 func (a *Agent) Targets(ctx context.Context) ([]contract.DevToolsTarget, error) {

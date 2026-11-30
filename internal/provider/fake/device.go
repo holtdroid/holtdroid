@@ -58,6 +58,7 @@ type device struct {
 	recAt     time.Time
 	mic       contract.Microphone
 	cam       contract.Camera
+	mitm      fakeMITM
 }
 
 func newDevice(s contract.Session, step time.Duration, offers func(string) bool, req contract.CreateSession) *device {
@@ -68,6 +69,7 @@ func newDevice(s contract.Session, step time.Duration, offers func(string) bool,
 	if req.DarkMode != nil {
 		d.settings.DarkMode = *req.DarkMode
 	}
+	d.mitm.inspect, d.mitm.installed = req.InspectHTTPS, req.InspectHTTPS
 	if c := s.Capabilities; c != nil && c.Screen != nil {
 		d.settings.ScreenWidth, d.settings.ScreenHeight = c.Screen.Width, c.Screen.Height
 		d.settings.Density, d.settings.DefaultDensity = c.Screen.DPI, c.Screen.DPI

@@ -4,12 +4,12 @@ export default {
   initial: { page: "session", sessions: 1, tab: "devtools" },
   steps: [
     {
-      target: "tab-websockets",
-      set: { tab: "websockets" },
+      target: "tab-mitm",
+      set: { tab: "mitm" },
       text: {
-        en: "Open the WebSockets tab. A WebSocket is a connection that stays open, so the server can push updates: prices, chat messages, order status.",
-        ru: "Откройте вкладку WebSockets. WebSocket — это соединение, которое остаётся открытым, чтобы сервер сам присылал обновления: цены, сообщения чата, статус заказа.",
-        uk: "Відкрийте вкладку WebSockets. WebSocket — це з'єднання, що лишається відкритим, щоб сервер сам надсилав оновлення: ціни, повідомлення чату, статус замовлення.",
+        en: "Open the MITM tab and its WebSockets view. A WebSocket is a connection that stays open, so the server can push updates: prices, chat messages, order status.",
+        ru: "Откройте вкладку MITM и в ней WebSockets. WebSocket — это соединение, которое остаётся открытым, чтобы сервер сам присылал обновления: цены, сообщения чата, статус заказа.",
+        uk: "Відкрийте вкладку MITM і в ній WebSockets. WebSocket — це з'єднання, що лишається відкритим, щоб сервер сам надсилав оновлення: ціни, повідомлення чату, статус замовлення.",
       },
     },
     {
@@ -58,12 +58,12 @@ export default {
       },
     },
     {
-      target: "tab-websockets",
+      target: "tab-mitm",
       action: "look",
       text: {
-        en: "The tab works without DevTools open and keeps the traffic since the app started, even if you reload the portal page.",
-        ru: "Вкладка работает без открытого DevTools и хранит трафик с момента запуска приложения, даже если перезагрузить страницу портала.",
-        uk: "Вкладка працює без відкритого DevTools і зберігає трафік від запуску застосунку, навіть якщо перезавантажити сторінку порталу.",
+        en: "The tab works without DevTools open, sees the whole app, not only its WebViews, and keeps the traffic since the session started, even if you reload the portal page.",
+        ru: "Вкладка работает без открытого DevTools, видит всё приложение, а не только его WebView, и хранит трафик с начала сессии, даже если перезагрузить страницу портала.",
+        uk: "Вкладка працює без відкритого DevTools, бачить увесь застосунок, а не лише його WebView, і зберігає трафік від початку сесії, навіть якщо перезавантажити сторінку порталу.",
       },
     },
   ],

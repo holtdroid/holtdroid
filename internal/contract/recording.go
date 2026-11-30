@@ -188,7 +188,7 @@ type DevToolsEntry struct {
 // DevToolsPage is a target the agent follows: a tab, an iframe in its own
 // process, or a worker.
 type DevToolsPage struct {
-	Type    string `json:"type,omitempty" enum:"page,iframe,worker,shared_worker,service_worker" doc:"none in recordings made before it was recorded, which are pages"`
+	Type    string `json:"type,omitempty" enum:"page,iframe,worker,shared_worker,service_worker,proxy" doc:"none in recordings made before it was recorded, which are pages; proxy is the agent's traffic proxy (decision #199)"`
 	Parent  string `json:"parent,omitempty" doc:"the target it belongs to: the page of an iframe or a dedicated worker"`
 	Process string `json:"process,omitempty"`
 	Title   string `json:"title,omitempty"`
@@ -223,6 +223,7 @@ type DevToolsRequest struct {
 	Redirect          string            `json:"redirect,omitempty" doc:"the URL it was redirected to"`
 	Error             string            `json:"error,omitempty"`
 	Canceled          bool              `json:"canceled,omitempty"`
+	Tunnel            bool              `json:"tunnel,omitempty" doc:"HTTPS the traffic proxy passed through without decrypting: the host, the address and the times only (decision #199)"`
 	Timing            *DevToolsTiming   `json:"timing,omitempty"`
 }
 

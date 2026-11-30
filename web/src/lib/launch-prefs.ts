@@ -73,6 +73,13 @@ export const saveAppDataPreference = () => read(saveAppDataKey) === "1"
 
 export const rememberSaveAppData = (save: boolean) => write(saveAppDataKey, save ? "1" : "0")
 
+const inspectHttpsKey = "holtdroid:inspect-https"
+
+/** Whether sessions start with the traffic proxy decrypting HTTPS (decision #199). */
+export const inspectHttpsPreference = () => read(inspectHttpsKey) === "1"
+
+export const rememberInspectHttps = (on: boolean) => write(inspectHttpsKey, on ? "1" : "0")
+
 export type QuickLaunchMode = "fresh" | "data" | "cache"
 
 const quickModeKey = "holtdroid:quick-launch"

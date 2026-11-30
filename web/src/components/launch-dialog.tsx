@@ -53,8 +53,10 @@ import { apiLevels, needsAndroid, newestRunnable } from "@/lib/android"
 import { formatBytes, formatRelative } from "@/lib/format"
 import {
   recordPreference,
+  rememberInspectHttps,
   rememberRecord,
   rememberSaveAppData,
+  inspectHttpsPreference,
   saveAppDataPreference,
   useFavoriteScreens,
 } from "@/lib/launch-prefs"
@@ -209,6 +211,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const recordings = useRecordings()
   const [record, setRecord] = useState(recordPreference)
   const [saveData, setSaveData] = useState(saveAppDataPreference)
+  const [inspectHttps, setInspectHttps] = useState(inspectHttpsPreference)
   const snapshot = appData.items.find((d) => d.id === chosenData)
   const appVersion = shown.app?.versionCode ?? 0
   const newerData = !!snapshot?.versionCode && appVersion > 0 && snapshot.versionCode > appVersion
@@ -233,6 +236,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const scriptGaps = scriptsShown ? scriptsMissing(scriptPicks, allScripts) : []
   const recordable = !!recordings.data?.enabled && recordings.data.mode !== "always"
   const recording = record ?? recordings.data?.mode === "auto"
+  const mitm = provider ? !!provider.capabilities.mitm : usable.some((p) => p.capabilities.mitm)
 
   const submit = () => {
     if (usable.length === 0 || !build || scriptGaps.length > 0) return
@@ -659,6 +663,25 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                 title="The screen, logcat, device and network on the server, to watch or share later in Recordings"
               >
                 Record from start
+              </Label>
+            </div>
+          )}
+          {mitm && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="launch-inspect-https"
+                checked={inspectHttps}
+                onCheckedChange={(v) => {
+                  setInspectHttps(v === true)
+                  rememberInspectHttps(v === true)
+                }}
+              />
+              <Label
+                htmlFor="launch-inspect-https"
+                className="font-normal"
+                title="Installs the session's own CA so the MITM tab shows HTTPS too. Apps that pin their certificates can't connect while it is on; it can be turned on and off in the session"
+              >
+                Decrypt HTTPS
               </Label>
             </div>
           )}

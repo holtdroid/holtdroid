@@ -7,8 +7,8 @@ sidebar:
 
 To the right of a session's screen is the tools card with a row of
 underlined tabs. Each one looks at the device or the app from another side.
-DevTools, Logcat, DNS, Routes, Files and Terminal are in the row; WebSockets,
-Cache and Pixel perfect are under **More** at its end, and the one picked
+DevTools, MITM, Logcat, DNS, Routes, Files and Terminal are in the row;
+WebSockets, Cache and Pixel perfect are under **More** at its end, and the one picked
 from there joins the row while it is open. Tabs stay open in the background
 while you look at another one, so DevTools keeps its state and the terminal
 its shell.
@@ -17,17 +17,18 @@ Not every tab is there in every session: a tab appears only when the session
 can use it. [Network conditions](/session-tools/network/) are not a tab:
 the **Network** row of the Device panel on the left opens them in a picker.
 
-| Tab                                                | What it is for                                                                      | When it appears                                          |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| **DevTools**                                       | Chrome DevTools for the app's WebViews: Elements, Console, Network, Sources         | always ([WebView DevTools](/concepts/devtools/))         |
-| [**Pixel perfect**](/session-tools/pixel-perfect/) | lay a design mockup over the screen and find where the app differs                  | unless the server turned it off (`pixelPerfect.enabled`) |
-| [**WebSockets**](/session-tools/websockets/)       | the WebViews' sockets and event streams, frame by frame                             | when the app has a WebView DevTools can reach            |
-| [**Cache**](/session-tools/cache/)                 | how the WebViews' requests use the HTTP cache and a CDN                             | same as WebSockets                                       |
-| [**DNS**](/session-tools/dns/)                     | every name the device looks up, and rewrites of names to other addresses            | in sessions with a [VPN](/concepts/vpn/)                 |
-| [**Routes**](/session-tools/routes/)               | where the connections go: servers, countries, networks, the VPN exit and slow paths | in sessions with a VPN                                   |
-| [**Logcat**](/session-tools/logcat/)               | the device's log, with the app's lines and crashes                                  | when the session has ADB                                 |
-| [**Files**](/session-tools/files/)                 | the app's private data and the shared storage                                       | when the session has ADB                                 |
-| [**Terminal**](/session-tools/terminal/)           | a shell on the device                                                               | when the session has ADB and the device a shell          |
+| Tab                                                | What it is for                                                                      | When it appears                                                               |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **DevTools**                                       | Chrome DevTools for the app's WebViews: Elements, Console, Network, Sources         | always ([WebView DevTools](/concepts/devtools/))                              |
+| [**MITM**](/session-tools/mitm/)                   | the device's requests, caching and WebSockets through the session's traffic proxy   | in redroid sessions with a [VPN](/concepts/vpn/)                              |
+| [**Pixel perfect**](/session-tools/pixel-perfect/) | lay a design mockup over the screen and find where the app differs                  | unless the server turned it off (`pixelPerfect.enabled`)                      |
+| [**WebSockets**](/session-tools/websockets/)       | the WebViews' sockets and event streams, frame by frame                             | when the app has a WebView DevTools can reach and the session has no MITM tab |
+| [**Cache**](/session-tools/cache/)                 | how the WebViews' requests use the HTTP cache and a CDN                             | same as WebSockets                                                            |
+| [**DNS**](/session-tools/dns/)                     | every name the device looks up, and rewrites of names to other addresses            | in sessions with a [VPN](/concepts/vpn/)                                      |
+| [**Routes**](/session-tools/routes/)               | where the connections go: servers, countries, networks, the VPN exit and slow paths | in sessions with a VPN                                                        |
+| [**Logcat**](/session-tools/logcat/)               | the device's log, with the app's lines and crashes                                  | when the session has ADB                                                      |
+| [**Files**](/session-tools/files/)                 | the app's private data and the shared storage                                       | when the session has ADB                                                      |
+| [**Terminal**](/session-tools/terminal/)           | a shell on the device                                                               | when the session has ADB and the device a shell                               |
 
 Logcat, Files and Terminal talk to the device over ADB straight from your
 browser (see [ADB tools](/concepts/adb/)). The connection opens

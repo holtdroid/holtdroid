@@ -35,6 +35,12 @@ const (
 	DNSForwarder = "127.0.0.1:10053"
 	DNSUpstream  = "127.0.0.1:10054"
 
+	// MITMListen is the agent's traffic proxy, which the sidecar hands the
+	// device's TCP 80 and 443; its own connections leave through
+	// MITMUpstream (decision #199).
+	MITMListen   = "127.0.0.1:8180"
+	MITMUpstream = "127.0.0.1:7891"
+
 	TunInterface = "holtdroid0"
 	TunNetwork   = "198.18.0.0/30"
 	TunTable     = "2022"
@@ -46,8 +52,11 @@ type Config struct {
 	DNS         string
 	Resolver    string
 	Direct      bool
-	Default     string
-	Locations   []Location
+	// MITM routes the device's TCP 80 and 443 through the agent's traffic
+	// proxy and blocks QUIC (decision #199).
+	MITM      bool
+	Default   string
+	Locations []Location
 }
 
 // Location is one egress choice. Outbound is a sing-box outbound or endpoint
@@ -80,6 +89,7 @@ func DefaultConfig() Config {
 		BypassCIDRs: []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"},
 		DNS:         "1.1.1.1",
 		Direct:      true,
+		MITM:        true,
 	}
 }
 
@@ -230,6 +240,14 @@ func (c Config) Render(ctx context.Context, sec Secrets, location string) ([]byt
 		{"protocol": "dns", "action": "route", "outbound": dnsForwarder, "override_address": "127.0.0.1", "override_port": 10053},
 	}
 	extra := []obj{{"type": "direct", "tag": dnsForwarder, "bind_interface": "lo"}}
+	if c.MITM {
+		inbounds = append(inbounds, obj{"type": "mixed", "tag": mitmUpstream, "listen": "127.0.0.1", "listen_port": 7891})
+		rules = append(rules,
+			obj{"inbound": "tun", "network": "udp", "port": 443, "action": "reject"},
+			obj{"inbound": "tun", "network": "tcp", "port": []int{80, 443}, "action": "route", "outbound": mitm},
+		)
+		extra = append(extra, obj{"type": "http", "tag": mitm, "server": "127.0.0.1", "server_port": 8180, "bind_interface": "lo"})
+	}
 	return c.render(ctx, sec, location, inbounds, rules, extra, ClashAPI, ConnectionsAPI, "eth0")
 }
 
@@ -238,12 +256,16 @@ const (
 	agentInbound = "agent"
 	dnsUpstream  = "dns-upstream"
 	dnsForwarder = "dns-forwarder"
+	mitm         = "mitm"
+	mitmUpstream = "mitm-upstream"
 )
 
-// Own reports whether a connection the clash API lists is the agent's or
-// the DNS forwarding's rather than the device's.
+// Own reports whether a connection the clash API lists is the agent's, the
+// DNS forwarding's or the device's leg into the traffic proxy, rather than
+// one the device makes; the proxy's own leg to the server counts as the
+// device's (decision #199).
 func Own(inbound string, chains []string) bool {
-	return inbound == agentInbound || inbound == dnsUpstream || slices.Contains(chains, dnsForwarder)
+	return inbound == agentInbound || inbound == dnsUpstream || slices.Contains(chains, dnsForwarder) || slices.Contains(chains, mitm)
 }
 
 // tunnelDNS are the DNS servers Holtdroid Tunnel announces to apps; nothing

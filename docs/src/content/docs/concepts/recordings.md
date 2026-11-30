@@ -233,6 +233,12 @@ session's DevTools you reach it the same way, through the page: pick it in
 the Console's context menu (`top ▾`), or find it in Elements and Sources. Counters on the tabs
 turn red when requests failed or the page logged errors.
 
+In sessions with the [MITM](/session-tools/mitm/) traffic proxy, requests,
+sockets and frames come from the proxy instead, for the whole device and
+not only its WebViews, under **Device traffic** in that menu; the WebViews'
+pages and console still come from DevTools. HTTPS that wasn't decrypted is
+a `CONNECT` line with its host and times.
+
 - **Network** lists requests as they were sent: status (pending until the
   response is complete at that moment), method, name, host, size and time.
   Filter by URL, by type (Fetch/XHR, Doc, JS and so on) or to errors only.

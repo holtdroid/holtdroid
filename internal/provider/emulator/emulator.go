@@ -332,6 +332,7 @@ func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) 
 		Screens:         p.cfg.Redroid.Screens,
 		Versions:        p.cfg.Redroid.versions(),
 		WebView:         true,
+		MITM:            p.cfg.VPN.Enabled() && p.cfg.VPN.MITM,
 	}, nil
 }
 

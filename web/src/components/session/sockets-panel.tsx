@@ -38,7 +38,16 @@ type LiveSocket = { key: string; target: string; state: DevToolsSocket; frames: 
  * look. While the session records, a frame's time puts a marker on the
  * recording at that moment.
  */
-export function SocketsPanel({ provider, id }: { provider: string; id: string }) {
+export function SocketsPanel({
+  provider,
+  id,
+  source = "devtools",
+}: {
+  provider: string
+  id: string
+  /** devtools: the WebViews through CDP; mitm: the traffic proxy */
+  source?: "devtools" | "mitm"
+}) {
   const [sockets, setSockets] = useState<Map<string, LiveSocket>>(() => new Map())
   const [paused, setPaused] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
@@ -50,7 +59,7 @@ export function SocketsPanel({ provider, id }: { provider: string; id: string })
   const device = useDevice(provider, id)
   const now = useNow(1000)
 
-  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/devtools/live`, {
+  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/${source}/live`, {
     line: (e) => {
       if (e.seq) {
         if (e.seq <= lastSeq.current) return
@@ -145,7 +154,9 @@ export function SocketsPanel({ provider, id }: { provider: string; id: string })
         <div className="grid flex-1 place-items-center p-6 text-center text-sm text-muted-foreground">
           {paused
             ? "Paused."
-            : "No WebSocket or event stream in the app's WebViews yet. Everything they send during the session shows up here, also after a reload."}
+            : source === "mitm"
+              ? "No WebSocket through the proxy yet. Sockets over HTTPS show up while Decrypt HTTPS is on."
+              : "No WebSocket or event stream in the app's WebViews yet. Everything they send during the session shows up here, also after a reload."}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">

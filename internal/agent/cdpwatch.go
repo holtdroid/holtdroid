@@ -37,6 +37,9 @@ type devtoolsWatch struct {
 	recID string
 	procs map[string]*cdpProcess
 	subs  map[chan contract.DevToolsEntry]struct{}
+	// proxy is the traffic proxy's target; while there is one, the WebViews'
+	// requests and sockets come from it instead of CDP (decision #199).
+	proxy *cdpPage
 
 	seq      int64
 	sockets  liveHistory
@@ -127,6 +130,8 @@ func (w *devtoolsWatch) DevTools(e contract.DevToolsEntry) {
 		rec.DevTools(e)
 	}
 }
+
+func (w *devtoolsWatch) Proxied() bool { return w.proxy != nil }
 
 // Watching is always true: live lines are kept for later watchers too.
 func (w *devtoolsWatch) Watching() bool { return true }
@@ -241,6 +246,9 @@ func (w *devtoolsWatch) pages() []*cdpPage {
 	}
 	w.mu.Unlock()
 	var out []*cdpPage
+	if w.proxy != nil {
+		out = append(out, w.proxy)
+	}
 	for _, p := range procs {
 		out = append(out, p.list()...)
 	}

@@ -152,8 +152,8 @@ session link.
 ```
 
 - `provider`, `android`, `screen`, `darkMode`, `location`, `record`,
-  `queue`, `webview`, `source` and `artifact` go to `POST /api/v1/sessions`
-  unchanged.
+  `inspectHttps`, `queue`, `webview`, `source` and `artifact` go to
+  `POST /api/v1/sessions` unchanged.
 - `network` (a network profile id), `region` (`{region, server?, backends?}`),
   `device` (any `DeviceSettings`) and `dns` (`DNSSettings`) are applied with
   `PATCH /v1/device` and `PUT /v1/dns` after `ready` and before the browser

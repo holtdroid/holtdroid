@@ -54,6 +54,7 @@ func (s *devtoolsLines) Recording() bool {
 func (s *devtoolsLines) Elapsed() int64 { return s.Clock() }
 
 func (s *devtoolsLines) Watching() bool { return false }
+func (s *devtoolsLines) Proxied() bool  { return false }
 
 func (s *devtoolsLines) Live(contract.DevToolsEntry) {}
 

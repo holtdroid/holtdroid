@@ -15,7 +15,11 @@ order.
 
 ## When the tab is there
 
-The tab sits next to DevTools whenever the session has WebView DevTools:
+In sessions with the traffic proxy the WebSockets view lives in the
+[MITM](/session-tools/mitm/) tab and shows every socket of the device,
+`wss://` ones while **Decrypt HTTPS** is on; everything below applies to it
+too. Otherwise the tab sits next to DevTools whenever the session has
+WebView DevTools:
 always on emulators, and on [phones](/configuration/phones/) only
 for debuggable builds (see [WebView DevTools](/concepts/devtools/)).
 The agent watches every page, iframe, worker and service worker of every

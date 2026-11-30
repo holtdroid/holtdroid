@@ -67,6 +67,12 @@ deployment"):
   the HAL running (their cameraserver crashes on a stopped lazy provider).
   `virtual_camera` (the recon) was dropped: ANGLE on anv hangs the GPU.
 
+- The MITM tab (decision #199): go-mitmproxy in the agent behind the VPN
+  sidecar (TCP 80/443, QUIC blocked), Requests, Cache and WebSockets views
+  from the proxy, HTTPS decrypted with a per-session CA installed as root
+  when the user turns it on (launch dialog or the tab), flows in recordings
+  under "Device traffic". The sidecar config passes `sing-box check`
+  1.14.2; the rest is covered by tests, not yet tried on a live device.
 - The DNS tab (decision #133): the agent answers redroid sessions' DNS
   behind the sidecar with a live log, rewrites, a TTL limit and cache
   clearing; saved sets live in the api's database. The sidecar config was
@@ -333,7 +339,7 @@ deployment"):
 
 **Not built yet**:
 
-- Traffic inspection proxy (Phase 4.7) and MCP server (Phase 4.8).
+- MCP server (Phase 4.8).
 - PostgreSQL for the api's database (Phase 4.6), and the features waiting
   for a persistent one: the `computers` table and revocation (4.11).
 - The rest of Phase 7 for phones: the layer-3 root hardening, cleanup
@@ -366,9 +372,11 @@ deployment"):
    integration in the first consumer's suite (phase 6). CI suites run as
    technical accounts (decision #200): created on the Users page, no
    sign-in, tokens issued by admins.
-6. Planned, each starting with a decisions.md entry: Phase 4.7 traffic
-   inspection proxy, Phase 4.8 MCP server. Both optional and off by
-   default; each adds its own audit events and metrics (decision #44).
+6. Phase 4.7, the traffic proxy (decision #199): built and tested with
+   `httptest` TLS servers and the fake provider; next is checking HTTPS
+   decryption on Android 11–16 in live sessions, apps that pin, and the
+   switch's audit event. Phase 4.8, the MCP server, is planned and starts
+   with a decisions.md entry.
 7. The rest of Phase 4.11 (decision #64): the SYN-driven automatic port mode,
    Windows, and revocation once the database persists.
 8. Whatever more use of real sessions turns up (Phase 6).

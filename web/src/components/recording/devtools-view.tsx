@@ -574,19 +574,21 @@ function RequestDetails({
             />
           ) : (
             <p className="text-sm text-muted-foreground">
-              {r.error
-                ? `No response: ${r.error}`
-                : r.bodySkipped === "type"
-                  ? "Images, media and fonts are recorded without their bodies."
-                  : r.bodySkipped === "size"
-                    ? `The body (${formatBytes(r.size ?? 0)}) was over the 1 MB limit.`
-                    : r.bodySkipped === "unavailable"
-                      ? localScheme(r.url)
-                        ? `The WebView doesn't hand out the bodies of ${localScheme(r.url)}: URLs.`
-                        : "The WebView no longer had this body when it was asked for it."
-                      : !r.end
-                        ? "It was still loading when the recording ended."
-                        : "No body."}
+              {r.tunnel
+                ? "HTTPS passed through the proxy without decrypting: only the host and the times are known."
+                : r.error
+                  ? `No response: ${r.error}`
+                  : r.bodySkipped === "type"
+                    ? "Images, media and fonts are recorded without their bodies."
+                    : r.bodySkipped === "size"
+                      ? `The body (${formatBytes(r.size ?? 0)}) was over the 1 MB limit.`
+                      : r.bodySkipped === "unavailable"
+                        ? localScheme(r.url)
+                          ? `The WebView doesn't hand out the bodies of ${localScheme(r.url)}: URLs.`
+                          : "The WebView no longer had this body when it was asked for it."
+                        : !r.end
+                          ? "It was still loading when the recording ended."
+                          : "No body."}
             </p>
           )}
         </AtMoment>

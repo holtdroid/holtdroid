@@ -117,6 +117,7 @@ type wdOptions struct {
 	Screen   string                          `json:"screen"`
 	Location string                          `json:"location"`
 	DarkMode *bool                           `json:"darkMode"`
+	HTTPS    bool                            `json:"inspectHttps"`
 	Record   *bool                           `json:"record"`
 	Queue    *bool                           `json:"queue"`
 	Name     string                          `json:"name"`
@@ -228,7 +229,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	v, err := s.createSession(ctx, who, launchRequest{
 		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android, webview: opts.WebView,
 		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver", name: opts.Name,
-		providers: providers, scripts: opts.Scripts,
+		providers: providers, scripts: opts.Scripts, inspectHTTPS: opts.HTTPS,
 	})
 	if err != nil {
 		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "%s", err.Error()))

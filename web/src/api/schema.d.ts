@@ -1900,6 +1900,8 @@ export interface components {
             display: "scrcpy";
             kind: string;
             locations: components["schemas"]["Location"][];
+            /** @description sessions run behind the agent's traffic proxy, and inspectHttps can install its CA (decision #199) */
+            mitm?: boolean;
             /** @description screens a session can be launched with (virtual devices); the first is the default */
             screens?: components["schemas"]["Display"][];
             /** @description the agent loads users' Frida scripts into the app (decision #198) */
@@ -2035,6 +2037,8 @@ export interface components {
             artifactId: string;
             /** @description turn the device's dark theme on or off before the app first starts; empty leaves the device's own */
             darkMode?: boolean;
+            /** @description install the session's CA and decrypt HTTPS in the traffic proxy from the start; providers without the mitm capability ignore it (decision #199) */
+            inspectHttps?: boolean;
             location?: string;
             /** @description empty picks the first provider in the configured order with a free device */
             provider?: string;
@@ -2331,10 +2335,10 @@ export interface components {
             process?: string;
             title?: string;
             /**
-             * @description none in recordings made before it was recorded, which are pages
+             * @description none in recordings made before it was recorded, which are pages; proxy is the agent's traffic proxy (decision #199)
              * @enum {string}
              */
-            type?: "page" | "iframe" | "worker" | "shared_worker" | "service_worker";
+            type?: "page" | "iframe" | "worker" | "shared_worker" | "service_worker" | "proxy";
             url?: string;
         };
         DevToolsRequest: {
@@ -2391,6 +2395,8 @@ export interface components {
             status?: number;
             statusText?: string;
             timing?: components["schemas"]["DevToolsTiming"];
+            /** @description HTTPS the traffic proxy passed through without decrypting: the host, the address and the times only (decision #199) */
+            tunnel?: boolean;
             url: string;
             /**
              * Format: int64

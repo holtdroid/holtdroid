@@ -588,6 +588,24 @@ it doesn't offer with `ErrInvalid`.
   turns them into lines when a connection opens, grows and closes
   (`GET /v1/connections/events`, `connection` events in recordings). The api places the addresses with
   the `geoIP` databases on request; nothing about places is stored.
+- Traffic proxy (decision #199, `vpn.mitm`, on by default): sing-box routes
+  the tun's TCP 80 and 443 to an `http` outbound (`mitm`, bound to `lo`)
+  pointing at the agent's go-mitmproxy on `127.0.0.1:8180`, and rejects the
+  tun's UDP 443 so QUIC falls back to TCP. The proxy's upstream is a second
+  mixed inbound, `mitm-upstream` on `127.0.0.1:7891`, routed through the
+  selector, so locations, netem and Routes still apply; `vpn.Own` hides the
+  device→proxy leg and keeps the proxy→server one. The proxy sees
+  `CONNECT ip:port`: port 80 is always read, port 443 only while HTTPS
+  inspection is on, otherwise it is passed through and logged as a tunnel
+  named from the agent's DNS log. Inspection installs the agent's
+  per-session CA (`internal/agent/mitm`, ECDSA, memory only) into Android's
+  system store as root: a tmpfs over `/system/etc/security/cacerts`, and on
+  Android 14+ a bind of it over `/apex/com.android.conscrypt/cacerts` in
+  zygote's and every app's mount namespace (`nsenter`). Flows become
+  `DevToolsEntry` lines of the target `mitm` in the agent's
+  `devtoolsWatch`, so the live views, the `/v1/mitm/*` API and recordings
+  read them like CDP lines; while the proxy runs, CDP stops writing
+  request, socket and frame lines.
 - The clash API listens on `127.0.0.1:9090`. `PUT /network/location` on
   the agent maps to `PUT /proxies/select {"name": "<location>"}`.
   Capabilities carry the offered locations and `defaultLocation`

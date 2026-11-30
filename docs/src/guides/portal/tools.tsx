@@ -2,7 +2,6 @@ import {
   ActivityIcon,
   ArrowDownIcon,
   CableIcon,
-  DatabaseZapIcon,
   FrameIcon,
   RouteIcon,
   SignalIcon,
@@ -41,8 +40,7 @@ const subwayOutage: CSSProperties = {
 const tabs: [Tab, string, LucideIcon][] = [
   ["devtools", "DevTools", SquareCodeIcon],
   ["pixel-perfect", "Pixel perfect", FrameIcon],
-  ["websockets", "WebSockets", CableIcon],
-  ["cache", "Cache", DatabaseZapIcon],
+  ["mitm", "MITM", CableIcon],
   ["dns", "DNS", SignpostIcon],
   ["routes", "Routes", RouteIcon],
   ["logcat", "Logcat", SquareTerminalIcon],
@@ -74,7 +72,7 @@ export function ToolTabs({ s }: { s: PortalState }) {
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
         {s.tab === "devtools" && <DevTools s={s} />}
-        {s.tab === "websockets" && <Sockets s={s} />}
+        {s.tab === "mitm" && <Sockets s={s} />}
         {s.tab === "logcat" && <Logcat s={s} />}
         {s.tab === "files" && <Files s={s} />}
         {s.tab === "terminal" && <Terminal />}
@@ -207,6 +205,20 @@ function Sockets({ s }: { s: PortalState }) {
   const selected = frames.find((f) => f.id === s.socket)
   return (
     <div className="flex h-full flex-col">
+      <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2 text-xs font-medium">
+        {["Requests", "Cache", "WebSockets"].map((v) => (
+          <span
+            key={v}
+            className={cn(
+              "rounded-full px-2.5 py-1",
+              v === "WebSockets" ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+            )}
+          >
+            {v}
+          </span>
+        ))}
+        <span className="text-muted-foreground ml-auto">Decrypt HTTPS</span>
+      </div>
       <Toolbar>
         <Badge variant="secondary" className="font-mono">
           wss://shop.example.com/live

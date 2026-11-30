@@ -8,12 +8,14 @@ import { CachePanel } from "@/components/session/cache-panel"
 import { DNSPanel } from "@/components/session/dns-panel"
 import { FilesPanel } from "@/components/session/files-panel"
 import { LogcatPanel } from "@/components/session/logcat-panel"
+import { MITMPanel } from "@/components/session/mitm-panel"
 import { PixelPerfectPanel } from "@/components/session/pixel-perfect/panel"
 import type { PixelPerfect } from "@/components/session/pixel-perfect/state"
 import { RoutesPanel } from "@/components/session/routes-panel"
 import { SocketsPanel } from "@/components/session/sockets-panel"
 import { TerminalPanel } from "@/components/session/terminal-panel"
 import { useDNS } from "@/components/session/use-dns"
+import { useMITM } from "@/components/session/use-mitm"
 import { useConnectionsState } from "@/components/session/use-routes"
 import {
   DropdownMenu,
@@ -29,6 +31,7 @@ type Tool = { value: string; label: string }
 
 const primary: Tool[] = [
   { value: "devtools", label: "DevTools" },
+  { value: "mitm", label: "MITM" },
   { value: "logcat", label: "Logcat" },
   { value: "dns", label: "DNS" },
   { value: "routes", label: "Routes" },
@@ -75,16 +78,18 @@ export function ToolTabs({
   )
   const dns = useDNS(session.provider, session.id).data?.available === true
   const routes = useConnectionsState(session.provider, session.id).data?.available === true
+  const mitm = useMITM(session.provider, session.id).data?.available === true
   const shell = session.capabilities?.shell !== false
   const available: Record<string, boolean> = {
     devtools: true,
     logcat: !!adb,
     files: !!adb,
     terminal: !!adb && shell,
+    mitm,
     dns,
     routes,
-    websockets: devtools,
-    cache: devtools,
+    websockets: devtools && !mitm,
+    cache: devtools && !mitm,
     "pixel-perfect": pixelPerfect,
   }
   const current = available[tab] ? tab : "devtools"
@@ -165,6 +170,11 @@ export function ToolTabs({
         {mounted("cache") && (
           <TabsContent value="cache" forceMount className={content}>
             <CachePanel provider={session.provider} id={session.id} />
+          </TabsContent>
+        )}
+        {mounted("mitm") && (
+          <TabsContent value="mitm" forceMount className={content}>
+            <MITMPanel provider={session.provider} id={session.id} />
           </TabsContent>
         )}
         {mounted("dns") && (

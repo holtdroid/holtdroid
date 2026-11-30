@@ -90,6 +90,7 @@ func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) 
 		Screens:         slices.Clone(screens),
 		Versions:        slices.Clone(versions),
 		WebView:         true,
+		MITM:            true,
 	}, nil
 }
 

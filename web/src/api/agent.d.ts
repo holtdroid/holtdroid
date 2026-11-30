@@ -371,6 +371,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mitm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Whether the device's traffic goes through the agent's proxy and whether HTTPS is decrypted. */
+        get: operations["getMITM"];
+        /** @description Turns HTTPS decryption on or off for new connections. Turning it on installs the session's CA into Android's system store first. */
+        put: operations["setMITM"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mitm/ca.pem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The session's CA certificate, PEM. */
+        get: operations["getMITMCA"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mitm/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The newest finished flows (the last 2000), without bodies. */
+        get: operations["getMITMFlows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mitm/flows/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One finished flow with its bodies, each cut at 1 MiB; none for images, media and fonts. */
+        get: operations["getMITMFlow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mitm/har": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The kept flows as HAR 1.2, with their bodies. */
+        get: operations["getMITMHAR"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mitm/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The proxy's lines live, like /v1/devtools/live for the target mitm: the kept lines, the sockets open now, then each finished flow (without bodies), socket change and frame. */
+        get: operations["watchMITM"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network": {
         parameters: {
             query?: never;
@@ -812,10 +915,10 @@ export interface components {
             process?: string;
             title?: string;
             /**
-             * @description none in recordings made before it was recorded, which are pages
+             * @description none in recordings made before it was recorded, which are pages; proxy is the agent's traffic proxy (decision #199)
              * @enum {string}
              */
-            type?: "page" | "iframe" | "worker" | "shared_worker" | "service_worker";
+            type?: "page" | "iframe" | "worker" | "shared_worker" | "service_worker" | "proxy";
             url?: string;
         };
         DevToolsRequest: {
@@ -872,6 +975,8 @@ export interface components {
             status?: number;
             statusText?: string;
             timing?: components["schemas"]["DevToolsTiming"];
+            /** @description HTTPS the traffic proxy passed through without decrypting: the host, the address and the times only (decision #199) */
+            tunnel?: boolean;
             url: string;
             /**
              * Format: int64
@@ -1271,6 +1376,25 @@ export interface components {
             /** @description Install over the current build, upgrade or downgrade, keeping the app's data; otherwise uninstall it first */
             keepData: boolean;
         };
+        MITMFlows: {
+            /** @description the newest finished flows, oldest first, without bodies */
+            flows: components["schemas"]["DevToolsRequest"][];
+        };
+        MITMState: {
+            /** @description the device's TCP 80 and 443 go through the agent's proxy; false without a VPN sidecar or with vpn.mitm off */
+            available: boolean;
+            /** @description why installing the CA failed */
+            caError?: string;
+            /** @description the session's CA is in Android's system store */
+            caInstalled: boolean;
+            /**
+             * Format: int64
+             * @description finished flows kept for /v1/mitm/flows and the HAR
+             */
+            flows: number;
+            /** @description HTTPS is decrypted; otherwise only plain HTTP is read and HTTPS is passed through as tunnels */
+            inspectHttps: boolean;
+        };
         Metrics: {
             /** @description absent while the app isn't running */
             app?: components["schemas"]["AppLoad"];
@@ -1558,6 +1682,10 @@ export interface components {
         };
         SetLocation: {
             location: string;
+        };
+        SetMITM: {
+            /** @description true installs the session's CA (once) and decrypts new HTTPS connections; false passes new ones through */
+            inspectHttps: boolean;
         };
         SetMicrophone: {
             file?: string;
@@ -2548,6 +2676,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Microphone"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMITM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MITMState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMITM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMITM"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MITMState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMITMCA: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PEM certificate */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-pem-file": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMITMFlows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MITMFlows"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMITMFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevToolsRequest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMITMHAR: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HAR */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    watchMITM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        data: components["schemas"]["DevToolsEntry"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "line";
+                        /** @description The event ID. */
+                        id?: number;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    }[];
                 };
             };
             /** @description Error */

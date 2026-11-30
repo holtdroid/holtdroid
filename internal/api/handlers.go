@@ -75,20 +75,21 @@ type sessionPath struct {
 
 type createSessionInput struct {
 	Body struct {
-		Source      string         `json:"source" minLength:"1"`
-		ArtifactID  string         `json:"artifactId" minLength:"1"`
-		Provider    string         `json:"provider,omitempty" doc:"empty picks the first provider in the configured order with a free device"`
-		Slot        string         `json:"slot,omitempty" doc:"a device of the provider; empty picks any free one"`
-		Screen      string         `json:"screen,omitempty" doc:"a screen of the provider (virtual devices); empty takes its first"`
-		Android     string         `json:"android,omitempty" doc:"an Android version of the provider (virtual devices); empty takes its newest"`
-		Location    string         `json:"location,omitempty"`
-		AppData     *AppDataChoice `json:"appData,omitempty" doc:"start the app with saved app data instead of a fresh install"`
-		WebView     string         `json:"webview,omitempty" doc:"a build from GET /api/v1/webviews to install over the built-in WebView; only providers with the webview capability take it"`
-		Queue       bool           `json:"queue,omitempty" doc:"when every slot is busy, wait in line for one instead of failing; cancelling the request gives up the place"`
-		Record      *bool          `json:"record,omitempty" doc:"record the session from its start; empty follows the server's recordings.auto"`
-		DarkMode    *bool          `json:"darkMode,omitempty" doc:"turn the device's dark theme on or off before the app first starts; empty leaves the device's own"`
-		SaveAppData bool           `json:"saveAppData,omitempty" doc:"save the app's data when the session is stopped or reaped; it can always be saved by hand"`
-		Scripts     []ScriptChoice `json:"scripts,omitempty" maxItems:"20" doc:"Frida scripts loaded into the app at every start, saved ones by id or inline code, with their parameter values; only providers with the scripts capability take them (decision #198)"`
+		Source       string         `json:"source" minLength:"1"`
+		ArtifactID   string         `json:"artifactId" minLength:"1"`
+		Provider     string         `json:"provider,omitempty" doc:"empty picks the first provider in the configured order with a free device"`
+		Slot         string         `json:"slot,omitempty" doc:"a device of the provider; empty picks any free one"`
+		Screen       string         `json:"screen,omitempty" doc:"a screen of the provider (virtual devices); empty takes its first"`
+		Android      string         `json:"android,omitempty" doc:"an Android version of the provider (virtual devices); empty takes its newest"`
+		Location     string         `json:"location,omitempty"`
+		AppData      *AppDataChoice `json:"appData,omitempty" doc:"start the app with saved app data instead of a fresh install"`
+		WebView      string         `json:"webview,omitempty" doc:"a build from GET /api/v1/webviews to install over the built-in WebView; only providers with the webview capability take it"`
+		Queue        bool           `json:"queue,omitempty" doc:"when every slot is busy, wait in line for one instead of failing; cancelling the request gives up the place"`
+		Record       *bool          `json:"record,omitempty" doc:"record the session from its start; empty follows the server's recordings.auto"`
+		DarkMode     *bool          `json:"darkMode,omitempty" doc:"turn the device's dark theme on or off before the app first starts; empty leaves the device's own"`
+		SaveAppData  bool           `json:"saveAppData,omitempty" doc:"save the app's data when the session is stopped or reaped; it can always be saved by hand"`
+		Scripts      []ScriptChoice `json:"scripts,omitempty" maxItems:"20" doc:"Frida scripts loaded into the app at every start, saved ones by id or inline code, with their parameter values; only providers with the scripts capability take them (decision #198)"`
+		InspectHTTPS bool           `json:"inspectHttps,omitempty" doc:"install the session's CA and decrypt HTTPS in the traffic proxy from the start; providers without the mitm capability ignore it (decision #199)"`
 	}
 }
 
@@ -147,6 +148,7 @@ func (s *Server) register(api huma.API) {
 			source: in.Body.Source, artifactID: in.Body.ArtifactID, provider: in.Body.Provider, slot: in.Body.Slot,
 			screen: in.Body.Screen, android: in.Body.Android, location: in.Body.Location, appData: in.Body.AppData, webview: in.Body.WebView, queue: in.Body.Queue,
 			record: in.Body.Record, darkMode: in.Body.DarkMode, saveAppData: in.Body.SaveAppData, scripts: in.Body.Scripts,
+			inspectHTTPS: in.Body.InspectHTTPS,
 		})
 		result, _ := outcome(err)
 		launchesTotal.WithLabelValues(cmp.Or(v.Provider, in.Body.Provider, "any"), string(result)).Inc()
@@ -437,7 +439,7 @@ func (s *Server) view(ctx context.Context, provider string, sess contract.Sessio
 type launchRequest struct {
 	source, artifactID, provider, slot, screen, android, location, webview string
 	appData                                                                *AppDataChoice
-	queue, saveAppData                                                     bool
+	queue, saveAppData, inspectHTTPS                                       bool
 	record, darkMode                                                       *bool
 	client, name                                                           string
 	providers                                                              []string
@@ -541,22 +543,23 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 			return err
 		}
 		sess, err = s.providers[target.provider].Create(context.WithoutCancel(ctx), contract.CreateSession{
-			ArtifactURL: s.artifactURL(entry.Key),
-			ArtifactRef: ref,
-			Package:     entry.Meta.Package,
-			Owner:       who.User,
-			Location:    req.location,
-			Slot:        target.slot,
-			Screen:      req.screen,
-			Android:     req.android,
-			AppData:     restore,
-			SaveAppData: req.saveAppData && s.appData != nil,
-			WebView:     webview,
-			Frontend:    validFrontend(artifact.Meta.Tags["frontend"]),
-			Recording:   recTarget,
-			Route:       s.cachedRoute(ctx, target.provider, req.location),
-			DarkMode:    req.darkMode,
-			Scripts:     scriptsURL,
+			ArtifactURL:  s.artifactURL(entry.Key),
+			ArtifactRef:  ref,
+			Package:      entry.Meta.Package,
+			Owner:        who.User,
+			Location:     req.location,
+			Slot:         target.slot,
+			Screen:       req.screen,
+			Android:      req.android,
+			AppData:      restore,
+			SaveAppData:  req.saveAppData && s.appData != nil,
+			WebView:      webview,
+			Frontend:     validFrontend(artifact.Meta.Tags["frontend"]),
+			Recording:    recTarget,
+			Route:        s.cachedRoute(ctx, target.provider, req.location),
+			DarkMode:     req.darkMode,
+			Scripts:      scriptsURL,
+			InspectHTTPS: req.inspectHTTPS,
 		})
 		return err
 	})
@@ -573,6 +576,9 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	}
 	if req.name != "" {
 		details["name"] = req.name
+	}
+	if req.inspectHTTPS {
+		details["inspectHttps"] = "true"
 	}
 	if len(scriptNames) > 0 {
 		details["scripts"] = strings.Join(scriptNames, ", ")

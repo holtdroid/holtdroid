@@ -35,6 +35,8 @@ type devtoolsSink interface {
 	Clock() int64
 	At(clock int64) int64
 	Recording() bool
+	// Proxied says the traffic proxy writes requests, sockets and frames.
+	Proxied() bool
 	// Watching says whether someone follows the sockets live; Live hands
 	// them a line, its times still the watch's clock.
 	Watching() bool
@@ -95,6 +97,9 @@ func newCDPPage(target string, sink devtoolsSink) *cdpPage {
 // emit writes a line while a recording runs; its times are the watch's
 // clock until here, and a T of 0 is now.
 func (p *cdpPage) emit(e contract.DevToolsEntry) {
+	if p.kind != "proxy" && p.sink.Proxied() && (e.Type == contract.DevToolsRequestEntry || e.Type == contract.DevToolsSocketEntry || e.Type == contract.DevToolsFrameEntry) {
+		return
+	}
 	live := p.sink.Watching() && e.Type != contract.DevToolsConsoleEntry
 	if !p.sink.Recording() && !live {
 		return

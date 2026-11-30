@@ -60,7 +60,7 @@ internal/
   api/                    BFF: UI REST API, registries, APK cache, session proxy, activity, reaper
   source/                 artifact sources: *.apk + .meta.json sidecars in a storage.Store (folder or S3), listed by the api
   provider/               provider implementations: provider/fake (simulated devices for dev/tests), provider/emulator, provider/physical (USB phones)
-  agent/                  device agent: adb, frida or a launcher, devtools proxy, clipboard, scrcpy screen bridge, ssh tunnels; agent/redroid, agent/phone
+  agent/                  device agent: adb, frida or a launcher, devtools proxy, clipboard, scrcpy screen bridge, ssh tunnels; agent/redroid, agent/phone, agent/mitm (traffic proxy)
   sshgateway/             SSH gateway for connect clients: certificates from the api's CA, ADB and published ports, no shells
   hostinfo/               a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)
   vpn/                    sing-box sidecar config: locations as sing-box outbounds, no vendor code

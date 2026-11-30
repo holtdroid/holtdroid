@@ -5899,6 +5899,93 @@ Frida) need their sessions to remember the URL across provider restarts
 and come later. Editing a script doesn't touch running sessions; a script
 is applied again at the next app start of a new session.
 
+## 199. A traffic proxy in the agent: always on behind the VPN sidecar, HTTPS only with the session's CA
+
+**Context.** The session page's Cache and WebSockets tabs and the network
+lines of recordings come from the agent's own CDP client on every WebView
+page (decisions #112, #120): only WebViews, nothing an app sends from
+native code (OkHttp, Cronet, a game engine), and an extra debugger on each
+page. Phase 4.7 asked for a traffic proxy; the maintainer asked for a MITM
+panel that takes those tools over and keeps network activity in recordings,
+always on, with the switch deciding only whether HTTPS is decrypted.
+
+**Decision.**
+
+- *Engine.* `lqqyt2423/go-mitmproxy` (MIT, Go), embedded in the agent as a
+  library: its flow hooks, HTTP/1.1, HTTP/2 (decided by the server's ALPN),
+  WebSockets and SSE, a CA that mints leaf certificates per SNI. Its own web
+  UI is not used. whistle, goproxy and Bettercap are rejected (Node sidecar,
+  a UI to build, a network attack framework).
+- *Where it runs and how traffic gets there.* The agent listens on
+  `127.0.0.1:8180`. On redroid sessions with the VPN sidecar (`vpn.mitm`,
+  default `true`) sing-box routes the tun's TCP 80 and 443 to an `http`
+  outbound pointing at it (bound to `lo` like the DNS forwarder), and rejects
+  the tun's UDP 443 so QUIC/HTTP3 falls back to TCP at once. The proxy's own
+  upstream goes through a second mixed inbound (`mitm-upstream`,
+  `127.0.0.1:7891`) to the location selector, so VPN locations, network
+  conditions and Routes keep working: Routes hides the device→proxy leg and
+  shows the proxy→server leg, which has the location's chain and the sniffed
+  name. Nothing is set on the device (`http_proxy` would miss apps that ignore
+  it and is visible to them). Sessions without the sidecar (no VPN
+  configured, phones, the Android emulator) have no proxy, no MITM tab, and
+  keep today's CDP capture.
+- *Without the CA.* sing-box hands the proxy `CONNECT ip:port`, so for HTTPS
+  it sees no SNI unless it decrypts. Plain HTTP is shown in full. An HTTPS
+  connection is passed through untouched and shown as one tunnel line (the
+  name from the agent's DNS log for that address, the address, open and
+  close times), never decrypted.
+- *With the CA ("Decrypt HTTPS").* Each agent creates its own CA at start,
+  in memory only, never shared between sessions or written to the api. When
+  HTTPS decryption is turned on (at launch with `inspectHttps`, or later from
+  the panel) the agent installs it as root through redroid's root adbd: a
+  tmpfs over `/system/etc/security/cacerts` with the system CAs and ours
+  (named by OpenSSL's old subject hash, `system_file` context), and on
+  Android 14+, where conscrypt reads `/apex/com.android.conscrypt/cacerts`,
+  a bind mount of that directory over the APEX one in zygote's and every
+  running app's mount namespace (`nsenter`), so apps started later inherit
+  it and running ones see it on their next handshake. Turning it off stops
+  decrypting new connections; the CA stays trusted until the session ends.
+  Apps that pin certificates or trust only their own CAs in a network
+  security config refuse the proxy's certificate: their connections fail
+  while decryption is on, and they still show in Routes. Unpinning is left
+  to a Frida script (decision #198) and is not built in.
+- *What the proxy can't give.* CDP knows requests answered from the memory
+  or disk cache or a service worker (they never reach the network), the
+  initiator and page of a request, the browser's own timing breakdown and
+  DevTools' Disable cache. The proxy instead covers native code and every
+  process. The MITM tab doesn't merge the two: its Requests, Cache and
+  WebSockets views show only the proxy's flows. The Cache view keeps its
+  header checks (missing validators, short lifetimes, cache busters, CDN
+  status), and a cache hit shows as a request that is absent or a 304.
+  Chrome DevTools itself is unchanged, so its Network panel and Disable cache
+  are still there for a WebView. While a session has the proxy, the agent's
+  CDP client stops writing request, WebSocket and frame lines, so a
+  recording doesn't hold every request twice. Console and pages stay.
+- *Recordings.* The proxy is one more producer for the agent's
+  `devtoolsWatch` with the target `mitm` (page type `proxy`): finished
+  requests, sockets and frames go into the same `devtools-N.jsonl.gz` files
+  with the same caps as CDP lines (bodies up to 1 MiB, none for images,
+  media and fonts, text frames 128 KiB, binary 16 KiB, media-like sockets
+  marked `stream`), and HTTPS tunnels are request lines with
+  `tunnel: true`. The player and the downloaded `.holtdroid` archive need no
+  new file: their Network, WebSockets and Cache views read those lines like
+  the CDP ones, with the target labelled "Device traffic".
+- *Agent API.* `GET/PUT /v1/mitm` (available, inspectHttps, CA installed),
+  `GET /v1/mitm/ca.pem`, `GET /v1/mitm/flows` (the newest finished flows,
+  bodies left out), `GET /v1/mitm/flows/{id}` (one flow with its capped
+  bodies), `GET /v1/mitm/live` (SSE of the `mitm` target's lines, the history
+  first) and `GET /v1/mitm/har` (HAR 1.2 of the kept flows). The agent keeps
+  the last 2000 flows and at most 64 MiB of bodies.
+
+**Consequences.** Every redroid session pays for TLS termination on its
+HTTPS only when decryption is on; pass-through costs one extra local hop.
+DNS and Routes stay separate tools: the proxy can't answer or rewrite DNS
+and sees only TCP 80/443, while Routes covers every connection and where
+its servers are. go-mitmproxy keeps every WebSocket message of a connection
+in memory until it closes, so a chatty socket that lives for hours grows the
+agent; if that bites, the agent trims it through the library's hooks or a
+fork. Rewrite rules, breakpoints and replay are not built yet.
+
 ## 200. Technical accounts: users without sign-in, with admin-issued tokens
 
 **Context.** Access tokens (#197) belong to the person who made them, so a

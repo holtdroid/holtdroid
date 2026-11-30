@@ -199,6 +199,12 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 			corev1.EnvVar{Name: "HOLTDROID_REDROID__VPN", Value: "true"},
 			corev1.EnvVar{Name: "HOLTDROID_REDROID__BYPASS", Value: strings.Join(p.cfg.VPN.BypassCIDRs, ",")},
 		)
+		if p.cfg.VPN.MITM {
+			env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__LISTEN", Value: vpn.MITMListen})
+			if req.InspectHTTPS {
+				env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__INSPECT", Value: "true"})
+			}
+		}
 		env = append(env, geoEnv(p.cfg.VPN)...)
 		if r, err := json.Marshal(req.Route); req.Route != nil && err == nil {
 			env = append(env, corev1.EnvVar{Name: "HOLTDROID_NETWORKROUTE", Value: string(r)})

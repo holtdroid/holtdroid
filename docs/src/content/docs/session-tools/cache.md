@@ -14,7 +14,12 @@ lists the requests behind it and the headers to fix.
 
 ## When the tab is there
 
-The tab sits next to DevTools whenever the session has WebView DevTools:
+In sessions with the traffic proxy the Cache view lives in the
+[MITM](/session-tools/mitm/) tab and checks every request of the device
+instead, HTTPS ones while **Decrypt HTTPS** is on. A proxy doesn't see
+requests a cache answered, so there a cache hit is a missing request or a
+`304`, not a **memory** or **disk** row. Otherwise the tab sits next to
+DevTools whenever the session has WebView DevTools:
 always on emulators, and on [phones](/configuration/phones/) only
 for debuggable builds (see [WebView DevTools](/concepts/devtools/)).
 The agent follows every page, iframe, worker and service worker of the

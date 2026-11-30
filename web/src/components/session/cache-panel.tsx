@@ -11,7 +11,15 @@ const wallClock = (ms: number) =>
   new Date(ms).toLocaleTimeString(undefined, { hour12: false, fractionalSecondDigits: 3 } as Intl.DateTimeFormatOptions)
 
 /** The Cache tab of a session: the WebViews' finished requests as they come, checked for how they cache. */
-export function CachePanel({ provider, id }: { provider: string; id: string }) {
+export function CachePanel({
+  provider,
+  id,
+  source = "devtools",
+}: {
+  provider: string
+  id: string
+  source?: "devtools" | "mitm"
+}) {
   const [requests, setRequests] = useState<Map<string, CacheRequest>>(() => new Map())
   const [paused, setPaused] = useState(false)
   const [picked, setPicked] = useState<string>()
@@ -34,13 +42,13 @@ export function CachePanel({ provider, id }: { provider: string; id: string }) {
     })
   }
 
-  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/devtools/live`, {
+  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/${source}/live`, {
     line: (e) => {
       if (e.seq) {
         if (e.seq <= lastSeq.current) return
         lastSeq.current = e.seq
       }
-      if (!e.request) return
+      if (!e.request || e.request.tunnel) return
       pending.current.push({ ...e.request, key: `${e.target ?? ""}/${e.request.id}` })
       timer.current ??= window.setTimeout(flush, 300)
     },
@@ -69,7 +77,9 @@ export function CachePanel({ provider, id }: { provider: string; id: string }) {
           empty={
             paused
               ? "Paused."
-              : "No finished requests in the app's WebViews yet. Everything they load during the session shows up here, also after a reload."
+              : source === "mitm"
+                ? "No finished requests through the proxy yet. HTTPS shows up here while Decrypt HTTPS is on."
+                : "No finished requests in the app's WebViews yet. Everything they load during the session shows up here, also after a reload."
           }
         />
       </div>

@@ -31,6 +31,7 @@ func (d *device) recordDevTools(ctx context.Context, rec *recording.Recorder) {
 	rec.DevTools(contract.DevToolsEntry{Target: "W1", Type: contract.DevToolsPageEntry, Page: &contract.DevToolsPage{
 		Type: "service_worker", Process: process, URL: "https://shop.example.com/sw.js",
 	}})
+	rec.DevTools(contract.DevToolsEntry{Target: contract.MITMTarget, Type: contract.DevToolsPageEntry, Page: &contract.DevToolsPage{Type: "proxy", Title: "Device traffic"}})
 	request := func(n int, method, url, post string, status int, body string, fail string) {
 		start := rec.Elapsed()
 		now := time.Now()
@@ -86,6 +87,9 @@ func (d *device) recordDevTools(ctx context.Context, rec *recording.Recorder) {
 			request(n, "GET", "https://api.example.com/v1/cart", "", 200, fmt.Sprintf(
 				`{"id":"c-%d","items":[{"sku":"A-100","qty":2,"price":12.5}],"updatedAt":%q,"expiresAt":%d,"serverTime":%d}`,
 				n, now.UTC().Format(time.RFC3339Nano), now.Add(time.Hour).Unix(), now.Add(-3*time.Second).UnixMilli()), "")
+			for _, r := range d.mitm.next(now, rec.Elapsed()) {
+				rec.DevTools(contract.DevToolsEntry{Target: contract.MITMTarget, T: r.End, Type: contract.DevToolsRequestEntry, Request: &r})
+			}
 			console("info", "log", "cart loaded", contract.DevToolsValue{Type: "string", Text: "cart loaded"},
 				contract.DevToolsValue{Type: "object", Text: "{id: 'c-1', items: Array(1)}", JSON: fmt.Sprintf(`{"id":"c-%d","lastSync":%d}`, n, now.UnixMilli())})
 		case 2:

@@ -152,6 +152,7 @@ const kindNames: Record<string, string> = {
 }
 
 export function contextLabel(p: DevToolsPage, target: string) {
+  if (p.type === "proxy") return p.title || "Device traffic"
   const where = p.url ? splitURL(p.url).host || p.url : p.title || target.slice(0, 8)
   const name =
     p.type === "worker" || p.type === "service_worker" || p.type === "shared_worker"
