@@ -92,9 +92,12 @@ tile; smaller frames are enlarged pixel for pixel), on a light background
 under the Holtdroid logo, with the reference's name, the app, its version,
 the device and the time:
 
-- the device with the padding and the marks, the reference on white, and the
-  difference;
-- the reference over the device at 25, 50 and 75%;
+four tiles a row:
+
+- the device with the padding and the marks, the reference on white, the
+  difference, and the inverted reference over the device at 50%;
+- the reference over the device at 25, 50, 75 and 100%;
+- the difference blend at 25, 50, 75 and 100%;
 - every marked area with its note, position and size, magnified (up to 24×)
   as the device, the reference, 50% and the difference, with the pixel grid
   drawn over it from 6×.

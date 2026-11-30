@@ -43,17 +43,18 @@ type Ctx = OffscreenCanvasRenderingContext2D
 
 type Tile = { title: string; opacity: number; blend: Blend; padding?: boolean; marks?: boolean; backdrop?: boolean }
 
+const steps = [0.25, 0.5, 0.75, 1]
+const columns = steps.length
+
 const tiles: Tile[][] = [
   [
     { title: "Device", opacity: 0, blend: "normal", padding: true, marks: true },
     { title: "Reference", opacity: 1, blend: "normal", padding: true, backdrop: true },
     { title: "Difference", opacity: 1, blend: "difference", marks: true },
+    { title: "Inverted reference over the device · 50%", opacity: 0.5, blend: "invert" },
   ],
-  [
-    { title: "Reference over the device · 25%", opacity: 0.25, blend: "normal" },
-    { title: "Reference over the device · 50%", opacity: 0.5, blend: "normal" },
-    { title: "Reference over the device · 75%", opacity: 0.75, blend: "normal" },
-  ],
+  steps.map((o) => ({ title: `Reference over the device · ${o * 100}%`, opacity: o, blend: "normal" as const })),
+  steps.map((o) => ({ title: `Difference · ${o * 100}%`, opacity: o, blend: "difference" as const })),
 ]
 
 const crops: { title: string; opacity: number; blend: Blend; backdrop?: boolean }[] = [
@@ -91,7 +92,7 @@ export async function renderSheet(input: SheetInput): Promise<Blob> {
   const scale = Math.max(1, Math.floor(1080 / size.w))
   const tw = size.w * scale
   const th = size.h * scale
-  const width = margin * 2 + tw * 3 + gap * 2
+  const width = margin * 2 + tw * columns + gap * (columns - 1)
   const inner = width - margin * 2
   const cropW = Math.floor((inner - gap * 3) / 4)
   const cropMaxH = 720

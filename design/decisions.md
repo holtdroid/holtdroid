@@ -6075,8 +6075,9 @@ on real apps, and each part had its own failure modes and settings.
   takes the display whose shape matches the screenshot.
 - **Marked areas instead of found differences**: rectangles drawn by hand, moved, resized, deleted and noted. They
   live in the browser until saved with a recording or exported.
-- **Export is one large PNG**: the device with padding and marks, the reference, the difference, the reference over
-  the device at 25, 50 and 75%, and every mark magnified with the pixel grid, under the logo.
+- **Export is one large PNG**, four tiles a row: the device with padding and marks, the reference, the difference
+  and the inverted reference at 50%; the reference over the device at 25, 50, 75 and 100%; the difference blend at
+  the same steps; and every mark magnified with the pixel grid, under the logo.
 - **Comparisons are saved into the recording**, not compared on it: `POST …/recording/pixel-perfect` stores the
   screenshot and the reference already laid out over a picture of the same size (so the player needs no layout and
   no access to the owner's references), plus the padding, marks and view settings, at the agent's recording time.

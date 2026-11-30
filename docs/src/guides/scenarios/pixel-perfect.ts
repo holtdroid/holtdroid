@@ -100,9 +100,9 @@ export default {
       target: "pp-export",
       action: "look",
       text: {
-        en: "Export draws one large picture: the screen, the mockup, the difference, overlays at 25, 50 and 75%, and each mark magnified pixel by pixel.",
-        ru: "Export рисует одну большую картинку: экран, макет, разницу, наложения на 25, 50 и 75% и каждую отметку с увеличением до пикселя.",
-        uk: "Export малює одне велике зображення: екран, макет, різницю, накладання на 25, 50 і 75% і кожну позначку зі збільшенням до пікселя.",
+        en: "Export draws one large picture: the screen, the mockup, the difference, overlays and differences at 25, 50, 75 and 100%, and each mark magnified pixel by pixel.",
+        ru: "Export рисует одну большую картинку: экран, макет, разницу, наложения и разницу на 25, 50, 75 и 100% и каждую отметку с увеличением до пикселя.",
+        uk: "Export малює одне велике зображення: екран, макет, різницю, накладання й різницю на 25, 50, 75 і 100% і кожну позначку зі збільшенням до пікселя.",
       },
     },
   ],
