@@ -6094,3 +6094,63 @@ on real apps, and each part had its own failure modes and settings.
 A frame taken from a screenshot lags the device by up to a second, and a transient element needs Pause at the right
 moment. Comparing by eye relies on the tester; the export makes what they marked easy to check. Recordings no
 longer offer a comparison at an arbitrary moment, only the ones saved while recording.
+
+## 202. Traffic rules and DNS rewrites in the script library, tried live in a session
+
+**Context.** #198 keeps Frida scripts in a library and loads them at launch;
+#199 put a proxy in the agent and #133 a DNS server, both changeable only by
+hand in a running session. The maintainer wants the library to also hold
+rules that block, mock, redirect or rewrite traffic (SSE included) and DNS
+rewrites, applied from the app's first start, and to write, run and fix
+scripts and rules inside a running session with their errors and output in
+view.
+
+**Decision.**
+
+- _Kinds._ A library entry has a kind: `frida` (code), `mitm` (an ordered
+  list of traffic rules) or `dns` (rewrites, the DNS tab's own format).
+  Parameters work for all three: Frida code reads `params.NAME`, rules and
+  rewrites take `{{NAME}}` in their texts, filled by the api at launch.
+- _Rules are data, not code._ A rule matches a host (`*.example.com`), a
+  path-and-query pattern (`*` matches anything) and methods, and does one
+  thing: block (status, body), mock (status, type, body), redirect (scheme
+  and host, optionally path, unseen by the app), set or remove headers on
+  the request or the response, replace text (or a regex with `$1`) in the
+  request body, the response body or each SSE event, or delay the request
+  or the response. They run in the agent's go-mitmproxy addon:
+  block/mock/redirect/request headers at `Requestheaders`, request bodies at
+  `Request`, response headers and delays at `Responseheaders`, buffered
+  bodies (up to 8 MiB, decoded first) at `Response`, and SSE through a
+  reader of our own in `StreamResponseModifier` that passes each event on as
+  soon as its blank line arrives. Rules match the host the app asked for
+  (the Host header, or the name the device resolved to the address, since
+  the sidecar hands the proxy `CONNECT ip:port`). A block that names only a
+  host also intercepts that host's HTTPS while decryption is off, so a
+  device without the CA fails the handshake instead of reaching it. Flows
+  list the rules that changed them (`DevToolsRequest.rules`), live and in
+  recordings. JavaScript hooks on requests and WebSocket rewriting are left
+  for later: go-mitmproxy forwards the original WebSocket message whatever a
+  hook does with it, so that needs a change in the library.
+- _One launch bundle._ `CreateSession.Scripts` now points at
+  `{frida, mitm, dns}`. The agent applies DNS rewrites first (merged into
+  the DNS tab's settings), then the rules, turning HTTPS decryption on when
+  there are any, then hands the Frida scripts to the instrumenter. Rules
+  are checked at launch (422 for a bad regex or a redirect nowhere).
+- _Live in a session._ A Scripts tab next to MITM edits Frida code with the
+  library's editor and runs it into the running app (`POST /v1/scripts/run`,
+  `runUser` inside Holtdroid's Frida script), optionally keeping it for
+  later starts, or restarts the app with it; the answer carries the syntax
+  or runtime error, and `GET /v1/scripts/log` streams what scripts print
+  and throw (the last 500 lines kept by the agent). Its Traffic rules view
+  edits the proxy's rules (`GET/PUT /v1/mitm/rules`), applied to new
+  requests at once. Both save to the library, over the script they came
+  from when the caller may edit it, or as a new personal one. Only the
+  session's owner or an admin may change a session's scripts and rules
+  through the api proxy.
+
+**Consequences.** One library and one launch option cover hooks, traffic
+and DNS, from the UI, the API and WebDriver. Re-running a Frida script
+in a live app stacks its effects (a second `Interceptor.attach`); restarting
+with it gives a clean start. Rules need decryption for HTTPS, so apps that
+pin certificates see their connections fail while rules are in force
+unless an unpinning Frida script runs with them.

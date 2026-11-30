@@ -1,6 +1,6 @@
 ---
-title: Frida scripts
-description: Keep Frida hooks in the portal, with parameters filled in at launch, and load them into the app from its very start.
+title: Scripts
+description: Frida hooks, traffic rules and DNS rewrites kept in the portal, with parameters filled in at launch, applied from the app's very start and tried live in a session.
 sidebar:
   order: 5
 ---
@@ -17,6 +17,13 @@ frida -U -f com.example.app -l game_url.js
 Holtdroid already starts apps under Frida to turn on WebView debugging, so
 your scripts run next to its own script, every time the app starts in the
 session (also after **Restart**). The APK is never modified.
+
+Next to Frida code, the library keeps two more kinds of scripts:
+[traffic rules](#traffic-rules) that block, mock, redirect or rewrite the
+device's requests in the [MITM proxy](/session-tools/mitm/), and
+[DNS rewrites](#dns-rewrites) that answer the device's DNS queries your
+way. All three are picked the same way at launch and can be
+[tried in a running session](#in-a-running-session).
 
 ## The library
 
@@ -71,7 +78,8 @@ their parameters. Launch stays disabled until every required value is there.
 The dialog remembers your choice and values per app in your browser.
 
 **From the API.** `POST /api/v1/sessions` takes the same choice as a list,
-with saved scripts by id or inline code:
+with saved scripts by id, or inline Frida code (`source`), traffic rules
+(`rules`) or DNS rewrites (`dns`):
 
 ```json
 {
@@ -99,6 +107,64 @@ The editor's **From tests** box shows the JSON for the script you have open.
 Values may be strings or JSON numbers and booleans; Holtdroid converts them to
 the parameter's type. An unknown parameter name, a missing required value or
 a value of the wrong type fails the launch with 422 and says which.
+
+## Traffic rules
+
+A traffic script is an ordered list of rules. Each matches a host
+(`api.example.com`, `*.example.com` for every name under it, empty for any),
+a path with its query (`/api/*`, `*/config.json`; `*` matches anything) and
+methods, and does one thing:
+
+| Action       | What it does                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Block        | Answers with an error status (403 by default) and a body; the server never sees the request                                         |
+| Mock         | Answers with your status, content type and body                                                                                     |
+| Redirect     | Sends the request to another scheme and host (and path, when you give one), unseen by the app                                       |
+| Headers      | Sets or removes headers of the request or the response                                                                              |
+| Replace text | Finds text (or a regular expression, with `$1` for groups) in the request body, the response body or each SSE event and replaces it |
+| Delay        | Holds the request or the response for some milliseconds                                                                             |
+
+`{{NAME}}` in any text of a rule takes a parameter's value at launch, for
+example `https://{{HOST}}` as a redirect's target. Bodies are rewritten up
+to 8 MiB; larger ones and media streams pass as they are. Server-sent
+events are rewritten one event at a time as they arrive, so a live feed
+keeps flowing. WebSocket messages are not rewritten yet.
+
+Rules need the proxy to read HTTPS, so a launch with traffic rules turns
+**Decrypt HTTPS** on. Apps that pin their certificates then fail to connect
+unless an unpinning Frida script runs too. A block rule that names only a
+host refuses that host even without decryption. The MITM tab lists, for
+each request, the rules that changed it.
+
+## DNS rewrites
+
+A DNS script is a list of rewrites in the [DNS tab](/session-tools/dns/)'s
+format: a name or `*.name`, answered with addresses, another name, or as
+non-existent, with a TTL. They are applied before the app starts, on top of
+what the DNS tab holds, and `{{NAME}}` takes a parameter's value, for
+example an address that changes per test stand.
+
+## In a running session
+
+The session page's **Scripts** tab, next to MITM, is for writing and fixing
+scripts against the live app:
+
+- **Frida**: open a script from the library (fill in its parameters) or
+  write one, then **Run now** loads it into the running app at once, **Run
+  and keep** also loads it at every later start, and **Restart with it**
+  restarts the app and loads it from the very start. A syntax or runtime
+  error shows right under the editor, and the log below streams what
+  scripts print with `console.*` and the errors they throw. Running a
+  script again stacks its hooks; restart for a clean start. **Save** writes
+  over the library script you opened (when it is yours to edit), **Save as
+  new** makes a personal copy.
+- **Traffic rules**: the rules the proxy applies now, editable in place.
+  **Apply** puts them in force for new requests; rules can be added from a
+  library script with its parameters, and **Save as a script** keeps the
+  current set in your library.
+
+Only the session's owner and admins can change a session's scripts and
+rules.
 
 ## Output and errors
 

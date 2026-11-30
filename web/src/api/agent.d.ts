@@ -492,6 +492,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mitm/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The traffic rules the agent's proxy applies now (decision #202). */
+        get: operations["getMITMRules"];
+        /** @description Replaces the traffic rules; new requests follow them at once. 400 for a rule that doesn't make sense (a bad regex, a redirect without a target). */
+        put: operations["setMITMRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/network": {
         parameters: {
             query?: never;
@@ -553,6 +571,58 @@ export interface paths {
         get: operations["watchScreen"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scripts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The Frida scripts every app start of this session loads (decision #198). */
+        get: operations["getScripts"];
+        /** @description Replaces the scripts later app starts load; the running app keeps what it loaded. */
+        put: operations["setScripts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scripts/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description SSE, event: log with ScriptLog: first the last 500 lines, then every line the session's scripts print or throw. */
+        get: operations["watchScriptLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scripts/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Loads a script into the running app now, or restarts the app with it; answers whether it loaded and the error it threw. Its output follows on /v1/scripts/log. */
+        post: operations["runScript"];
         delete?: never;
         options?: never;
         head?: never;
@@ -996,6 +1066,8 @@ export interface components {
             responseHeaders?: {
                 [key: string]: string;
             };
+            /** @description names of the traffic rules that changed it (decision #202) */
+            rules?: string[];
             /**
              * Format: int64
              * @description bytes on the wire
@@ -1440,6 +1512,60 @@ export interface components {
             /** @description the newest finished flows, oldest first, without bodies */
             flows: components["schemas"]["DevToolsRequest"][];
         };
+        MITMMatch: {
+            /** @description a host name, *.example.com for every name under it, or empty for any */
+            host?: string;
+            /** @description GET, POST, …; empty for any */
+            methods?: string[];
+            /** @description a pattern on the path and query, * matching anything (also /): /api/*, *\/config.json; empty for any */
+            path?: string;
+        };
+        MITMRule: {
+            /** @enum {string} */
+            action: "block" | "mock" | "redirect" | "headers" | "replace" | "delay";
+            /** @description block and mock: the response body */
+            body?: string;
+            /** @description mock: the Content-Type, text/plain by default */
+            contentType?: string;
+            /**
+             * Format: int64
+             * @description delay: milliseconds before the request goes out or the response comes back
+             */
+            delayMs?: number;
+            enabled: boolean;
+            /** @description replace: the text (or regular expression) to find in the body or event */
+            find?: string;
+            /** @description set by the agent, stable while the session runs */
+            id?: string;
+            match?: components["schemas"]["MITMMatch"];
+            name?: string;
+            regex?: boolean;
+            /** @description headers: names to remove */
+            remove?: string[];
+            /** @description replace: what it becomes; $1 refers to a group with regex */
+            replace?: string;
+            /** @description the library script it came from, by name */
+            script?: string;
+            /** @description headers: values to set */
+            set?: {
+                [key: string]: string;
+            };
+            /**
+             * @description headers, replace and delay: the request, the response, or each SSE event
+             * @enum {string}
+             */
+            side?: "request" | "response" | "sse";
+            /**
+             * Format: int64
+             * @description block (403 by default) and mock (200 by default)
+             */
+            status?: number;
+            /** @description redirect: scheme and host (and path, when given) that replace the request's, unseen by the app */
+            to?: string;
+        };
+        MITMRules: {
+            rules: components["schemas"]["MITMRule"][];
+        };
         MITMState: {
             /** @description the device's TCP 80 and 443 go through the agent's proxy; false without a VPN sidecar or with vpn.mitm off */
             available: boolean;
@@ -1721,11 +1847,43 @@ export interface components {
             state: "unknown" | "up" | "down";
             user: string;
         };
+        RunScript: {
+            /** @description also load it at every later app start of this session */
+            keep?: boolean;
+            name: string;
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description restart the app and load it from the start, with the session's other scripts; otherwise it is loaded into the running app now */
+            restart?: boolean;
+            source: string;
+        };
         Screen: {
             /** @description the keyguard is showing */
             locked: boolean;
             /** @description the display is awake; false while it is off or dozing */
             on: boolean;
+        };
+        ScriptLog: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            level: "i" | "w" | "e";
+            message: string;
+            script: string;
+        };
+        ScriptRun: {
+            /** @description the syntax or runtime error the script threw while loading */
+            error?: string;
+            ok: boolean;
+        };
+        ScriptsState: {
+            /** @description the app runs under Frida, so scripts can be loaded */
+            available: boolean;
+            /** @description the app is running now */
+            running: boolean;
+            /** @description what every app start of this session loads */
+            scripts: components["schemas"]["UserScript"][];
         };
         SetCamera: {
             file?: string;
@@ -1757,6 +1915,9 @@ export interface components {
             mediaId?: string;
             /** @enum {string} */
             source: "off" | "tone" | "beeps" | "noise" | "file";
+        };
+        SetScriptsInputBody: {
+            scripts: components["schemas"]["UserScript"][];
         };
         StatusEvent: {
             /** @description The app is running under instrumentation; once it is closed it stays closed until it is started again */
@@ -1824,6 +1985,13 @@ export interface components {
             x: number;
             /** Format: int64 */
             y: number;
+        };
+        UserScript: {
+            name: string;
+            params: {
+                [key: string]: unknown;
+            };
+            source: string;
         };
         Vibration: {
             /**
@@ -3008,6 +3176,68 @@ export interface operations {
             };
         };
     };
+    getMITMRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MITMRules"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMITMRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MITMRules"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MITMRules"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getNetwork: {
         parameters: {
             query?: never;
@@ -3188,6 +3418,141 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getScripts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptsState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setScripts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetScriptsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptsState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    watchScriptLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        data: components["schemas"]["ScriptLog"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "log";
+                        /** @description The event ID. */
+                        id?: number;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    runScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunScript"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptRun"];
                 };
             };
             /** @description Error */

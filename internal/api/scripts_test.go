@@ -84,7 +84,7 @@ func TestScripts(t *testing.T) {
 	}
 	got := httptest.NewRecorder()
 	h.internal.ServeHTTP(got, httptest.NewRequest(http.MethodGet, internalScriptURL+id, nil))
-	var bundle []contract.UserScript
+	var bundle contract.LaunchScripts
 	if err := json.Unmarshal(got.Body.Bytes(), &bundle); err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +94,8 @@ func TestScripts(t *testing.T) {
 		{Name: "inline-3", Source: "console.log(params.N)", Params: map[string]any{"N": float64(7)}},
 	}
 	wantJSON, _ := json.Marshal(want)
-	gotJSON, _ := json.Marshal(bundle)
-	if string(gotJSON) != string(wantJSON) {
+	gotJSON, _ := json.Marshal(bundle.Frida)
+	if string(gotJSON) != string(wantJSON) || len(bundle.MITM) != 0 || len(bundle.DNS) != 0 {
 		t.Fatalf("bundle\n got %s\nwant %s", gotJSON, wantJSON)
 	}
 
@@ -120,5 +120,68 @@ func TestScriptsDisabled(t *testing.T) {
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("launch with scripts: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestTrafficAndDNSScripts(t *testing.T) {
+	h := newHarness(t, 4)
+	if rec := h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{"scope": "personal", "kind": "mitm", "name": "x", "rules": []map[string]any{
+		{"enabled": true, "action": "replace", "find": "(", "regex": true},
+	}}); rec.Code != http.StatusBadRequest && rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad regex: %d %s", rec.Code, rec.Body)
+	}
+	rules := decode[Script](t, h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{
+		"scope": "personal", "kind": "mitm", "name": "Staging",
+		"params": []map[string]any{{"name": "HOST", "type": "string", "required": true}},
+		"rules": []map[string]any{
+			{"name": "to staging", "enabled": true, "match": map[string]any{"host": "api.example.com"}, "action": "redirect", "to": "https://{{HOST}}"},
+			{"name": "flag", "enabled": true, "action": "replace", "find": "beta=0", "replace": "beta=1"},
+		},
+	}))
+	dns := decode[Script](t, h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{
+		"scope": "personal", "kind": "dns", "name": "Test host",
+		"params": []map[string]any{{"name": "IP", "type": "string", "default": "10.0.0.5"}},
+		"dns":    []map[string]any{{"pattern": "*.example.com", "kind": "address", "addresses": []string{"{{IP}}"}, "ttl": 30, "enabled": true}},
+	}))
+	if rules.Kind != KindMITM || len(rules.Rules) != 2 || dns.Kind != KindDNS || rules.Source != "" {
+		t.Fatalf("created %+v / %+v", rules, dns)
+	}
+	if rec := h.do(http.MethodPut, scriptsPath+"/"+rules.ID, "bob", "", map[string]any{"scope": "personal", "kind": "dns", "name": "x", "dns": []map[string]any{{"pattern": "a", "kind": "nxdomain"}}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("kind change: %d", rec.Code)
+	}
+	rec := h.do(http.MethodPost, "/api/v1/sessions", "bob", "", map[string]any{
+		"source": "local", "artifactId": encodeID("hello.apk"), "provider": "fake",
+		"scripts": []map[string]any{
+			{"id": rules.ID, "params": map[string]any{"HOST": "staging.example.com"}},
+			{"id": dns.ID},
+			{"name": "block ads", "rules": []map[string]any{{"enabled": true, "match": map[string]any{"host": "ads.example.com"}, "action": "block"}}},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("launch: %d %s", rec.Code, rec.Body)
+	}
+	v := decode[SessionView](t, rec)
+	_, id, _ := strings.Cut(h.provider.ScriptsURL(v.ID), internalScriptURL)
+	got := httptest.NewRecorder()
+	h.internal.ServeHTTP(got, httptest.NewRequest(http.MethodGet, internalScriptURL+id, nil))
+	var bundle contract.LaunchScripts
+	if err := json.Unmarshal(got.Body.Bytes(), &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Frida) != 0 || len(bundle.MITM) != 3 || len(bundle.DNS) != 1 {
+		t.Fatalf("bundle = %+v", bundle)
+	}
+	if bundle.MITM[0].To != "https://staging.example.com" || bundle.MITM[0].Script != "Staging" || bundle.MITM[0].ID == "" || bundle.MITM[2].Script != "block ads" {
+		t.Fatalf("rules = %+v", bundle.MITM)
+	}
+	if bundle.DNS[0].Addresses[0] != "10.0.0.5" {
+		t.Fatalf("dns = %+v", bundle.DNS)
+	}
+
+	if rec := h.do(http.MethodPut, "/s/fake/"+v.ID+"/v1/mitm/rules", "carol", "", map[string]any{"rules": []any{}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("someone else's rules: %d", rec.Code)
+	}
+	if rec := h.do(http.MethodPost, "/s/fake/"+v.ID+"/v1/scripts/run", "carol", "", map[string]any{"name": "x", "source": "1"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("someone else's script run: %d", rec.Code)
 	}
 }

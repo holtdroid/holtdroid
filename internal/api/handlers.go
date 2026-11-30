@@ -485,11 +485,11 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	if err := s.checkSessionLimit(ctx, who.User); err != nil {
 		return SessionView{}, err
 	}
-	scriptsURL, scriptNames, err := s.resolveScripts(ctx, who, req.scripts)
+	scriptsURL, scriptNames, frida, err := s.resolveScripts(ctx, who, req.scripts)
 	if err != nil {
 		return SessionView{}, err
 	}
-	if scriptsURL != "" {
+	if frida {
 		candidates = slices.DeleteFunc(slices.Clone(candidates), func(n string) bool {
 			caps, err := s.providers[n].Capabilities(ctx)
 			return err != nil || !caps.Scripts

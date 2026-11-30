@@ -223,6 +223,7 @@ type DevToolsRequest struct {
 	Redirect          string            `json:"redirect,omitempty" doc:"the URL it was redirected to"`
 	Error             string            `json:"error,omitempty"`
 	Canceled          bool              `json:"canceled,omitempty"`
+	Rules             []string          `json:"rules,omitempty" doc:"names of the traffic rules that changed it (decision #202)"`
 	Tunnel            bool              `json:"tunnel,omitempty" doc:"HTTPS the traffic proxy passed through without decrypting: the host, the address and the times only (decision #199)"`
 	Timing            *DevToolsTiming   `json:"timing,omitempty"`
 }

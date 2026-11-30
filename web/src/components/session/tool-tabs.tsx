@@ -9,6 +9,7 @@ import { DNSPanel } from "@/components/session/dns-panel"
 import { FilesPanel } from "@/components/session/files-panel"
 import { LogcatPanel } from "@/components/session/logcat-panel"
 import { MITMPanel } from "@/components/session/mitm-panel"
+import { ScriptsPanel } from "@/components/session/scripts-panel"
 import { PixelPerfectPanel } from "@/components/session/pixel-perfect/panel"
 import type { PixelPerfect } from "@/components/session/pixel-perfect/state"
 import { RoutesPanel } from "@/components/session/routes-panel"
@@ -32,6 +33,7 @@ type Tool = { value: string; label: string }
 const primary: Tool[] = [
   { value: "devtools", label: "DevTools" },
   { value: "mitm", label: "MITM" },
+  { value: "scripts", label: "Scripts" },
   { value: "logcat", label: "Logcat" },
   { value: "dns", label: "DNS" },
   { value: "routes", label: "Routes" },
@@ -178,6 +180,11 @@ export function ToolTabs({
         {mounted("mitm") && (
           <TabsContent value="mitm" forceMount className={content}>
             <MITMPanel provider={session.provider} id={session.id} />
+          </TabsContent>
+        )}
+        {mounted("scripts") && (
+          <TabsContent value="scripts" forceMount className={content}>
+            <ScriptsPanel provider={session.provider} id={session.id} />
           </TabsContent>
         )}
         {mounted("dns") && (

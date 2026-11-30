@@ -2327,6 +2327,8 @@ export interface components {
             responseHeaders?: {
                 [key: string]: string;
             };
+            /** @description names of the traffic rules that changed it (decision #202) */
+            rules?: string[];
             /**
              * Format: int64
              * @description bytes on the wire
@@ -2896,6 +2898,57 @@ export interface components {
         };
         LoginInputBody: {
             password: string;
+        };
+        MITMMatch: {
+            /** @description a host name, *.example.com for every name under it, or empty for any */
+            host?: string;
+            /** @description GET, POST, …; empty for any */
+            methods?: string[];
+            /** @description a pattern on the path and query, * matching anything (also /): /api/*, *\/config.json; empty for any */
+            path?: string;
+        };
+        MITMRule: {
+            /** @enum {string} */
+            action: "block" | "mock" | "redirect" | "headers" | "replace" | "delay";
+            /** @description block and mock: the response body */
+            body?: string;
+            /** @description mock: the Content-Type, text/plain by default */
+            contentType?: string;
+            /**
+             * Format: int64
+             * @description delay: milliseconds before the request goes out or the response comes back
+             */
+            delayMs?: number;
+            enabled: boolean;
+            /** @description replace: the text (or regular expression) to find in the body or event */
+            find?: string;
+            /** @description set by the agent, stable while the session runs */
+            id?: string;
+            match?: components["schemas"]["MITMMatch"];
+            name?: string;
+            regex?: boolean;
+            /** @description headers: names to remove */
+            remove?: string[];
+            /** @description replace: what it becomes; $1 refers to a group with regex */
+            replace?: string;
+            /** @description the library script it came from, by name */
+            script?: string;
+            /** @description headers: values to set */
+            set?: {
+                [key: string]: string;
+            };
+            /**
+             * @description headers, replace and delay: the request, the response, or each SSE event
+             * @enum {string}
+             */
+            side?: "request" | "response" | "sse";
+            /**
+             * Format: int64
+             * @description block (403 by default) and mock (200 by default)
+             */
+            status?: number;
+            /** @description redirect: scheme and host (and path, when given) that replace the request's, unseen by the app */
+            to?: string;
         };
         Maintenance: {
             /** @description the admin who set it */
@@ -3770,9 +3823,16 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             description?: string;
+            dns: components["schemas"]["DNSRewrite"][];
             id: string;
+            /**
+             * @description frida: JavaScript in the app; mitm: traffic rules; dns: DNS rewrites
+             * @enum {string}
+             */
+            kind: "frida" | "mitm" | "dns";
             name: string;
             params: components["schemas"]["ScriptParam"][];
+            rules: components["schemas"]["MITMRule"][];
             /** @enum {string} */
             scope: "personal" | "global";
             source: string;
@@ -3782,24 +3842,38 @@ export interface components {
             updatedByName?: string;
         };
         ScriptChoice: {
+            /** @description inline DNS rewrites */
+            dns?: components["schemas"]["DNSRewrite"][];
             /** @description a saved script: the caller's own or a global one */
             id?: string;
             /** @description inline code's name, its logcat tag; inline-<n> when empty */
             name?: string;
-            /** @description values by parameter name; read in the code as params.<name> */
+            /** @description values by parameter name: params.<name> in Frida code, {{NAME}} in rules and rewrites */
             params?: {
                 [key: string]: unknown;
             };
-            /** @description inline JavaScript instead of a saved script */
+            /** @description inline traffic rules */
+            rules?: components["schemas"]["MITMRule"][];
+            /** @description inline Frida JavaScript instead of a saved script */
             source?: string;
         };
         ScriptInput: {
             description?: string;
+            /** @description dns: the rewrites; {{NAME}} in their texts takes a parameter's value */
+            dns?: components["schemas"]["DNSRewrite"][];
+            /**
+             * @description frida when empty
+             * @enum {string}
+             */
+            kind?: "frida" | "mitm" | "dns";
             name: string;
             params?: components["schemas"]["ScriptParam"][];
+            /** @description mitm: the traffic rules; {{NAME}} in their texts takes a parameter's value */
+            rules?: components["schemas"]["MITMRule"][];
             /** @enum {string} */
             scope: "personal" | "global";
-            source: string;
+            /** @description frida: the JavaScript */
+            source?: string;
         };
         ScriptList: {
             /** @description the caller is an admin and may create and edit global scripts */

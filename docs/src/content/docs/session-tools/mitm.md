@@ -112,3 +112,10 @@ sockets through DevTools, so nothing is there twice; their console stays.
   media and fonts, aren't kept.
 - HTTPS to a bare IP address without a server name gets a certificate that
   apps reject.
+
+## Rules
+
+Requests can be blocked, mocked, redirected or rewritten, SSE events
+included, by [traffic rules](/concepts/frida-scripts/#traffic-rules): from
+the launch with a script from the library, or live on the session's
+**Scripts** tab. A request that a rule changed lists the rule's name.

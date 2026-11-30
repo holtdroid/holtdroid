@@ -41,7 +41,9 @@ export function runUser(name: string, source: string, params: Record<string, unk
     ) => void
     fn(console, Object.freeze({ ...params }), Java)
   } catch (e) {
-    console.error(`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`)
+    const error = e instanceof Error ? (e.stack ?? e.message) : String(e)
+    console.error(`${name}: ${error}`)
+    return { error }
   }
   return {}
 }

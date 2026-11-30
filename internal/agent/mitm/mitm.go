@@ -60,6 +60,9 @@ type Proxy struct {
 	names   func(netip.Addr) string
 	inspect atomic.Bool
 	p       *proxy.Proxy
+
+	compiled atomic.Pointer[[]rule]
+	ruleList atomic.Pointer[[]contract.MITMRule]
 }
 
 // New makes the proxy; names returns the host name the device last
@@ -83,7 +86,11 @@ func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, 
 	}
 	pp.SetShouldInterceptRule(func(req *http.Request) bool {
 		_, port, _ := net.SplitHostPort(req.Host)
-		return slices.Contains(plain, port) || p.inspect.Load()
+		if slices.Contains(plain, port) || p.inspect.Load() {
+			return true
+		}
+		_, blocked := p.tunnelBlocked(p.name(req.Host))
+		return blocked
 	})
 	pp.AddAddon(&addon{p: p})
 	p.p = pp
@@ -131,6 +138,19 @@ type flow struct {
 	streamed bool
 }
 
+func (fl *flow) used(names ...string) {
+	if len(names) == 0 {
+		return
+	}
+	fl.mu.Lock()
+	for _, n := range names {
+		if !slices.Contains(fl.req.Rules, n) {
+			fl.req.Rules = append(fl.req.Rules, n)
+		}
+	}
+	fl.mu.Unlock()
+}
+
 type addon struct {
 	proxy.BaseAddon
 	p     *Proxy
@@ -149,6 +169,7 @@ func (a *addon) Requestheaders(f *proxy.Flow) {
 		return
 	}
 	if upgrade(f.Request.Header) {
+		a.p.beforeRequest(f)
 		return
 	}
 	now := a.p.sink.Clock()
@@ -167,6 +188,7 @@ func (a *addon) Requestheaders(f *proxy.Flow) {
 	fl := &flow{req: r}
 	a.flows.Store(f.Id, fl)
 	a.p.sink.Started(r)
+	fl.used(a.p.beforeRequest(f)...)
 	go func() {
 		<-f.Done()
 		a.flows.Delete(f.Id)
@@ -186,15 +208,21 @@ func (a *addon) Request(f *proxy.Flow) {
 		return
 	}
 	fl.mu.Lock()
-	defer fl.mu.Unlock()
-	if len(f.Request.Body) == 0 {
-		return
+	if len(f.Request.Body) > 0 {
+		body, err := f.Request.DecodedBody()
+		if err != nil {
+			body = f.Request.Body
+		}
+		fl.req.PostData, fl.req.PostDataTruncated = text(body, 256<<10)
 	}
-	body, err := f.Request.DecodedBody()
-	if err != nil {
-		body = f.Request.Body
+	fl.mu.Unlock()
+	fl.used(a.p.requestBody(f)...)
+}
+
+func (a *addon) Response(f *proxy.Flow) {
+	if fl := a.flow(f); fl != nil {
+		fl.used(a.p.responseBody(f)...)
 	}
-	fl.req.PostData, fl.req.PostDataTruncated = text(body, 256<<10)
 }
 
 func (a *addon) Responseheaders(f *proxy.Flow) {
@@ -202,6 +230,7 @@ func (a *addon) Responseheaders(f *proxy.Flow) {
 		fl.mu.Lock()
 		fl.req.Response = a.p.sink.Clock()
 		fl.mu.Unlock()
+		fl.used(a.p.responseHeaders(f)...)
 	}
 }
 
@@ -209,6 +238,11 @@ func (a *addon) StreamResponseModifier(f *proxy.Flow, in io.Reader) io.Reader {
 	fl := a.flow(f)
 	if fl == nil || f.Response == nil || f.Response.Body != nil {
 		return in
+	}
+	if strings.Contains(f.Response.Header.Get("Content-Type"), "text/event-stream") && f.Response.Header.Get("Content-Encoding") == "" {
+		if rules := a.p.matching(f, contract.SideSSE, contract.MITMReplace); len(rules) > 0 {
+			in = newSSERewriter(in, rules, func(name string) { fl.used(name) })
+		}
 	}
 	fl.mu.Lock()
 	fl.streamed = true

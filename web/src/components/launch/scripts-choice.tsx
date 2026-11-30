@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router"
-import { FileCode2Icon, GlobeIcon } from "lucide-react"
-import type { Script, ScriptChoice } from "@/api/scripts"
+import { GlobeIcon } from "lucide-react"
+import { kindInfo, type Script, type ScriptChoice } from "@/api/scripts"
+import { kindIcon } from "@/components/scripts/kind-icon"
 import { missingParams, ParamFields, type ParamValues } from "@/components/scripts/params"
 import { Checkbox } from "@/components/ui/checkbox"
 import { cn } from "@/lib/utils"
@@ -79,12 +80,15 @@ export function ScriptsChoice({
               <Checkbox checked={on} onCheckedChange={(v) => toggle(s.id, v === true)} className="mt-0.5" />
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="flex items-center gap-1.5 text-[13px] font-medium">
-                  {s.scope === "global" ? (
-                    <GlobeIcon className="text-muted-foreground size-3.5 shrink-0" />
-                  ) : (
-                    <FileCode2Icon className="text-muted-foreground size-3.5 shrink-0" />
-                  )}
+                  {(() => {
+                    const KindIcon = kindIcon[s.kind]
+                    return <KindIcon className="text-muted-foreground size-3.5 shrink-0" />
+                  })()}
                   <span className="truncate">{s.name}</span>
+                  <span className="text-muted-foreground shrink-0 text-[11px] font-normal">
+                    {kindInfo[s.kind].short}
+                  </span>
+                  {s.scope === "global" && <GlobeIcon className="text-muted-foreground size-3 shrink-0" />}
                 </span>
                 {s.description && <span className="text-muted-foreground truncate text-xs">{s.description}</span>}
               </span>
@@ -106,7 +110,7 @@ export function ScriptsChoice({
         )
       })}
       <p className="text-muted-foreground text-xs">
-        Loaded into the app at every start; <code className="font-mono">console.log</code> shows in Logcat.{" "}
+        Applied from the app's first start: traffic rules turn HTTPS decryption on; Frida output shows in Logcat.{" "}
         <Link to="/scripts" className="text-foreground underline">
           Manage scripts
         </Link>

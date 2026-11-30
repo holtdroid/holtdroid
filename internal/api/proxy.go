@@ -75,6 +75,12 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who, _ := auth.FromContext(r.Context())
+	if (rel == "/v1/scripts" || strings.HasPrefix(rel, "/v1/scripts/") || rel == "/v1/mitm/rules") && r.Method != http.MethodGet {
+		if _, _, err := s.ownedSession(r.Context(), providerName, id); err != nil {
+			http.Error(w, "only the session's owner or an admin can change its scripts and traffic rules", http.StatusForbidden)
+			return
+		}
+	}
 	adb := rel == contract.AgentADBPath
 	if adb {
 		if err := s.allowBrowserADB(r, p, id, who); err != nil {

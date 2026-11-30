@@ -990,6 +990,13 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
   before resume, inside that script (`runUser` from `frida/user.ts`, so
   there is one Java bridge per process) with `Java`, frozen `params` and a
   `console` mirrored to logcat as `frida:<name>`.
+- Traffic rules and DNS rewrites (decision #202) are library kinds next to
+  Frida code; the launch bundle is `{frida, mitm, dns}`. Rules compile into
+  the agent's go-mitmproxy addon (`internal/agent/mitm/rules.go`), DNS
+  rewrites merge into the agent's resolver, both before the app starts. A
+  session's Scripts tab runs Frida code into the live app
+  (`/v1/scripts/run`, log on `/v1/scripts/log`) and edits the proxy's rules
+  (`/v1/mitm/rules`).
 - The WebDriver gateway (decision #196, design/webdriver.md) serves W3C
   `/wd/hub` from the api: a new session launches a device like the UI does,
   waits for `ready` and asks the agent to start chromedriver for the app's

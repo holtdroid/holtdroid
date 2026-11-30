@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type Frida struct {
 	bundle  string
 	system  string
 	scripts []contract.UserScript
+	onLog   func(contract.ScriptLog)
 	tracked map[int]bool
 }
 
@@ -75,6 +77,32 @@ func (f *Frida) SetScripts(scripts []contract.UserScript) {
 	f.mu.Lock()
 	f.scripts = scripts
 	f.mu.Unlock()
+}
+
+func (f *Frida) Scripts() []contract.UserScript {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.scripts)
+}
+
+// SetScriptLog receives what users' scripts print and throw.
+func (f *Frida) SetScriptLog(fn func(contract.ScriptLog)) {
+	f.mu.Lock()
+	f.onLog = fn
+	f.mu.Unlock()
+}
+
+// RunUser loads a script into the running app now; the error is what it
+// threw while loading.
+func (f *Frida) RunUser(app App, us contract.UserScript) error {
+	fa, ok := app.(*fridaApp)
+	if !ok || fa.script == nil {
+		return fmt.Errorf("%w: the app isn't instrumented", contract.ErrInvalid)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := callScript(ctx, fa.script, "runUser", us.Name, us.Source, us.Params)
+	return err
 }
 
 // deviceGone matches the FError frida-server raises once the device handle is
@@ -294,7 +322,17 @@ func (f *Frida) instrument(pid int, suspended bool) (App, error) {
 			f.log.Info("frida script", "message", message)
 		case "send":
 			if p, ok := m.Payload.(map[string]any); ok && p["holtdroid"] == "console" {
-				f.log.Info("user script", "script", p["script"], "level", p["level"], "message", p["message"])
+				line := contract.ScriptLog{At: time.Now()}
+				line.Script, _ = p["script"].(string)
+				line.Level, _ = p["level"].(string)
+				line.Message, _ = p["message"].(string)
+				f.log.Info("user script", "script", line.Script, "level", line.Level, "message", line.Message)
+				f.mu.Lock()
+				onLog := f.onLog
+				f.mu.Unlock()
+				if onLog != nil {
+					onLog(line)
+				}
 			}
 		}
 	})

@@ -55,6 +55,7 @@ type device struct {
 	recID     string
 	wd        webDriver
 	scripts   string
+	fs2       fakeScripts
 	recAt     time.Time
 	mic       contract.Microphone
 	cam       contract.Camera

@@ -189,6 +189,7 @@ type Agent struct {
 	mic      *Microphone
 	cam      *Camera
 	webdrv   *WebDriver
+	slog     scriptLog
 	traffic  *traffic
 	actions  chan appRequest
 	launches chan App
@@ -1277,32 +1278,6 @@ func (a *Agent) learnBackends(ctx context.Context) {
 			}
 		}
 	}
-}
-
-// loadScripts hands the users' scripts to the instrumenter; without them the
-// app still starts, and the agent's log says why.
-func (a *Agent) loadScripts(ctx context.Context) {
-	inst, ok := a.inst.(interface{ SetScripts([]contract.UserScript) })
-	if !ok {
-		a.log.Warn("this device can't load Frida scripts; starting the app without them")
-		return
-	}
-	var scripts []contract.UserScript
-	err := getJSON(ctx, a.hc, a.cfg.Scripts, &scripts)
-	for attempt := 0; err != nil && attempt < 4; attempt++ {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(2 * time.Second):
-		}
-		err = getJSON(ctx, a.hc, a.cfg.Scripts, &scripts)
-	}
-	if err != nil {
-		a.log.Warn("download the Frida scripts; starting the app without them", "err", err)
-		return
-	}
-	inst.SetScripts(scripts)
-	a.log.Info("Frida scripts", "count", len(scripts))
 }
 
 func getJSON(ctx context.Context, hc *http.Client, url string, out any) error {

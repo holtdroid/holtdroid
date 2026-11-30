@@ -3,8 +3,14 @@ import { CopyIcon, FileCode2Icon, GlobeIcon, PlusIcon, SaveIcon, Trash2Icon, Use
 import { useState } from "react"
 import { toast } from "sonner"
 import {
+  dnsTemplate,
+  dnsTemplateParams,
+  kindInfo,
+  rulesTemplate,
+  rulesTemplateParams,
   type Script,
   type ScriptInput,
+  type ScriptKind,
   type ScriptParam,
   type ScriptScope,
   scriptTemplate,
@@ -16,10 +22,13 @@ import {
 import { CopyBlock } from "@/components/copy-button"
 import { PageHeader, Panel, SectionLabel } from "@/components/page"
 import { CodeEditor } from "@/components/scripts/code-editor"
+import { kindIcon } from "@/components/scripts/kind-icon"
 import { ParamsEditor, paramProblem } from "@/components/scripts/params"
+import { DNSEditor, RulesEditor } from "@/components/scripts/rules-editor"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -29,28 +38,69 @@ import { useNow } from "@/hooks/use-now"
 import { formatRelative } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-export type ScriptsSearch = { id?: string; scope?: ScriptScope }
+export type ScriptsSearch = { id?: string; scope?: ScriptScope; kind?: ScriptKind }
+
+const kinds: ScriptKind[] = ["frida", "mitm", "dns"]
 
 export function validateScriptsSearch(search: Record<string, unknown>): ScriptsSearch {
   const id = typeof search.id === "string" && search.id !== "" ? search.id : undefined
   const scope = search.scope === "global" ? "global" : search.scope === "personal" ? "personal" : undefined
-  return { id, scope }
+  const kind = kinds.find((k) => k === search.kind)
+  return { id, scope, kind }
 }
 
-type Draft = ScriptInput & { params: ScriptParam[] }
+type Draft = ScriptInput & { kind: ScriptKind; params: ScriptParam[] }
 
 function draftOf(s: Script): Draft {
-  return { scope: s.scope, name: s.name, description: s.description ?? "", source: s.source, params: s.params }
+  return {
+    scope: s.scope,
+    kind: s.kind,
+    name: s.name,
+    description: s.description ?? "",
+    source: s.source,
+    rules: s.rules,
+    dns: s.dns,
+    params: s.params,
+  }
 }
 
-function newDraft(scope: ScriptScope): Draft {
-  return { scope, name: "", description: "", source: scriptTemplate, params: templateParams }
+function newDraft(scope: ScriptScope, kind: ScriptKind): Draft {
+  switch (kind) {
+    case "mitm":
+      return { scope, kind, name: "", description: "", rules: rulesTemplate, params: rulesTemplateParams }
+    case "dns":
+      return { scope, kind, name: "", description: "", dns: dnsTemplate, params: dnsTemplateParams }
+    default:
+      return { scope, kind, name: "", description: "", source: scriptTemplate, params: templateParams }
+  }
+}
+
+function NewMenu({ onNew, children }: { onNew: (kind: ScriptKind) => void; children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-72">
+        {kinds.map((k) => {
+          const Icon = kindIcon[k]
+          return (
+            <DropdownMenuItem key={k} onSelect={() => onNew(k)} className="items-start gap-2.5 py-2">
+              <Icon className="mt-0.5 size-4" />
+              <span className="grid gap-0.5">
+                <span className="font-medium">{kindInfo[k].label}</span>
+                <span className="text-muted-foreground text-xs">{kindInfo[k].description}</span>
+              </span>
+            </DropdownMenuItem>
+          )
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
 
 export function ScriptsPage() {
   const scripts = useScripts()
   const navigate = useNavigate()
-  const { id, scope } = useSearch({ from: "/_portal/scripts" })
+  const { id, scope, kind } = useSearch({ from: "/_portal/scripts" })
   const items = scripts.data?.items ?? []
   const canGlobal = !!scripts.data?.canWriteGlobal
   const selected = id && id !== "new" ? items.find((s) => s.id === id) : undefined
@@ -61,7 +111,7 @@ export function ScriptsPage() {
       <div className="mx-auto grid max-w-7xl content-start gap-6 p-4 lg:px-8 lg:py-7">
         <PageHeader
           title="Scripts"
-          description="Frida scripts the app runs from its very start, like frida -f <package> -l script.js. Pick them in the launch dialog, or pass them from tests."
+          description="Frida scripts, traffic rules and DNS rewrites a session applies from the app's very start. Pick them in the launch dialog, try them live on the session's Scripts tab, or pass them from tests."
         />
         {scripts.isError && (
           <Alert variant="destructive">
@@ -75,12 +125,12 @@ export function ScriptsPage() {
             selected={id}
             canGlobal={canGlobal}
             onOpen={(s) => open({ id: s.id })}
-            onNew={(sc) => open({ id: "new", scope: sc })}
+            onNew={(sc, k) => open({ id: "new", scope: sc, kind: k })}
           />
           {id === "new" ? (
             <ScriptEditor
-              key={`new-${scope ?? "personal"}`}
-              initial={newDraft(scope === "global" && canGlobal ? "global" : "personal")}
+              key={`new-${scope ?? "personal"}-${kind ?? "frida"}`}
+              initial={newDraft(scope === "global" && canGlobal ? "global" : "personal", kind ?? "frida")}
               canGlobal={canGlobal}
               onSaved={(s) => open({ id: s.id })}
               onDuplicate={() => {}}
@@ -94,12 +144,12 @@ export function ScriptsPage() {
               onSaved={(s) => open({ id: s.id })}
               onDuplicate={(d) => {
                 sessionStorage.setItem("holtdroid.scriptCopy", JSON.stringify(d))
-                open({ id: "new", scope: "personal" })
+                open({ id: "new", scope: "personal", kind: d.kind })
               }}
               onDeleted={() => open({})}
             />
           ) : (
-            <Empty onNew={() => open({ id: "new", scope: "personal" })} loading={scripts.isPending} />
+            <Empty onNew={(k) => open({ id: "new", scope: "personal", kind: k })} loading={scripts.isPending} />
           )}
         </div>
       </div>
@@ -107,7 +157,7 @@ export function ScriptsPage() {
   )
 }
 
-function Empty({ onNew, loading }: { onNew: () => void; loading: boolean }) {
+function Empty({ onNew, loading }: { onNew: (kind: ScriptKind) => void; loading: boolean }) {
   if (loading) return <Skeleton className="h-96 rounded-2xl" />
   return (
     <Panel className="grid justify-items-center gap-3 px-6 py-16 text-center">
@@ -115,14 +165,16 @@ function Empty({ onNew, loading }: { onNew: () => void; loading: boolean }) {
       <div className="grid gap-1">
         <p className="font-medium">Pick a script or write a new one</p>
         <p className="text-muted-foreground max-w-md text-sm">
-          A script hooks the app with Frida before it starts: point a WebView at a test host, turn on a feature flag,
-          log a call. Values that change between runs become parameters you fill in at launch.
+          Hook the app with Frida, block, mock or rewrite its requests, or answer its DNS your way, from the app's first
+          start. Values that change between runs become parameters you fill in at launch.
         </p>
       </div>
-      <Button onClick={onNew}>
-        <PlusIcon />
-        New script
-      </Button>
+      <NewMenu onNew={onNew}>
+        <Button>
+          <PlusIcon />
+          New script
+        </Button>
+      </NewMenu>
     </Panel>
   )
 }
@@ -140,7 +192,7 @@ function ScriptList({
   selected?: string
   canGlobal: boolean
   onOpen: (s: Script) => void
-  onNew: (scope: ScriptScope) => void
+  onNew: (scope: ScriptScope, kind: ScriptKind) => void
 }) {
   const groups: [ScriptScope, string, typeof UserIcon][] = [
     ["personal", "Mine", UserIcon],
@@ -159,9 +211,11 @@ function ScriptList({
                 {list.length > 0 && <span className="text-muted-foreground font-normal">{list.length}</span>}
               </SectionLabel>
               {(scope === "personal" || canGlobal) && (
-                <Button size="icon-xs" variant="ghost" aria-label={`New ${scope} script`} onClick={() => onNew(scope)}>
-                  <PlusIcon />
-                </Button>
+                <NewMenu onNew={(k) => onNew(scope, k)}>
+                  <Button size="icon-xs" variant="ghost" aria-label={`New ${scope} script`}>
+                    <PlusIcon />
+                  </Button>
+                </NewMenu>
               )}
             </div>
             {loading ? (
@@ -186,7 +240,13 @@ function ScriptList({
                         selected === s.id && "bg-accent",
                       )}
                     >
-                      <span className="truncate text-sm font-medium">{s.name}</span>
+                      <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                        {(() => {
+                          const KindIcon = kindIcon[s.kind]
+                          return <KindIcon className="text-muted-foreground size-3.5 shrink-0" />
+                        })()}
+                        <span className="truncate">{s.name}</span>
+                      </span>
                       <span className="text-muted-foreground truncate text-xs">
                         {s.params.length > 0
                           ? s.params.map((p) => p.name).join(", ")
@@ -262,7 +322,11 @@ function ScriptEditor({
                 ]),
               ),
             }
-          : { source: "Java.perform(function () { /* … */ })", params: {} },
+          : draft.kind === "mitm"
+            ? { name: "inline", rules: draft.rules, params: {} }
+            : draft.kind === "dns"
+              ? { name: "inline", dns: draft.dns, params: {} }
+              : { source: "Java.perform(function () { /* … */ })", params: {} },
       ],
     },
     null,
@@ -273,7 +337,14 @@ function ScriptEditor({
     <Panel className="grid gap-5 p-5">
       <div className="flex flex-wrap items-start gap-3">
         <div className="grid min-w-0 flex-1 gap-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline" className="gap-1">
+              {(() => {
+                const KindIcon = kindIcon[draft.kind]
+                return <KindIcon className="size-3" />
+              })()}
+              {kindInfo[draft.kind].label}
+            </Badge>
             <Badge variant={draft.scope === "global" ? "violet" : "secondary"} className="gap-1">
               {draft.scope === "global" ? <GlobeIcon className="size-3" /> : <UserIcon className="size-3" />}
               {draft.scope === "global" ? "Everyone" : "Only me"}
@@ -375,23 +446,53 @@ function ScriptEditor({
         {problem && <p className="text-destructive text-sm">{problem}</p>}
       </section>
 
-      <section className="grid gap-2">
-        <div className="flex items-baseline justify-between gap-2">
-          <SectionLabel>Code</SectionLabel>
-          <span className="text-muted-foreground text-xs">
-            <code className="font-mono">Java</code> is ready; type <code className="font-mono">params.</code> for the
-            parameters. <code className="font-mono">console.log</code> goes to Logcat.
-          </span>
-        </div>
-        <CodeEditor
-          value={draft.source}
-          onChange={(source) => setDraft((d) => ({ ...d, source }))}
-          params={draft.params}
-          onSave={submit}
-          readOnly={readOnly}
-          className="h-[28rem]"
-        />
-      </section>
+      {draft.kind === "frida" && (
+        <section className="grid gap-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <SectionLabel>Code</SectionLabel>
+            <span className="text-muted-foreground text-xs">
+              <code className="font-mono">Java</code> is ready; type <code className="font-mono">params.</code> for the
+              parameters. <code className="font-mono">console.log</code> goes to Logcat.
+            </span>
+          </div>
+          <CodeEditor
+            value={draft.source ?? ""}
+            onChange={(source) => setDraft((d) => ({ ...d, source }))}
+            params={draft.params}
+            onSave={submit}
+            readOnly={readOnly}
+            className="h-[28rem]"
+          />
+        </section>
+      )}
+      {draft.kind === "mitm" && (
+        <section className="grid gap-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <SectionLabel>Rules</SectionLabel>
+            <span className="text-muted-foreground text-xs">
+              In order, for every request through the proxy; HTTPS is decrypted for them.{" "}
+              <code className="font-mono">{"{{NAME}}"}</code> takes a parameter.
+            </span>
+          </div>
+          <RulesEditor
+            rules={draft.rules ?? []}
+            onChange={(rules) => setDraft({ ...draft, rules })}
+            readOnly={readOnly}
+          />
+        </section>
+      )}
+      {draft.kind === "dns" && (
+        <section className="grid gap-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <SectionLabel>Rewrites</SectionLabel>
+            <span className="text-muted-foreground text-xs">
+              Applied before the app starts, as on the DNS tab. <code className="font-mono">{"{{NAME}}"}</code> takes a
+              parameter.
+            </span>
+          </div>
+          <DNSEditor rewrites={draft.dns ?? []} onChange={(dns) => setDraft({ ...draft, dns })} readOnly={readOnly} />
+        </section>
+      )}
 
       <section className="grid gap-2">
         <SectionLabel>From tests</SectionLabel>

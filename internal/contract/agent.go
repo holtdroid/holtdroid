@@ -56,6 +56,7 @@ type Agent interface {
 	StopWebDriver(ctx context.Context) error
 	ResetWebDriverApp(ctx context.Context, action AppAction) (WebDriverSession, error)
 	MITMAgent
+	ScriptsAgent
 }
 
 type AppAction string
@@ -136,6 +137,7 @@ func RegisterAgent(api huma.API, a Agent) {
 	registerCamera(api, a, tags)
 	registerWebDriver(api, a, tags)
 	registerMITM(api, a, tags)
+	registerScripts(api, a, tags)
 
 	huma.Register(api, huma.Operation{OperationID: "agentHealth", Method: http.MethodGet, Path: "/v1/health", Tags: tags},
 		func(ctx context.Context, _ *struct{}) (*body[Health], error) {
