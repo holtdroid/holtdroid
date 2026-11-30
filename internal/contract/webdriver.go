@@ -3,6 +3,7 @@ package contract
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -79,4 +80,26 @@ func (a *AgentClient) StartWebDriver(ctx context.Context, in WebDriverStart) (We
 
 func (a *AgentClient) StopWebDriver(ctx context.Context) error {
 	return a.c.do(ctx, http.MethodDelete, "/v1/webdriver", nil, nil)
+}
+
+func (a *AgentClient) UpdateDevice(ctx context.Context, in DeviceSettings) (DeviceState, error) {
+	var d DeviceState
+	err := a.c.do(ctx, http.MethodPatch, "/v1/device", in, &d)
+	return d, err
+}
+
+func (a *AgentClient) SetDNS(ctx context.Context, in DNSSettings) (DNSState, error) {
+	var d DNSState
+	err := a.c.do(ctx, http.MethodPut, "/v1/dns", in, &d)
+	return d, err
+}
+
+func (a *AgentClient) ConnectionsLog(ctx context.Context, since time.Time) (ConnectionsLog, error) {
+	p := "/v1/connections/log"
+	if !since.IsZero() {
+		p += "?since=" + url.QueryEscape(since.UTC().Format(time.RFC3339Nano))
+	}
+	var l ConnectionsLog
+	err := a.c.do(ctx, http.MethodGet, p, nil, &l)
+	return l, err
 }

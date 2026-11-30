@@ -1,6 +1,6 @@
 # WebDriver gateway
 
-Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1), `se:cdp` (phase 2), `target: webview` and `target: app` (phase 3).
+Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1), `se:cdp` (phase 2), `target: webview` and `target: app` (phase 3), the extensions and launch-time network, DNS and device settings (phase 4).
 
 ## Goal
 
@@ -154,11 +154,14 @@ session link.
 - `provider`, `android`, `screen`, `darkMode`, `location`, `record`,
   `queue`, `webview`, `source` and `artifact` go to `POST /api/v1/sessions`
   unchanged.
-- `network`, `region`, `dns` and `device` are applied with
+- `network` (a network profile id), `region` (`{region, server?, backends?}`),
+  `device` (any `DeviceSettings`) and `dns` (`DNSSettings`) are applied with
   `PATCH /v1/device` and `PUT /v1/dns` after `ready` and before the browser
-  starts, so the first page load already goes through them.
-- `name` labels the session in the portal and its recording (a new
-  `SessionView.label`, phase 4).
+  starts, so the first page load already goes through them; a refusal fails
+  the launch with `session not created`.
+- `name` goes into the launch's audit details and, when the session is
+  recorded, becomes the recording's first marker (a flag), so a test's
+  recording is found by its name. There is no label on the session itself.
 - Only providers whose capabilities say `webdriver` take WebDriver
   sessions (emulator, not phones yet). chromedriver uses the agent's adb
   server (`ANDROID_ADB_SERVER_PORT`).
@@ -194,43 +197,45 @@ browser shim was built; a WebView that lacks the target answers 502 on
 
 ## Extensions: `/wd/hub/session/{sid}/holtdroid/…`
 
-Plain JSON, no SSE. Each route proxies an existing agent endpoint; new
-agent routes are marked.
+Plain JSON (not wrapped in `value`), no SSE, same owner check as the
+WebDriver commands, each call counting as activity. Each route proxies an
+Agent API endpoint, audited as the UI's calls are (`session.location`,
+`session.clipboard`); errors are `{status, detail}`, 404 for an unknown
+name and 405 for a method the route doesn't take.
 
-| Method and path              | What                                                                         | Agent                                                                              |
-| ---------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `GET network`                | `{location, externalIp, country, route}`                                     | `GET /v1/network`                                                                  |
-| `PUT network/location`       | `{location}`                                                                 | `PUT /v1/network/location`                                                         |
-| `GET network/conditions`     | current network, scenario step, region; the lists of networks and regions    | `GET /v1/device` (subset)                                                          |
-| `PUT network/conditions`     | `{profile?, region?}`; `profile: ""` turns it off                            | `PATCH /v1/device`                                                                 |
-| `GET dns?after={id}`         | DNS queries after `id` (the last 2000)                                       | **new** `GET /v1/dns/log?after=`, a snapshot of the buffer behind `/v1/dns/events` |
-| `PUT dns`, `POST dns/flush`  | rewrites and TTL, clearing Android's cache                                   | `PUT /v1/dns`, `POST /v1/dns/flush`                                                |
-| `GET connections?after={id}` | connections, with the api's DB-IP place of each address as in the Routes tab | **new** `GET /v1/connections/log?after=`                                           |
-| `PATCH device`               | any `DeviceSettings`                                                         | `PATCH /v1/device`                                                                 |
-| `GET screenshot`             | PNG of the whole screen                                                      | `GET /v1/device/screenshot`                                                        |
-| `GET ui`                     | native views (system dialogs over a WebView)                                 | `GET /v1/device/ui`                                                                |
-| `GET`/`POST clipboard`       | `{text}`                                                                     | `/v1/clipboard`                                                                    |
-| `POST markers`               | `{label}`                                                                    | api `POST …/recording/markers`                                                     |
+| Method and path                    | What                                                                                                                                      | Agent                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `GET network`                      | `{location, externalIp, country, route}`                                                                                                  | `GET /v1/network`                    |
+| `PUT network/location`             | `{location}`: switch the VPN location mid-test                                                                                            | `PUT /v1/network/location`           |
+| `GET`/`PATCH device`               | `DeviceState` / any `DeviceSettings`; bad network is `{networkProfile}` (`full` turns it off), a region `{networkRegion}`                 | `GET`/`PATCH /v1/device`             |
+| `GET`/`PUT dns`, `POST dns/flush`  | rewrites and TTL, clearing Android's cache                                                                                                | `/v1/dns`, `/v1/dns/flush`           |
+| `GET dns/log?after={id}`           | `{items, last}`: queries newer than `after` (the last 2000 kept); `last` is the next cursor                                               | **new** `GET /v1/dns/log`            |
+| `GET connections?since={RFC 3339}` | `{items, database, addresses}`: open connections and the ones that closed at or after `since`, with the api's DB-IP place of each address | **new** `GET /v1/connections/log`    |
+| `GET screenshot`                   | PNG of the whole screen                                                                                                                   | `GET /v1/device/screenshot`          |
+| `GET ui`                           | native views (system dialogs over a WebView)                                                                                              | `GET /v1/device/ui`                  |
+| `GET`/`POST clipboard`             | `{text}`                                                                                                                                  | `/v1/clipboard`                      |
+| `POST markers`                     | `{label, icon?}` on the running recording                                                                                                 | api `POST …/recording/markers` logic |
 
-`after` is an event id that grows within one agent run: a test takes the
-cursor before an action and reads what happened after it. Without a VPN
-sidecar DNS, connections and network conditions answer 409.
+A test takes `last` (DNS) or the time (connections) before an action and
+reads what happened after it. Without a VPN sidecar DNS and connections
+answer 400 and the network conditions are absent from `device`.
 
-There are two kinds of bad network: `network/conditions` is `tc netem` on
-the tunnel for the whole device, with scenarios; CDP
-`Network.emulateNetworkConditions` through `se:cdp` throttles one browser.
+There are two kinds of bad network: `PATCH device {networkProfile}` is
+`tc netem` on the tunnel for the whole device, with scenarios such as
+`subway`; CDP `Network.emulateNetworkConditions` through `se:cdp` throttles
+one browser.
 
 ## Contract changes
 
 Agent API:
 
-- `POST /v1/webdriver` `{target, package, process?, intent?, chromedriverURL, options}`
+- `POST /v1/webdriver` `{target, chromedriverUrl, capabilities, process?, open?, link?}`
   → `{sessionId, capabilities}`; 409 when a WebDriver session exists (one
   per device). The api proxy refuses it from browsers.
 - `DELETE /v1/webdriver`.
 - `ANY /webdriver/session/{id}/…`, reachable only by the api.
 - `GET /devtools/{socket}/json/version`, `/json/list`, `WS /devtools/{socket}/browser`.
-- `GET /v1/dns/log?after=`, `GET /v1/connections/log?after=`.
+- `GET /v1/dns/log?after=`, `GET /v1/connections/log?since=`.
 - The fake agent answers a minimal WebDriver (new session, url, title,
   delete) so the gateway is tested in `internal/api/api_test.go`.
 
@@ -264,7 +269,7 @@ and network changes are the events the UI already emits.
 | 1   | Agent: chromedriver download by major, start, proxy, `target: chrome`; api: `/wd/hub`, id encoding, waiting for `ready`, activity, stop, chromedriver cache; fake agent and tests; Selenium Java against a Chromium build on the cluster (done) |
 | 2   | `se:cdp`: browser-level CDP in the agent and signed `/wd/cdp` (done)                                                                                                                                                                            |
 | 3   | `target: webview` and `target: app`; no shim needed, Chromium's WebView has a browser target                                                                                                                                                    |
-| 4   | Extensions, the `dns/log` and `connections/log` snapshots, launch-time `network`, `region`, `dns`, `device`                                                                                                                                     |
+| 4   | Extensions, the `dns/log` and `connections/log` snapshots, launch-time `network`, `region`, `dns`, `device`, `name` (done)                                                                                                                      |
 | 5   | Docs page "WebDriver (Selenium)" in three languages with a Java example; contracts.md, architecture.md                                                                                                                                          |
 | 6   | Integration in the first consumer's suite (a driver, a capabilities builder, a small client for the extensions)                                                                                                                                 |
 | —   | Later: physical phones (chromedriver through the host adb server), a warm pool                                                                                                                                                                  |

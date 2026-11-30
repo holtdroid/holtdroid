@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/sse"
@@ -42,8 +43,10 @@ type Agent interface {
 	SetDNS(ctx context.Context, settings DNSSettings) (DNSState, error)
 	FlushDNS(ctx context.Context) error
 	WatchDNS(ctx context.Context, send func(DNSEvent) error) error
+	DNSLog(ctx context.Context, after int64) (DNSLog, error)
 	Connections(ctx context.Context) ConnectionsState
 	WatchConnections(ctx context.Context, send func(Connection) error) error
+	ConnectionsLog(ctx context.Context, since time.Time) (ConnectionsLog, error)
 	Microphone(ctx context.Context) Microphone
 	SetMicrophone(ctx context.Context, in SetMicrophone) (Microphone, error)
 	Camera(ctx context.Context) Camera
@@ -95,6 +98,14 @@ type recordingInput struct {
 
 type dnsSettingsInput struct {
 	Body DNSSettings
+}
+
+type dnsLogInput struct {
+	After int64 `query:"after" minimum:"0" doc:"the last query id already seen; 0 for every query kept"`
+}
+
+type connectionsLogInput struct {
+	Since time.Time `query:"since" doc:"leave out connections that closed before it; every one kept when empty"`
 }
 
 type deviceSettingsInput struct {
@@ -335,6 +346,28 @@ func RegisterAgent(api huma.API, a Agent) {
 		func(ctx context.Context, _ *struct{}, send sse.Sender) {
 			_ = a.WatchDNS(ctx, func(e DNSEvent) error { return send.Data(e) })
 		})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getDNSLog", Method: http.MethodGet, Path: "/v1/dns/log", Tags: tags,
+		Description: "The queries kept (the last 2000) newer than after, as JSON for clients that poll; 400 without a VPN sidecar.",
+	}, func(ctx context.Context, in *dnsLogInput) (*body[DNSLog], error) {
+		l, err := a.DNSLog(ctx, in.After)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[DNSLog]{l}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getConnectionsLog", Method: http.MethodGet, Path: "/v1/connections/log", Tags: tags,
+		Description: "The open connections and the kept closed ones (the last 2000) that ended at or after since, as JSON for clients that poll; 400 without a sidecar that reports them.",
+	}, func(ctx context.Context, in *connectionsLogInput) (*body[ConnectionsLog], error) {
+		l, err := a.ConnectionsLog(ctx, in.Since)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[ConnectionsLog]{l}, nil
+	})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "getConnections", Method: http.MethodGet, Path: "/v1/connections", Tags: tags,

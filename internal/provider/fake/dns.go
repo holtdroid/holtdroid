@@ -89,6 +89,11 @@ func (d *device) SetDNS(ctx context.Context, settings contract.DNSSettings) (con
 
 func (d *device) FlushDNS(ctx context.Context) error { return d.resolver.Flush(ctx) }
 
+func (d *device) DNSLog(_ context.Context, after int64) (contract.DNSLog, error) {
+	items, last := d.resolver.Log(after)
+	return contract.DNSLog{Items: items, Last: last}, nil
+}
+
 func (d *device) WatchDNS(ctx context.Context, send func(contract.DNSEvent) error) error {
 	return d.resolver.Watch(ctx, send)
 }

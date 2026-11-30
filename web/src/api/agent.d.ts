@@ -120,6 +120,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The open connections and the kept closed ones (the last 2000) that ended at or after since, as JSON for clients that poll; 400 without a sidecar that reports them. */
+        get: operations["getConnectionsLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/device": {
         parameters: {
             query?: never;
@@ -264,6 +281,23 @@ export interface paths {
         put?: never;
         /** @description Clears Android's DNS cache. Apps' own caches (a WebView keeps names for up to a minute) stay. */
         post: operations["flushDNS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dns/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The queries kept (the last 2000) newer than after, as JSON for clients that poll; 400 without a VPN sidecar. */
+        get: operations["getDNSLog"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -601,6 +635,10 @@ export interface components {
              */
             upload: number;
         };
+        ConnectionsLog: {
+            /** @description open connections and the ones that closed at or after since, by start */
+            items: components["schemas"]["Connection"][];
+        };
         ConnectionsState: {
             /** @description the device's connections go through a VPN sidecar that reports them */
             available: boolean;
@@ -626,6 +664,15 @@ export interface components {
             flushed?: boolean;
             query?: components["schemas"]["DNSQuery"];
             settings?: components["schemas"]["DNSSettings"];
+        };
+        DNSLog: {
+            /** @description queries newer than after, oldest first */
+            items: components["schemas"]["DNSQuery"][];
+            /**
+             * Format: int64
+             * @description the newest query id so far: the after of the next call
+             */
+            last: number;
         };
         DNSQuery: {
             answers: components["schemas"]["DNSAnswer"][];
@@ -1939,6 +1986,38 @@ export interface operations {
             };
         };
     };
+    getConnectionsLog: {
+        parameters: {
+            query?: {
+                /** @description leave out connections that closed before it; every one kept when empty */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsLog"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getDevice: {
         parameters: {
             query?: never;
@@ -2276,6 +2355,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getDNSLog: {
+        parameters: {
+            query?: {
+                /** @description the last query id already seen; 0 for every query kept */
+                after?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSLog"];
+                };
             };
             /** @description Error */
             default: {

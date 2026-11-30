@@ -781,3 +781,16 @@ func cloneSettings(s contract.DNSSettings) contract.DNSSettings {
 	}
 	return s
 }
+
+// Log returns the kept queries newer than after and the newest id so far.
+func (s *Server) Log(after int64) ([]contract.DNSQuery, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []contract.DNSQuery{}
+	for _, ev := range s.events {
+		if ev.Query != nil && ev.Query.ID > after {
+			out = append(out, *ev.Query)
+		}
+	}
+	return out, max(after, s.nextID)
+}

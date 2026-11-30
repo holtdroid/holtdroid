@@ -61,6 +61,10 @@ func (d *device) Connections(context.Context) contract.ConnectionsState {
 	return contract.ConnectionsState{Available: true}
 }
 
+func (d *device) ConnectionsLog(_ context.Context, since time.Time) (contract.ConnectionsLog, error) {
+	return contract.ConnectionsLog{Items: d.conns.Log(since)}, nil
+}
+
 func (d *device) WatchConnections(ctx context.Context, send func(contract.Connection) error) error {
 	return d.conns.Watch(ctx, send)
 }

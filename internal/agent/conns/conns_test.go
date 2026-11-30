@@ -3,6 +3,7 @@ package conns
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,5 +219,28 @@ func TestSetEdge(t *testing.T) {
 	tr.Close("a", now.Add(time.Second), &contract.Connection{ID: "a", Start: *now, Address: "104.18.24.163", Outbound: "lv", Download: 9})
 	if c, _ := next(); c.Edge != "VNO" || c.Download != 9 {
 		t.Fatalf("closed with sing-box's final line: %+v", c)
+	}
+}
+
+func TestLog(t *testing.T) {
+	base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	tr := New(slog.New(slog.DiscardHandler))
+	tr.Open(contract.Connection{ID: "old", Start: base})
+	tr.Open(contract.Connection{ID: "recent", Start: base.Add(time.Second)})
+	tr.Open(contract.Connection{ID: "open", Start: base.Add(2 * time.Second)})
+	tr.Close("old", base.Add(5*time.Second), nil)
+	tr.Close("recent", base.Add(20*time.Second), nil)
+	for since, want := range map[time.Time]string{
+		{}:                         "old,recent,open",
+		base.Add(10 * time.Second): "recent,open",
+		base.Add(time.Hour):        "open",
+	} {
+		var got []string
+		for _, c := range tr.Log(since) {
+			got = append(got, c.ID)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("since %v: %v, want %s", since, got, want)
+		}
 	}
 }

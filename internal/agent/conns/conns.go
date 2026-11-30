@@ -248,3 +248,18 @@ func (t *Tracker) Poll(ctx context.Context, src func(context.Context) ([]contrac
 		}
 	}
 }
+
+// Log returns the open connections and the kept closed ones that ended at
+// or after since, by start.
+func (t *Tracker) Log(since time.Time) []contract.Connection {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := t.openList()
+	for _, c := range t.closed {
+		if !c.End.Before(since) {
+			out = append(out, c)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b contract.Connection) int { return a.Start.Compare(b.Start) })
+	return out
+}

@@ -341,3 +341,24 @@ func TestSVCBPresentation(t *testing.T) {
 		t.Errorf("alias %q", got)
 	}
 }
+
+func TestLog(t *testing.T) {
+	s := New(nil, nil, slog.New(slog.DiscardHandler))
+	s.mu.Lock()
+	for _, name := range []string{"a.example", "b.example", "c.example"} {
+		s.nextID++
+		s.publish(contract.DNSEvent{Query: &contract.DNSQuery{ID: s.nextID, Name: name}})
+	}
+	s.publish(contract.DNSEvent{Flushed: true})
+	s.mu.Unlock()
+	for after, want := range map[int64][]string{0: {"a.example", "b.example", "c.example"}, 2: {"c.example"}, 3: {}, 9: {}} {
+		items, last := s.Log(after)
+		var got []string
+		for _, q := range items {
+			got = append(got, q.Name)
+		}
+		if strings.Join(got, ",") != strings.Join(want, ",") || last != max(after, 3) {
+			t.Errorf("after %d: %v, last %d", after, got, last)
+		}
+	}
+}

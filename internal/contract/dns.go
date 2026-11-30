@@ -82,3 +82,10 @@ type DNSEvent struct {
 	Settings *DNSSettings `json:"settings,omitempty"`
 	Flushed  bool         `json:"flushed,omitempty"`
 }
+
+// DNSLog is a snapshot of the DNS log for clients that poll, such as the
+// WebDriver gateway.
+type DNSLog struct {
+	Items []DNSQuery `json:"items" doc:"queries newer than after, oldest first"`
+	Last  int64      `json:"last" doc:"the newest query id so far: the after of the next call"`
+}

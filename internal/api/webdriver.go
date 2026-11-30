@@ -21,8 +21,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/holtdroid/holtdroid/internal/audit"
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/source"
@@ -101,22 +103,27 @@ func (s *Server) registerWebDriver(mux *http.ServeMux) {
 }
 
 type wdOptions struct {
-	Target   string         `json:"target"`
-	Build    string         `json:"build"`
-	Source   string         `json:"source"`
-	Artifact string         `json:"artifact"`
-	WebView  string         `json:"webview"`
-	URL      string         `json:"url"`
-	Preset   string         `json:"preset"`
-	Settings map[string]any `json:"webviewSettings"`
-	Process  string         `json:"process"`
-	Provider string         `json:"provider"`
-	Android  string         `json:"android"`
-	Screen   string         `json:"screen"`
-	Location string         `json:"location"`
-	DarkMode *bool          `json:"darkMode"`
-	Record   *bool          `json:"record"`
-	Queue    *bool          `json:"queue"`
+	Target   string                          `json:"target"`
+	Build    string                          `json:"build"`
+	Source   string                          `json:"source"`
+	Artifact string                          `json:"artifact"`
+	WebView  string                          `json:"webview"`
+	URL      string                          `json:"url"`
+	Preset   string                          `json:"preset"`
+	Settings map[string]any                  `json:"webviewSettings"`
+	Process  string                          `json:"process"`
+	Provider string                          `json:"provider"`
+	Android  string                          `json:"android"`
+	Screen   string                          `json:"screen"`
+	Location string                          `json:"location"`
+	DarkMode *bool                           `json:"darkMode"`
+	Record   *bool                           `json:"record"`
+	Queue    *bool                           `json:"queue"`
+	Name     string                          `json:"name"`
+	Network  string                          `json:"network"`
+	Region   *contract.NetworkRegionSettings `json:"region"`
+	DNS      *contract.DNSSettings           `json:"dns"`
+	Device   *contract.DeviceSettings        `json:"device"`
 }
 
 type wdID struct{ provider, id, driver string }
@@ -219,7 +226,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.createSession(ctx, who, launchRequest{
 		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android, webview: opts.WebView,
-		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver",
+		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver", name: opts.Name,
 		providers: providers,
 	})
 	if err != nil {
@@ -236,6 +243,10 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := s.agentClient(ctx, v.Provider, v.ID)
 	if err != nil {
+		fail(err)
+		return
+	}
+	if err := applyLaunchSettings(ctx, c, opts); err != nil {
 		fail(err)
 		return
 	}
@@ -267,6 +278,14 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		out["se:cdp"] = cdp
 		if version, ok := ds.Capabilities["browserVersion"].(string); ok {
 			out["se:cdpVersion"] = version
+		}
+	}
+	if opts.Name != "" {
+		in := &sessionMarkerInput{Provider: v.Provider, ID: v.ID}
+		in.Body.Label, in.Body.Icon = opts.Name[:min(len(opts.Name), 120)], "flag"
+		ev := audit.Event{Action: audit.RecordingMarker, Provider: v.Provider, Session: v.ID}
+		if _, err := s.addSessionMarker(ctx, in, &ev); err == nil {
+			s.emit(ctx, ev)
 		}
 	}
 	out["holtdroid:session"] = map[string]string{
@@ -434,6 +453,180 @@ func (s *Server) waitReady(ctx context.Context, provider, id string) error {
 	}
 }
 
+// applyLaunchSettings sets the network conditions, region, device settings
+// and DNS rewrites asked for at launch, before the browser opens a page.
+func applyLaunchSettings(ctx context.Context, c *contract.AgentClient, opts wdOptions) error {
+	var settings contract.DeviceSettings
+	if opts.Device != nil {
+		settings = *opts.Device
+	}
+	if opts.Network != "" {
+		settings.NetworkProfile = new(contract.NetworkProfile(opts.Network))
+	}
+	if opts.Region != nil {
+		settings.NetworkRegion = opts.Region
+	}
+	if opts.Device != nil || opts.Network != "" || opts.Region != nil {
+		if _, err := c.UpdateDevice(ctx, settings); err != nil {
+			return fmt.Errorf("holtdroid:options device settings: %w", err)
+		}
+	}
+	if opts.DNS != nil {
+		if _, err := c.SetDNS(ctx, *opts.DNS); err != nil {
+			return fmt.Errorf("holtdroid:options.dns: %w", err)
+		}
+	}
+	return nil
+}
+
+type wdExtension struct {
+	path    string
+	methods []string
+}
+
+// wdExtensions are the Agent API routes a WebDriver client reaches under
+// /wd/hub/session/{sid}/holtdroid/…, as plain JSON.
+var wdExtensions = map[string]wdExtension{
+	"network":          {"/v1/network", []string{http.MethodGet}},
+	"network/location": {"/v1/network/location", []string{http.MethodPut}},
+	"device":           {"/v1/device", []string{http.MethodGet, http.MethodPatch}},
+	"dns":              {"/v1/dns", []string{http.MethodGet, http.MethodPut}},
+	"dns/flush":        {"/v1/dns/flush", []string{http.MethodPost}},
+	"dns/log":          {"/v1/dns/log", []string{http.MethodGet}},
+	"screenshot":       {"/v1/device/screenshot", []string{http.MethodGet}},
+	"ui":               {"/v1/device/ui", []string{http.MethodGet}},
+	"clipboard":        {"/v1/clipboard", []string{http.MethodGet, http.MethodPost}},
+}
+
+func httpStatus(err error) int {
+	if se, ok := errors.AsType[huma.StatusError](httpError(err)); ok {
+		return se.GetStatus()
+	}
+	return http.StatusInternalServerError
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": status, "detail": msg})
+}
+
+// webDriverExtension serves /wd/hub/session/{sid}/holtdroid/{name}: the
+// session's network, DNS, connections and device, for tests that check
+// what the app did or change conditions mid-test.
+func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id wdID, p contract.Provider, name string) {
+	key := sessionKey{id.provider, id.id}
+	switch name {
+	case "markers":
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "POST a marker")
+			return
+		}
+		in := &sessionMarkerInput{Provider: id.provider, ID: id.id}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in.Body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		in.Body.Label = in.Body.Label[:min(len(in.Body.Label), 120)]
+		ev := audit.Event{Action: audit.RecordingMarker, Provider: id.provider, Session: id.id}
+		m, err := s.addSessionMarker(r.Context(), in, &ev)
+		s.emitResult(r.Context(), ev, err)
+		if err != nil {
+			writeJSONError(w, httpStatus(err), err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(m)
+		return
+	case "connections":
+		if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusMethodNotAllowed, "GET the connections")
+			return
+		}
+		s.webDriverConnections(w, r, id)
+		return
+	}
+	ext, ok := wdExtensions[name]
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, "no such Holtdroid extension: "+name)
+		return
+	}
+	if !slices.Contains(ext.methods, r.Method) {
+		writeJSONError(w, http.StatusMethodNotAllowed, name+" takes "+strings.Join(ext.methods, ", "))
+		return
+	}
+	target, err := s.agents.get(r.Context(), key, p)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "device agent unavailable: "+err.Error())
+		return
+	}
+	ev := s.proxyAudit(r, ext.path)
+	if ev != nil {
+		ev.Provider, ev.Session = id.provider, id.id
+	}
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path, pr.Out.URL.RawPath = singleJoin(target.Path, ext.path), ""
+			pr.Out.Header.Del("Authorization")
+		},
+		Transport: s.agentTransport,
+		ModifyResponse: func(resp *http.Response) error {
+			if ev != nil {
+				s.emitResult(r.Context(), *ev, statusError(resp))
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if ev != nil {
+				s.emitResult(r.Context(), *ev, err)
+			}
+			s.agents.forget(key)
+			writeJSONError(w, http.StatusBadGateway, "device agent unavailable")
+		},
+	}
+	rp.ServeHTTP(w, r)
+}
+
+// WebDriverConnections is the device's connections with where their
+// servers are, as the Routes tab shows them.
+type WebDriverConnections struct {
+	Items     []contract.Connection `json:"items"`
+	Database  string                `json:"database,omitempty"`
+	Addresses []contract.IPInfo     `json:"addresses"`
+}
+
+func (s *Server) webDriverConnections(w http.ResponseWriter, r *http.Request, id wdID) {
+	var since time.Time
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		t, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, "since: "+err.Error())
+			return
+		}
+		since = t
+	}
+	c, err := s.agentClient(r.Context(), id.provider, id.id)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "device agent unavailable: "+err.Error())
+		return
+	}
+	l, err := c.ConnectionsLog(r.Context(), since)
+	if err != nil {
+		writeJSONError(w, httpStatus(err), err.Error())
+		return
+	}
+	var addrs []string
+	for _, conn := range l.Items {
+		if conn.Address != "" && !slices.Contains(addrs, conn.Address) {
+			addrs = append(addrs, conn.Address)
+		}
+	}
+	info := s.ipInfo(addrs)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(WebDriverConnections{Items: l.Items, Database: info.Database, Addresses: info.Addresses})
+}
+
 func (s *Server) webDriverCommand(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseWDID(r.PathValue("sid"))
 	if !ok {
@@ -452,6 +645,10 @@ func (s *Server) webDriverCommand(w http.ResponseWriter, r *http.Request) {
 	key := sessionKey{id.provider, id.id}
 	s.activity.Mark(key)
 	rest := r.PathValue("rest")
+	if name, ok := strings.CutPrefix(rest, "holtdroid/"); ok {
+		s.webDriverExtension(w, r, id, p, name)
+		return
+	}
 	if rest == "" && r.Method == http.MethodDelete {
 		if c, err := s.agentClient(r.Context(), id.provider, id.id); err == nil {
 			_ = c.StopWebDriver(r.Context())

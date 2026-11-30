@@ -437,7 +437,7 @@ type launchRequest struct {
 	appData                                                                *AppDataChoice
 	queue, saveAppData                                                     bool
 	record, darkMode                                                       *bool
-	client                                                                 string
+	client, name                                                           string
 	providers                                                              []string
 }
 
@@ -553,6 +553,9 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	details := map[string]string{"package": entry.Meta.Package, "location": req.location, "slot": sess.Slot}
 	if req.client != "" {
 		details["client"] = req.client
+	}
+	if req.name != "" {
+		details["name"] = req.name
 	}
 	if restore != nil {
 		s.markAppDataUsed(ctx, snapshot)

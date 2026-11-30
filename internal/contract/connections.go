@@ -33,3 +33,9 @@ type IPInfo struct {
 	CDN       string `json:"cdn,omitempty" enum:"cloudflare,fastly,google" doc:"the CDN whose published edge ranges hold it: anycast, so its country is where it is registered, not the site that answers"`
 	Private   bool   `json:"private,omitempty" doc:"a private, loopback or link-local address"`
 }
+
+// ConnectionsLog is a snapshot of the device's connections for clients that
+// poll.
+type ConnectionsLog struct {
+	Items []Connection `json:"items" doc:"open connections and the ones that closed at or after since, by start"`
+}

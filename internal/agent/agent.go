@@ -1070,6 +1070,21 @@ func (a *Agent) FlushDNS(ctx context.Context) error {
 	return a.resolver.Flush(ctx)
 }
 
+func (a *Agent) DNSLog(_ context.Context, after int64) (contract.DNSLog, error) {
+	if a.resolver == nil {
+		return contract.DNSLog{}, errNoDNS
+	}
+	items, last := a.resolver.Log(after)
+	return contract.DNSLog{Items: items, Last: last}, nil
+}
+
+func (a *Agent) ConnectionsLog(_ context.Context, since time.Time) (contract.ConnectionsLog, error) {
+	if a.conns == nil {
+		return contract.ConnectionsLog{}, errNoConnections
+	}
+	return contract.ConnectionsLog{Items: a.conns.Log(since)}, nil
+}
+
 func (a *Agent) WatchDNS(ctx context.Context, send func(contract.DNSEvent) error) error {
 	if a.resolver == nil {
 		return errNoDNS

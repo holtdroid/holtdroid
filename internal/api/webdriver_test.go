@@ -247,3 +247,71 @@ func TestWebDriverTargets(t *testing.T) {
 		t.Fatalf("unknown target: %d", rec.Code)
 	}
 }
+
+func TestWebDriverExtensions(t *testing.T) {
+	h := newWebDriverHarness(t, "")
+	rec := h.do(http.MethodPost, "/wd/hub/session", "ada", "", map[string]any{"capabilities": map[string]any{
+		"alwaysMatch": map[string]any{"holtdroid:options": map[string]any{
+			"name": "seats are taken", "network": "lte-good", "device": map[string]any{"darkMode": true},
+			"dns": map[string]any{"ttlMode": "keep", "rewrites": []map[string]any{{"pattern": "api.example.com", "kind": "nxdomain", "ttl": 60, "enabled": true}}},
+		}},
+	}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("new session: %d %s", rec.Code, rec.Body)
+	}
+	var created struct{ Value struct{ SessionID string } }
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	ext := func(method, name string, body any) *httptest.ResponseRecorder {
+		return h.do(method, "/wd/hub/session/"+created.Value.SessionID+"/holtdroid/"+name, "ada", "", body)
+	}
+
+	device := decode[contract.DeviceState](t, ext(http.MethodGet, "device", nil))
+	if !device.DarkMode || device.NetworkProfile != "lte-good" {
+		t.Fatalf("launch-time device settings: dark %v, network %v", device.DarkMode, device.NetworkProfile)
+	}
+	if dns := decode[contract.DNSState](t, ext(http.MethodGet, "dns", nil)); len(dns.Settings.Rewrites) != 1 {
+		t.Fatalf("launch-time DNS = %+v", dns.Settings)
+	}
+	if !strings.Contains(h.audit.String(), `"name":"seats are taken"`) {
+		t.Fatal("the launch audit has no name")
+	}
+
+	if rec := ext(http.MethodPut, "network/location", map[string]string{"location": "pl"}); rec.Code != http.StatusOK {
+		t.Fatalf("location: %d %s", rec.Code, rec.Body)
+	}
+	if n := decode[contract.Network](t, ext(http.MethodGet, "network", nil)); n.Location != "pl" {
+		t.Fatalf("network = %+v", n)
+	}
+	if !strings.Contains(h.audit.String(), `"action":"session.location"`) {
+		t.Fatal("the location change was not audited")
+	}
+	if d := decode[contract.DeviceState](t, ext(http.MethodPatch, "device", map[string]any{"networkProfile": "subway"})); d.NetworkProfile != "subway" {
+		t.Fatalf("network conditions = %v", d.NetworkProfile)
+	}
+	l := decode[contract.DNSLog](t, ext(http.MethodGet, "dns/log?after=1000000", nil))
+	if l.Items == nil || l.Last != 1000000 {
+		t.Fatalf("dns log = %+v", l)
+	}
+	if c := decode[WebDriverConnections](t, ext(http.MethodGet, "connections?since=2026-01-01T00:00:00Z", nil)); c.Items == nil || c.Addresses == nil {
+		t.Fatalf("connections = %+v", c)
+	}
+	if rec := ext(http.MethodPost, "clipboard", map[string]string{"text": "hi"}); rec.Code != http.StatusNoContent {
+		t.Fatalf("clipboard: %d %s", rec.Code, rec.Body)
+	}
+	for _, c := range []struct {
+		method, name string
+		want         int
+	}{
+		{http.MethodGet, "nope", http.StatusNotFound},
+		{http.MethodDelete, "network", http.StatusMethodNotAllowed},
+		{http.MethodGet, "markers", http.StatusMethodNotAllowed},
+		{http.MethodGet, "connections?since=yesterday", http.StatusBadRequest},
+	} {
+		if rec := ext(c.method, c.name, nil); rec.Code != c.want {
+			t.Errorf("%s %s = %d, want %d", c.method, c.name, rec.Code, c.want)
+		}
+	}
+	if rec := h.do(http.MethodGet, "/wd/hub/session/"+created.Value.SessionID+"/holtdroid/network", "bob", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("someone else's extension: %d", rec.Code)
+	}
+}

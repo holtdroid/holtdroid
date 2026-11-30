@@ -239,6 +239,39 @@ response carries `se:cdp`, a link to the browser's DevTools signed for that
 session, so Selenium connects to it without the token. It needs
 `auth.sessionKey`.
 
+The device's network and settings can be set before the first page loads,
+with the same `holtdroid:options`: `network` (a network profile such as
+`lte-good` or the `subway` scenario), `region` (`{region, server?,
+backends?}`), `device` (any device setting, such as `{"darkMode": true,
+"timeZone": "Europe/Riga"}`) and `dns` (`{"ttlMode": "keep", "rewrites":
+[…]}`, as on the [DNS tab](/session-tools/dns/)). `name` labels the test:
+it is written to the audit log and pinned as the first marker of the
+session's recording.
+
+During a test, plain JSON calls under the session reach the device, with
+the same token:
+
+| Call                                        | What                                                                                                                  |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `GET network`                               | VPN location, external IP and country                                                                                 |
+| `PUT network/location` `{"location": "pl"}` | Switch the VPN location                                                                                               |
+| `GET`, `PATCH device`                       | Device settings; `{"networkProfile": "subway"}` emulates a bad network, `"full"` turns it off                         |
+| `GET`, `PUT dns`, `POST dns/flush`          | DNS rewrites and TTL, clearing Android's DNS cache                                                                    |
+| `GET dns/log?after=…`                       | DNS queries newer than a cursor; the answer's `last` is the next cursor                                               |
+| `GET connections?since=…`                   | The device's connections (host, address, port, VPN location, CDN edge, bytes) since a time, with where each server is |
+| `GET screenshot`, `GET ui`                  | The whole screen as PNG, the native views on it                                                                       |
+| `GET`, `POST clipboard`                     | The device's clipboard                                                                                                |
+| `POST markers` `{"label": "…"}`             | A marker on the session's recording                                                                                   |
+
+```sh
+S=https://android.example.com/wd/hub/session/$SESSION_ID/holtdroid
+curl -u "ci:$HOLTDROID_TOKEN" -X PUT -d '{"location":"pl"}' $S/network/location
+curl -u "ci:$HOLTDROID_TOKEN" "$S/dns/log?after=0"
+curl -u "ci:$HOLTDROID_TOKEN" "$S/connections?since=2026-12-01T10:00:00Z"
+```
+
+DNS and connections need the session's VPN sidecar.
+
 The api downloads chromedriver for each Chromium milestone once, from
 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/),
 and keeps it in its storage; agents fetch it from the api. Point
