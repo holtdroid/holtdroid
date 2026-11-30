@@ -37,12 +37,12 @@ const primary: Tool[] = [
   { value: "routes", label: "Routes" },
   { value: "files", label: "Files" },
   { value: "terminal", label: "Terminal" },
+  { value: "pixel-perfect", label: "Pixel perfect" },
 ]
 
 const secondary: Tool[] = [
   { value: "websockets", label: "WebSockets" },
   { value: "cache", label: "Cache" },
-  { value: "pixel-perfect", label: "Pixel perfect" },
 ]
 
 // ToolTabs keeps every opened tab mounted, so DevTools keeps its state and

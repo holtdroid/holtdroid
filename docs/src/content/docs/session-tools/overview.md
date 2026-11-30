@@ -7,8 +7,8 @@ sidebar:
 
 To the right of a session's screen is the tools card with a row of
 underlined tabs. Each one looks at the device or the app from another side.
-DevTools, MITM, Logcat, DNS, Routes, Files and Terminal are in the row;
-WebSockets, Cache and Pixel perfect are under **More** at its end, and the one picked
+DevTools, MITM, Logcat, DNS, Routes, Files, Terminal and Pixel perfect are in
+the row; WebSockets and Cache are under **More** at its end, and the one picked
 from there joins the row while it is open. Tabs stay open in the background
 while you look at another one, so DevTools keeps its state and the terminal
 its shell.
