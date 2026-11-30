@@ -138,9 +138,14 @@ export function RecordingPlayer({
       frames: detail.pixel ?? [],
       files,
       recording: source.kind === "own" ? source.id : undefined,
-      target: { label: r.title || r.label || r.package, versionName: r.versionName, device: r.screen?.label },
+      target: {
+        label: r.title || r.label || r.package,
+        versionName: r.versionName,
+        device: r.screen?.label,
+        density: r.screen?.dpi ? r.screen.dpi / 160 : null,
+      },
     }),
-    [detail.pixel, files, source, r.title, r.label, r.package, r.versionName, r.screen?.label],
+    [detail.pixel, files, source, r.title, r.label, r.package, r.versionName, r.screen],
   )
   const growing = r.state === "recording"
   const [idle, setIdle] = useState(false)

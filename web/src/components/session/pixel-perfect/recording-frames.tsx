@@ -24,7 +24,7 @@ import type { RecordingFiles } from "@/lib/recording/files"
 import { clock } from "@/lib/recording/timeline"
 import { cn } from "@/lib/utils"
 
-export type FramesTarget = { label?: string; versionName?: string; device?: string }
+export type FramesTarget = { label?: string; versionName?: string; device?: string; density?: number | null }
 
 function pictureNames(f: PixelFrame) {
   return { screen: `pixel-${f.id}-screen.png`, reference: `pixel-${f.id}-reference.png` }
@@ -279,6 +279,7 @@ function FrameView({
             blend={blend === "invert" && !inverted.data ? "normal" : blend}
             padding={f.padding}
             image={f.image ?? null}
+            density={target.density ?? null}
             color={f.color}
             showPadding={showPadding}
             loupe={loupe}

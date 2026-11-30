@@ -6062,8 +6062,10 @@ on real apps, and each part had its own failure modes and settings.
 
 - **The tab shows a picture, not an overlay**: about once a second while it is shown, a lossless screenshot from
   the agent, with the reference drawn over it on a canvas. Nothing is drawn over the device's screen. **Pause** keeps
-  the picture. Opacity, the three blends (normal, difference, invert) and a loupe (10×, pixel grid, coordinates,
-  colour) are the ways to look.
+  the picture. Opacity, the three blends (normal, difference, invert), a loupe (10×, pixel grid, coordinates,
+  colour), zoom and pan (up to 64 screen pixels a device pixel, drawn into a viewport-sized canvas so any zoom
+  costs the same), a pixel grid from 6 canvas pixels a device pixel and a ruler snapped to pixel boundaries
+  are the ways to look.
 - **The reference is fitted, never placed**: as large as fits inside the padding, centred, or filling the width
   from the top. There is no moving or scaling, so a reference has no placement to save.
 - **Padding instead of a work area**: four edges in device pixels, drawn as translucent hatched bands, blue or red.

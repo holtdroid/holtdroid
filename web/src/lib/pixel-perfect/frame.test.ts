@@ -8,6 +8,8 @@ import {
   gapsOf,
   markAt,
   placeReference,
+  rulerEnd,
+  rulerLabel,
 } from "@/lib/pixel-perfect/frame"
 
 describe("contentBox", () => {
@@ -103,5 +105,23 @@ describe("gaps", () => {
   })
   test("a mockup past the area leaves nothing", () => {
     expect(gapsOf(area, { x: 0, y: 100, w: 1080, h: 4800 })).toEqual([])
+  })
+})
+
+describe("ruler", () => {
+  const size = { w: 1080, h: 2400 }
+  test("ends on pixel boundaries inside the frame", () => {
+    expect(rulerEnd({ x: 10, y: 10 }, 40.6, -5, size, false)).toEqual({ x: 41, y: 0 })
+  })
+  test("shift keeps it on the longer axis", () => {
+    expect(rulerEnd({ x: 10, y: 10 }, 50, 22, size, true)).toEqual({ x: 50, y: 10 })
+    expect(rulerEnd({ x: 10, y: 10 }, 15, 90, size, true)).toEqual({ x: 10, y: 90 })
+  })
+  test.each([
+    [{ x: 0, y: 0 }, { x: 48, y: 0 }, 3, "48 px · 16 dp"],
+    [{ x: 0, y: 0 }, { x: 30, y: 40 }, null, "30 × 40 px · ↗ 50"],
+    [{ x: 0, y: 0 }, { x: 30, y: 40 }, 2.625, "30 × 40 px · ↗ 50 · 11.4 × 15.2 dp"],
+  ])("%o to %o", (a, b, density, want) => {
+    expect(rulerLabel(a, b, density)).toBe(want)
   })
 })

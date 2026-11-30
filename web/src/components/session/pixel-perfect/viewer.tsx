@@ -1,4 +1,6 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react"
+import { Grid3x3Icon, MaximizeIcon, RulerIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react"
+import { type KeyboardEvent, type PointerEvent, useEffect, useEffectEvent, useRef, useState } from "react"
+import { IconButton } from "@/components/session/icon-button"
 import type { Size } from "@/lib/pixel-perfect/capture"
 import {
   type Blend,
@@ -10,17 +12,24 @@ import {
   drawMarks,
   drawPadding,
   drawPixelGrid,
+  drawRuler,
+  drawVisibleGrid,
+  gapsOf,
   type Insets,
   type Mark,
-  gapsOf,
   markAt,
   type PadColor,
+  type Point,
+  rulerEnd,
+  rulerLabel,
   spanBox,
 } from "@/lib/pixel-perfect/frame"
 import { cn } from "@/lib/utils"
 
 const loupeSize = 168
 const loupeZoom = 10
+const maxScale = 64
+const gridFrom = 6
 
 export type ViewerProps = {
   screen: CanvasImageSource | null
@@ -37,6 +46,8 @@ export type ViewerProps = {
   loupe: boolean
   marks: Mark[]
   selected: number | null
+  /** Device pixels per dp, for the ruler. */
+  density?: number | null
   onSelect?: (index: number | null) => void
   /** Given, the marks can be drawn, moved, resized and deleted. */
   onMarks?: (marks: Mark[], selected: number | null) => void
@@ -47,6 +58,21 @@ type Drag =
   | { kind: "move"; index: number; dx: number; dy: number }
   | { kind: "resize"; index: number; ax: number; ay: number }
   | { kind: "new"; ax: number; ay: number; index: number | null }
+  | { kind: "pan"; x: number; y: number; cx: number; cy: number }
+  | { kind: "ruler"; a: Point }
+
+/** Zoom over the fitted size and the frame point in the middle of the viewport; null fits the frame. */
+type View = { key: string; zoom: number; cx: number; cy: number }
+
+const gridKey = "holtdroid:pixel-perfect:grid"
+
+function loadGrid() {
+  try {
+    return localStorage.getItem(gridKey) !== "0"
+  } catch {
+    return true
+  }
+}
 
 function useBoxSize(ref: React.RefObject<HTMLElement | null>) {
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -64,48 +90,138 @@ function useBoxSize(ref: React.RefObject<HTMLElement | null>) {
 }
 
 export function Viewer(p: ViewerProps) {
-  const wrap = useRef<HTMLDivElement>(null)
-  const base = useRef<HTMLCanvasElement>(null)
-  const over = useRef<HTMLCanvasElement>(null)
+  const port = useRef<HTMLDivElement>(null)
+  const base = useRef<HTMLCanvasElement | null>(null)
+  const display = useRef<HTMLCanvasElement>(null)
   const lens = useRef<HTMLCanvasElement>(null)
   const lensLabel = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | null>(null)
-  const box = useBoxSize(wrap)
+  const space = useRef(false)
+  const box = useBoxSize(port)
+  const [view, setView] = useState<View | null>(null)
+  const [grid, setGrid] = useState(loadGrid)
+  const [ruler, setRuler] = useState(false)
+  const [measure, setMeasure] = useState<{ a: Point; b: Point } | null>(null)
+  const [panning, setPanning] = useState(false)
   const size = p.size
-  const k = size && box.w > 0 && box.h > 0 ? Math.min(box.w / size.w, box.h / size.h) : 0
-  const dispW = size ? Math.max(1, Math.floor(size.w * k)) : 0
-  const dispH = size ? Math.max(1, Math.floor(size.h * k)) : 0
   const { screen, reference, inverted, opacity, blend, padding, image, color, showPadding, marks, selected } = p
+  const density = p.density ?? null
 
-  useEffect(() => {
-    const c = base.current
-    const ctx = c?.getContext("2d", { willReadFrequently: true })
-    if (!c || !ctx || !screen || !size) return
-    compose(ctx, screen, reference, { w: size.w, h: size.h, opacity, blend, inverted })
-  }, [screen, reference, inverted, opacity, blend, size])
+  const key = size ? `${size.w}x${size.h}` : ""
+  const v = view?.key === key ? view : null
+  const fit = size && box.w > 0 && box.h > 0 ? Math.min(box.w / size.w, box.h / size.h) : 0
+  const zoom = v?.zoom ?? 1
+  const scale = fit * zoom
+  const cx = v?.cx ?? (size ? size.w / 2 : 0)
+  const cy = v?.cy ?? (size ? size.h / 2 : 0)
+  const ox = box.w / 2 - cx * scale
+  const oy = box.h / 2 - cy * scale
 
-  useEffect(() => {
-    const c = over.current
-    const ctx = c?.getContext("2d")
-    if (!c || !ctx || !size || !dispW) return
-    const dpr = window.devicePixelRatio || 1
-    c.width = Math.round(dispW * dpr)
-    c.height = Math.round(dispH * dpr)
-    ctx.clearRect(0, 0, c.width, c.height)
-    const scale = c.width / size.w
-    if (showPadding) {
-      drawPadding(ctx, size, padding, color, scale, 10 * dpr)
-      if (image) drawGaps(ctx, gapsOf(contentBox(size, padding), image), scale, 10 * dpr)
+  const setScale = (next: number, px = box.w / 2, py = box.h / 2) => {
+    if (!size || !fit) return
+    const s = Math.max(fit * 0.5, Math.min(maxScale, next))
+    if (Math.abs(s - fit) < 1e-6) {
+      setView(null)
+      return
     }
-    drawMarks(ctx, marks, scale, dpr, selected)
-  }, [size, dispW, dispH, padding, image, color, showPadding, marks, selected])
+    const fx = (px - ox) / scale
+    const fy = (py - oy) / scale
+    const ncx = fx - (px - box.w / 2) / s
+    const ncy = fy - (py - box.h / 2) / s
+    setView({ key, zoom: s / fit, cx: clamp(ncx, 0, size.w), cy: clamp(ncy, 0, size.h) })
+  }
+
+  const panBy = (dx: number, dy: number) => {
+    if (!size || !scale) return
+    setView({ key, zoom, cx: clamp(cx + dx / scale, 0, size.w), cy: clamp(cy + dy / scale, 0, size.h) })
+  }
+
+  const composed = useRef<Composed | null>(null)
+  useEffect(() => {
+    if (!screen || !size) return
+    const src = baseCanvas(base, size)
+    const c = composed.current
+    if (
+      !c ||
+      c.screen !== screen ||
+      c.reference !== reference ||
+      c.inverted !== inverted ||
+      c.opacity !== opacity ||
+      c.blend !== blend ||
+      c.src !== src ||
+      c.size.w !== size.w ||
+      c.size.h !== size.h
+    ) {
+      const ctx = src.getContext("2d", { willReadFrequently: true })
+      if (!ctx) return
+      compose(ctx, screen, reference, { w: size.w, h: size.h, opacity, blend, inverted })
+      composed.current = { screen, reference, inverted, opacity, blend, src, size }
+    }
+    if (display.current) {
+      paint(display.current, src, {
+        size,
+        box,
+        scale,
+        ox,
+        oy,
+        grid,
+        padding,
+        image,
+        color,
+        showPadding,
+        marks,
+        selected,
+        measure,
+        density,
+      })
+    }
+  }, [
+    screen,
+    reference,
+    inverted,
+    opacity,
+    blend,
+    size,
+    box,
+    scale,
+    ox,
+    oy,
+    grid,
+    padding,
+    image,
+    color,
+    showPadding,
+    marks,
+    selected,
+    measure,
+    density,
+  ])
+
+  const onWheel = useEffectEvent((e: WheelEvent) => {
+    if (!size || !fit) return
+    e.preventDefault()
+    const r = port.current?.getBoundingClientRect()
+    if (!r) return
+    if (e.ctrlKey || e.metaKey) {
+      setScale(scale * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025)), e.clientX - r.left, e.clientY - r.top)
+    } else {
+      const line = e.deltaMode === 1 ? 16 : 1
+      panBy((e.shiftKey ? e.deltaY : e.deltaX) * line, (e.shiftKey ? 0 : e.deltaY) * line)
+    }
+  })
+  useEffect(() => {
+    const el = port.current
+    if (!el) return undefined
+    const listener = (e: WheelEvent) => onWheel(e)
+    el.addEventListener("wheel", listener, { passive: false })
+    return () => el.removeEventListener("wheel", listener)
+  }, [])
 
   const point = (e: PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()
-    if (!size) return { x: 0, y: 0, cx: 0, cy: 0 }
-    const cx = e.clientX - r.left
-    const cy = e.clientY - r.top
-    return { x: (cx / r.width) * size.w, y: (cy / r.height) * size.h, cx, cy }
+    const vx = e.clientX - r.left
+    const vy = e.clientY - r.top
+    return { x: (vx - ox) / scale, y: (vy - oy) / scale, vx, vy }
   }
 
   const hideLens = () => {
@@ -113,11 +229,12 @@ export function Viewer(p: ViewerProps) {
     if (lensLabel.current) lensLabel.current.style.display = "none"
   }
 
-  const showLens = (x: number, y: number, cx: number, cy: number) => {
+  const showLens = (x: number, y: number, vx: number, vy: number) => {
     const c = lens.current
     const src = base.current
     const label = lensLabel.current
-    if (!p.loupe || !c || !src || !size || !label) return
+    if (!p.loupe || !c || !src || !size || !label || scale >= loupeZoom) return hideLens()
+    if (x < 0 || y < 0 || x >= size.w || y >= size.h) return hideLens()
     const dpr = window.devicePixelRatio || 1
     const px = Math.round(loupeSize * dpr)
     if (c.width !== px) {
@@ -125,7 +242,7 @@ export function Viewer(p: ViewerProps) {
       c.height = px
     }
     const ctx = c.getContext("2d")
-    if (!ctx) return
+    if (!ctx) return undefined
     const n = loupeSize / loupeZoom
     const fx = Math.floor(x)
     const fy = Math.floor(y)
@@ -136,9 +253,9 @@ export function Viewer(p: ViewerProps) {
     ctx.fillRect(0, 0, px, px)
     ctx.drawImage(src, sx, sy, n, n, 0, 0, px, px)
     const z = loupeZoom * dpr
-    const ox = -((sx - Math.floor(sx)) * z)
-    const oy = -((sy - Math.floor(sy)) * z)
-    drawPixelGrid(ctx, ox, oy, px - ox, px - oy, z)
+    const lx = -((sx - Math.floor(sx)) * z)
+    const ly = -((sy - Math.floor(sy)) * z)
+    drawPixelGrid(ctx, lx, ly, px - lx, px - ly, z)
     const cx0 = (fx - sx) * z
     const cy0 = (fy - sy) * z
     ctx.lineWidth = 2 * dpr
@@ -148,26 +265,39 @@ export function Viewer(p: ViewerProps) {
     ctx.strokeStyle = "#fff"
     ctx.strokeRect(cx0, cy0, z, z)
     const rgb = src.getContext("2d", { willReadFrequently: true })?.getImageData(fx, fy, 1, 1).data
-    const hex = rgb ? `#${[rgb[0], rgb[1], rgb[2]].map((v) => (v ?? 0).toString(16).padStart(2, "0")).join("")}` : ""
+    const hex = rgb ? `#${[rgb[0], rgb[1], rgb[2]].map((ch) => (ch ?? 0).toString(16).padStart(2, "0")).join("")}` : ""
     label.textContent = `${fx}, ${fy}  ${hex}`
-    const above = cy - loupeSize - 28 >= -loupeSize / 2
-    const left = cx - loupeSize / 2
-    const top = above ? cy - loupeSize - 28 : cy + 28
+    const above = vy - loupeSize - 28 >= -loupeSize / 2
+    const left = vx - loupeSize / 2
+    const top = above ? vy - loupeSize - 28 : vy + 28
     c.style.display = "block"
     c.style.transform = `translate(${left}px, ${top}px)`
     label.style.display = "block"
     label.style.transform = `translate(${left}px, ${top + loupeSize + 4}px)`
+    return undefined
   }
 
   const editable = !!p.onMarks
-  const handleSlop = (e: PointerEvent) => (size ? (8 / e.currentTarget.getBoundingClientRect().width) * size.w : 0)
+  const slop = scale ? 8 / scale : 0
 
   const onDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !size) return
+    if (!size || !scale) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const { x, y } = point(e)
+    const { x, y, vx, vy } = point(e)
+    if (e.button === 1 || (e.button === 0 && space.current)) {
+      e.preventDefault()
+      drag.current = { kind: "pan", x: vx, y: vy, cx, cy }
+      setPanning(true)
+      return
+    }
+    if (e.button !== 0) return
+    if (ruler) {
+      const a = rulerEnd({ x, y }, x, y, size, false)
+      drag.current = { kind: "ruler", a }
+      setMeasure({ a, b: a })
+      return
+    }
     const sel = selected !== null ? marks[selected] : undefined
-    const slop = handleSlop(e)
     if (editable && sel && Math.abs(x - (sel.x + sel.w)) <= slop && Math.abs(y - (sel.y + sel.h)) <= slop) {
       drag.current = { kind: "resize", index: selected!, ax: sel.x, ay: sel.y }
       return
@@ -180,13 +310,33 @@ export function Viewer(p: ViewerProps) {
     }
     p.onSelect?.(null)
     if (editable) drag.current = { kind: "new", ax: x, ay: y, index: null }
+    else {
+      drag.current = { kind: "pan", x: vx, y: vy, cx, cy }
+      setPanning(true)
+    }
   }
 
   const onMove = (e: PointerEvent) => {
-    const { x, y, cx, cy } = point(e)
-    showLens(x, y, cx, cy)
+    const { x, y, vx, vy } = point(e)
     const d = drag.current
-    if (!d || !size || !p.onMarks) return
+    if (d?.kind === "pan") {
+      hideLens()
+      if (!size) return
+      setView({
+        key,
+        zoom,
+        cx: clamp(d.cx - (vx - d.x) / scale, 0, size.w),
+        cy: clamp(d.cy - (vy - d.y) / scale, 0, size.h),
+      })
+      return
+    }
+    showLens(x, y, vx, vy)
+    if (!d || !size) return
+    if (d.kind === "ruler") {
+      setMeasure({ a: d.a, b: rulerEnd(d.a, x, y, size, e.shiftKey) })
+      return
+    }
+    if (!p.onMarks) return
     const next = marks.slice()
     if (d.kind === "move") {
       const m = marks[d.index]
@@ -199,9 +349,9 @@ export function Viewer(p: ViewerProps) {
       next[d.index] = clampMark({ ...m, ...spanBox(d.ax, d.ay, x, y) }, size)
       p.onMarks(next, d.index)
     } else {
-      const span = spanBox(d.ax, d.ay, Math.max(0, Math.min(size.w, x)), Math.max(0, Math.min(size.h, y)))
+      const span = spanBox(d.ax, d.ay, clamp(x, 0, size.w), clamp(y, 0, size.h))
       if (d.index === null) {
-        if (span.w < handleSlop(e) / 2 && span.h < handleSlop(e) / 2) return
+        if (span.w < slop / 2 && span.h < slop / 2) return
         d.index = marks.length
         next.push(clampMark(span, size))
       } else {
@@ -212,68 +362,225 @@ export function Viewer(p: ViewerProps) {
   }
 
   const onUp = () => {
+    if (drag.current?.kind === "ruler" && measure && measure.a.x === measure.b.x && measure.a.y === measure.b.y) {
+      setMeasure(null)
+    }
+    if (drag.current?.kind === "pan") setPanning(false)
     drag.current = null
   }
 
+  const toggleGrid = () => {
+    const next = !grid
+    setGrid(next)
+    try {
+      localStorage.setItem(gridKey, next ? "1" : "0")
+    } catch {
+      return
+    }
+  }
+
+  const toggleRuler = () => {
+    setRuler(!ruler)
+    setMeasure(null)
+  }
+
   const onKey = (e: KeyboardEvent) => {
-    if (!p.onMarks || selected === null || !size) return
+    if (e.target instanceof HTMLElement && e.target.closest("input, textarea, button")) return
+    if (e.key === " ") {
+      e.preventDefault()
+      if (!space.current) {
+        space.current = true
+        setPanning(true)
+      }
+      return
+    }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === "+" || e.key === "=") return setScale(scale * 1.5)
+      if (e.key === "-") return setScale(scale / 1.5)
+      if (e.key === "0") return setView(null)
+      if (e.key === "1") return setScale(1 / (window.devicePixelRatio || 1))
+      if (e.key === "g" || e.key === "G") return toggleGrid()
+      if (e.key === "r" || e.key === "R") return toggleRuler()
+      if (e.key === "Escape" && measure) return setMeasure(null)
+    }
+    if (!p.onMarks || selected === null || !size) return undefined
     const m = marks[selected]
-    if (!m) return
+    if (!m) return undefined
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault()
       p.onMarks(
         marks.filter((_, i) => i !== selected),
         null,
       )
-      return
+      return undefined
     }
     const step = e.shiftKey ? 10 : 1
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
-    if (!d) return
+    if (!d) return undefined
     e.preventDefault()
     const next = marks.slice()
     next[selected] = clampMark({ ...m, x: m.x + d[0]!, y: m.y + d[1]! }, size)
     p.onMarks(next, selected)
+    return undefined
   }
 
+  const onKeyUp = (e: KeyboardEvent) => {
+    if (e.key === " ") {
+      space.current = false
+      if (drag.current?.kind !== "pan") setPanning(false)
+    }
+  }
+
+  const pct = Math.round(scale * (typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) * 100)
+  const cursor = panning ? "cursor-grab" : ruler || editable ? "cursor-crosshair" : "cursor-grab"
+
   return (
-    <div ref={wrap} className={cn("relative grid min-h-0 min-w-0 place-items-center", p.className)}>
-      {size && dispW > 0 && (
+    <div className={cn("flex min-h-0 min-w-0", p.className)}>
+      <div
+        ref={port}
+        className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        tabIndex={0}
+        onKeyDown={onKey}
+        onKeyUp={onKeyUp}
+        onBlur={() => {
+          space.current = false
+          setPanning(false)
+        }}
+      >
+        <canvas
+          ref={display}
+          className={cn("absolute inset-0 size-full touch-none", cursor)}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onPointerLeave={hideLens}
+          onAuxClick={(e) => e.preventDefault()}
+        />
+        <canvas
+          ref={lens}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 z-10 hidden rounded-full border-2 border-white shadow-xl ring-1 ring-black/30"
+          style={{ width: loupeSize, height: loupeSize }}
+        />
         <div
-          className="relative outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          style={{ width: dispW, height: dispH }}
-          tabIndex={0}
-          onKeyDown={onKey}
-        >
-          <canvas
-            ref={base}
-            width={size.w}
-            height={size.h}
-            className="absolute inset-0 size-full rounded-sm bg-black shadow-sm [image-rendering:pixelated]"
-          />
-          <canvas
-            ref={over}
-            className={cn("absolute inset-0 size-full touch-none", editable ? "cursor-crosshair" : "cursor-default")}
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            onPointerLeave={hideLens}
-          />
-          <canvas
-            ref={lens}
-            aria-hidden
-            className="pointer-events-none absolute top-0 left-0 z-10 hidden rounded-full border-2 border-white shadow-xl ring-1 ring-black/30"
-            style={{ width: loupeSize, height: loupeSize }}
-          />
-          <div
-            ref={lensLabel}
-            aria-hidden
-            className="pointer-events-none absolute top-0 left-0 z-10 hidden rounded-md bg-black/75 px-1.5 py-0.5 text-center font-mono text-[11px] whitespace-pre text-white"
-            style={{ width: loupeSize }}
-          />
-        </div>
-      )}
+          ref={lensLabel}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 z-10 hidden rounded-md bg-black/75 px-1.5 py-0.5 text-center font-mono text-[11px] whitespace-pre text-white"
+          style={{ width: loupeSize }}
+        />
+        {size && (
+          <div className="bg-background/90 absolute right-2 bottom-2 z-20 flex items-center gap-0.5 rounded-lg border p-0.5 shadow-sm backdrop-blur">
+            <IconButton label="Zoom out (−)" onClick={() => setScale(scale / 1.5)}>
+              <ZoomOutIcon />
+            </IconButton>
+            <button
+              type="button"
+              className="hover:bg-muted h-7 min-w-12 cursor-pointer rounded-md px-1 font-mono text-xs tabular-nums"
+              title="Actual pixels (1); fit with 0"
+              onClick={() => (v ? setView(null) : setScale(1 / (window.devicePixelRatio || 1)))}
+            >
+              {pct}%
+            </button>
+            <IconButton label="Zoom in (+)" onClick={() => setScale(scale * 1.5)}>
+              <ZoomInIcon />
+            </IconButton>
+            <IconButton label="Fit (0)" disabled={!v} onClick={() => setView(null)}>
+              <MaximizeIcon />
+            </IconButton>
+            <span className="bg-border mx-0.5 h-5 w-px" />
+            <IconButton
+              label={`Pixel grid (G), shown from ${gridFrom * 100}%`}
+              aria-pressed={grid}
+              className={cn(grid && "bg-muted")}
+              onClick={toggleGrid}
+            >
+              <Grid3x3Icon />
+            </IconButton>
+            <IconButton
+              label="Ruler (R): drag to measure, Shift keeps it straight"
+              aria-pressed={ruler}
+              className={cn(ruler && "bg-muted text-pink-600")}
+              onClick={toggleRuler}
+            >
+              <RulerIcon />
+            </IconButton>
+          </div>
+        )}
+      </div>
     </div>
   )
+}
+
+type Composed = {
+  screen: CanvasImageSource
+  reference: CanvasImageSource | null
+  inverted: CanvasImageSource | null
+  opacity: number
+  blend: Blend
+  src: HTMLCanvasElement
+  size: Size
+}
+
+function baseCanvas(ref: React.RefObject<HTMLCanvasElement | null>, size: Size) {
+  const c = ref.current ?? document.createElement("canvas")
+  ref.current = c
+  if (c.width !== size.w || c.height !== size.h) {
+    c.width = size.w
+    c.height = size.h
+  }
+  return c
+}
+
+type Scene = {
+  size: Size
+  box: { w: number; h: number }
+  scale: number
+  ox: number
+  oy: number
+  grid: boolean
+  padding: Insets
+  image: Box | null
+  color: PadColor
+  showPadding: boolean
+  marks: Mark[]
+  selected: number | null
+  measure: { a: Point; b: Point } | null
+  density: number | null
+}
+
+function paint(c: HTMLCanvasElement, src: HTMLCanvasElement, s: Scene) {
+  const ctx = c.getContext("2d")
+  if (!ctx || !s.box.w || !s.scale) return
+  const dpr = window.devicePixelRatio || 1
+  const w = Math.round(s.box.w * dpr)
+  const h = Math.round(s.box.h * dpr)
+  if (c.width !== w || c.height !== h) {
+    c.width = w
+    c.height = h
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  const k = s.scale * dpr
+  const x0 = s.ox * dpr
+  const y0 = s.oy * dpr
+  ctx.fillStyle = "#000"
+  ctx.fillRect(x0, y0, s.size.w * k, s.size.h * k)
+  ctx.imageSmoothingEnabled = s.scale < 1
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(src, x0, y0, s.size.w * k, s.size.h * k)
+  if (s.grid) drawVisibleGrid(ctx, s.size, x0, y0, k, w, h)
+  ctx.save()
+  ctx.translate(x0, y0)
+  if (s.showPadding) {
+    drawPadding(ctx, s.size, s.padding, s.color, k, 10 * dpr)
+    if (s.image) drawGaps(ctx, gapsOf(contentBox(s.size, s.padding), s.image), k, 10 * dpr)
+  }
+  drawMarks(ctx, s.marks, k, dpr, s.selected)
+  if (s.measure) drawRuler(ctx, s.measure.a, s.measure.b, k, dpr, rulerLabel(s.measure.a, s.measure.b, s.density))
+  ctx.restore()
+}
+
+function clamp(v: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, v))
 }

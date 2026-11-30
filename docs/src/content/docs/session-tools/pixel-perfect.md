@@ -61,6 +61,25 @@ from the top instead, for a mockup taller than the screen.
 
 These settings are remembered in the browser.
 
+### Zoom, pixel grid and ruler
+
+The picture zooms and pans like a design tool. The bar in its corner has
+zoom out, the zoom in actual device pixels (100% is one device pixel per
+screen pixel; click it for 100%, again to fit), zoom in and fit, then the
+pixel grid and the ruler. Click the picture first for the keys.
+
+| Action                           | How                                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Zoom around the pointer          | ⌘ / Ctrl + wheel, or pinch on a trackpad                                                                            |
+| Zoom in, out, actual pixels, fit | <kbd>+</kbd>, <kbd>−</kbd>, <kbd>1</kbd>, <kbd>0</kbd>                                                              |
+| Pan                              | Wheel or two fingers; drag with <kbd>Space</kbd> held or with the middle button; on a saved frame, drag the picture |
+| Pixel grid                       | <kbd>G</kbd>: lines between device pixels from 600%, on by default                                                  |
+| Ruler                            | <kbd>R</kbd>: drag to measure; Shift keeps the line straight, <kbd>Esc</kbd> clears it                              |
+
+The ruler snaps to pixel boundaries and shows the width and height in
+pixels, the length of a slanted line, and dp when the device's density is
+known. The loupe hides once the picture is zoomed past it.
+
 ## Padding
 
 Padding keeps the reference off the edges of the screen. It starts as the

@@ -315,6 +315,7 @@ export function PixelPerfectPanel({
               blend={state.blend}
               padding={state.padding}
               image={layout?.image ?? null}
+              density={target.display?.dpi ? target.display.dpi / 160 : null}
               color={state.color}
               showPadding={state.showPadding}
               loupe={state.loupe}

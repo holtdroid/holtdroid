@@ -296,3 +296,91 @@ export function cropAround(m: Box, size: Size): Box {
   const y1 = Math.min(size.h, m.y + m.h + margin)
   return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
 }
+
+export type Point = { x: number; y: number }
+
+export const rulerColor = "236, 72, 153"
+
+/** The end of a measurement on a pixel boundary, kept on one axis with shift. */
+export function rulerEnd(a: Point, x: number, y: number, size: Size, axis: boolean): Point {
+  let b = { x: Math.max(0, Math.min(size.w, Math.round(x))), y: Math.max(0, Math.min(size.h, Math.round(y))) }
+  if (axis) b = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? { x: b.x, y: a.y } : { x: a.x, y: b.y }
+  return b
+}
+
+/** What a measurement says: its width and height, its length when slanted, and dp when the density is known. */
+export function rulerLabel(a: Point, b: Point, density: number | null) {
+  const dx = Math.abs(b.x - a.x)
+  const dy = Math.abs(b.y - a.y)
+  const dp = (v: number) => Math.round((v / density!) * 10) / 10
+  const parts = [dx && dy ? `${dx} × ${dy} px` : `${dx || dy} px`]
+  if (dx && dy) parts.push(`↗ ${Math.round(Math.hypot(dx, dy) * 10) / 10}`)
+  if (density) parts.push(dx && dy ? `${dp(dx)} × ${dp(dy)} dp` : `${dp(dx || dy)} dp`)
+  return parts.join(" · ")
+}
+
+/** A measurement from a to b; k is canvas pixels per frame pixel, unit the size of a line. */
+export function drawRuler(ctx: Ctx, a: Point, b: Point, k: number, unit: number, label: string) {
+  ctx.save()
+  const c = `rgb(${rulerColor})`
+  const [ax, ay, bx, by] = [a.x * k, a.y * k, b.x * k, b.y * k]
+  if (a.x !== b.x && a.y !== b.y) {
+    ctx.strokeStyle = `rgba(${rulerColor}, 0.6)`
+    ctx.lineWidth = unit
+    ctx.setLineDash([4 * unit, 3 * unit])
+    ctx.strokeRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay))
+    ctx.setLineDash([])
+  }
+  ctx.strokeStyle = c
+  ctx.lineWidth = 2 * unit
+  ctx.beginPath()
+  ctx.moveTo(ax, ay)
+  ctx.lineTo(bx, by)
+  ctx.stroke()
+  ctx.fillStyle = c
+  for (const [x, y] of [
+    [ax, ay],
+    [bx, by],
+  ] as const) {
+    ctx.beginPath()
+    ctx.arc(x, y, 3.5 * unit, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.font = `600 ${Math.round(11 * unit)}px system-ui, sans-serif`
+  const tw = ctx.measureText(label).width + 12 * unit
+  const th = 20 * unit
+  const mx = (ax + bx) / 2 - tw / 2
+  const my = (ay + by) / 2 + 8 * unit
+  ctx.beginPath()
+  ctx.roundRect(mx, my, tw, th, 6 * unit)
+  ctx.fill()
+  ctx.fillStyle = "#fff"
+  ctx.textBaseline = "middle"
+  ctx.fillText(label, mx + 6 * unit, my + th / 2 + 0.5 * unit)
+  ctx.restore()
+}
+
+/** The pixel grid over the part of a frame that is visible, drawn at k canvas pixels per frame pixel from (ox, oy). */
+export function drawVisibleGrid(ctx: Ctx, size: Size, ox: number, oy: number, k: number, w: number, h: number) {
+  if (k < 6) return
+  const x0 = Math.max(0, Math.floor(-ox / k))
+  const x1 = Math.min(size.w, Math.ceil((w - ox) / k))
+  const y0 = Math.max(0, Math.floor(-oy / k))
+  const y1 = Math.min(size.h, Math.ceil((h - oy) / k))
+  ctx.save()
+  ctx.strokeStyle = "rgba(128, 128, 128, 0.4)"
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let x = x0; x <= x1; x++) {
+    const px = Math.round(ox + x * k) + 0.5
+    ctx.moveTo(px, oy + y0 * k)
+    ctx.lineTo(px, oy + y1 * k)
+  }
+  for (let y = y0; y <= y1; y++) {
+    const py = Math.round(oy + y * k) + 0.5
+    ctx.moveTo(ox + x0 * k, py)
+    ctx.lineTo(ox + x1 * k, py)
+  }
+  ctx.stroke()
+  ctx.restore()
+}

@@ -3,6 +3,10 @@ import {
   ArrowDownIcon,
   CableIcon,
   FrameIcon,
+  Grid3x3Icon,
+  RulerIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
   RouteIcon,
   SignalIcon,
   SignpostIcon,
@@ -522,6 +526,13 @@ function PixelPerfect({ s }: { s: PortalState }) {
               }}
             />
           )}
+          <div className="bg-background/90 absolute right-2 bottom-2 flex items-center gap-1 rounded-md border p-1 shadow-sm">
+            <ZoomOutIcon className="size-3.5" />
+            <span className="font-mono text-[10px]">38%</span>
+            <ZoomInIcon className="size-3.5" />
+            <Grid3x3Icon className="size-3.5" />
+            <RulerIcon className="size-3.5" />
+          </div>
           {!s.ppReference && (
             <div
               data-g="pp-drop"
