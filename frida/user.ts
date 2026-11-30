@@ -22,7 +22,7 @@ function emit(level: Level, data: unknown[]) {
   })
 }
 
-scope.console = {
+const scriptConsole = {
   log: (...data: unknown[]) => emit("i", data),
   info: (...data: unknown[]) => emit("i", data),
   debug: (...data: unknown[]) => emit("i", data),
@@ -35,7 +35,7 @@ rpc.exports = {
     tag = `frida:${name}`.slice(0, 23)
     scope.params = Object.freeze({ ...params })
     try {
-      ;(0, eval)(source)
+      ;(0, eval)(`(function (console) {\n${source}\n})`)(scriptConsole)
     } catch (e) {
       emit("e", [`${name}: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`])
     }
