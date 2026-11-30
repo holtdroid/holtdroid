@@ -175,7 +175,8 @@ dialog (remembered in `localStorage`) or live in the MITM tab.
 - [x] Recordings: the proxy's flows in the `devtools` files under the target `mitm`; CDP stops writing requests and sockets while the proxy runs
 - [x] Tests: CA, decrypt and pass-through over `httptest` TLS servers, plain HTTP, WebSocket frames, the agent's flow store and HAR, sing-box config goldens
 - [x] Docs page "MITM" (Session tools)
-- [ ] Verified on the live deployment: decryption on Android 11–16, apps that pin, QUIC fallback
+- [x] Verified on the live deployment: decryption on Android 15 and 11, tunnels without the CA, recordings
+- [ ] Verified on Android 12–14 and 16, with an app that pins, and QUIC fallback in Chrome
 - [ ] Replay, rewrite rules and breakpoints
 - [ ] Audit event and metrics for the decryption switch (it goes straight to the agent today)
 - [ ] Optional Frida script that unpins certificates (decision #198), for testing your own builds

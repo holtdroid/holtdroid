@@ -71,8 +71,12 @@ deployment"):
   sidecar (TCP 80/443, QUIC blocked), Requests, Cache and WebSockets views
   from the proxy, HTTPS decrypted with a per-session CA installed as root
   when the user turns it on (launch dialog or the tab), flows in recordings
-  under "Device traffic". The sidecar config passes `sing-box check`
-  1.14.2; the rest is covered by tests, not yet tried on a live device.
+  under "Device traffic". Checked on the live deployment on 2026-11-30 with
+  DuckDuckGo: on Android 15 (APEX store) and 11 the CA installed at launch
+  and the app's native HTTPS, h2 included, was decrypted; with decryption
+  off HTTPS showed as tunnels named from the DNS log; Routes kept the
+  proxy's upstream through the location; the recording held 80 proxy
+  requests with bodies and no CDP duplicates.
 - The DNS tab (decision #133): the agent answers redroid sessions' DNS
   behind the sidecar with a live log, rewrites, a TTL limit and cache
   clearing; saved sets live in the api's database. The sidecar config was
@@ -373,8 +377,8 @@ deployment"):
    technical accounts (decision #200): created on the Users page, no
    sign-in, tokens issued by admins.
 6. Phase 4.7, the traffic proxy (decision #199): built and tested with
-   `httptest` TLS servers and the fake provider; next is checking HTTPS
-   decryption on Android 11–16 in live sessions, apps that pin, and the
+   `httptest` TLS servers and the fake provider; checked live on Android 15
+   and 11; next are Android 12–14 and 16, an app that pins, and the
    switch's audit event. Phase 4.8, the MCP server, is planned and starts
    with a decisions.md entry.
 7. The rest of Phase 4.11 (decision #64): the SYN-driven automatic port mode,
