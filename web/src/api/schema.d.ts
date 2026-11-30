@@ -3268,6 +3268,16 @@ export interface components {
         PinAppInputBody: {
             pinned: boolean;
         };
+        PixelBox: {
+            /** Format: int64 */
+            h: number;
+            /** Format: int64 */
+            w: number;
+            /** Format: int64 */
+            x: number;
+            /** Format: int64 */
+            y: number;
+        };
         PixelFrame: {
             /** @enum {string} */
             blend: "normal" | "difference" | "invert";
@@ -3281,6 +3291,8 @@ export interface components {
             /** Format: int64 */
             height: number;
             id: string;
+            /** @description where the reference lies, which may reach past the frame */
+            image?: components["schemas"]["PixelBox"];
             /** @description areas marked as problems */
             marks: components["schemas"]["PixelMark"][];
             /** @description the reference's name */

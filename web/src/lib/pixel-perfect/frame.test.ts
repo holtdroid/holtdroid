@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test"
-import { barsFor, clampMark, contentBox, cropAround, fitBox, markAt } from "@/lib/pixel-perfect/frame"
+import {
+  barsFor,
+  clampMark,
+  contentBox,
+  cropAround,
+  fitBox,
+  gapsOf,
+  markAt,
+  placeReference,
+} from "@/lib/pixel-perfect/frame"
 
 describe("contentBox", () => {
   test.each([
@@ -71,5 +80,28 @@ describe("barsFor", () => {
   })
   test("none of that shape", () => {
     expect(barsFor(bars, { w: 1080, h: 2400 })).toBeNull()
+  })
+})
+
+describe("gaps", () => {
+  const area = { x: 0, y: 100, w: 1080, h: 2000 }
+  test("a narrow mockup leaves both sides", () => {
+    const image = placeReference(
+      { w: 360, h: 800 },
+      { w: 1080, h: 2200 },
+      { top: 100, right: 0, bottom: 100, left: 0 },
+      "contain",
+    )
+    expect(image).toEqual({ x: 90, y: 100, w: 900, h: 2000 })
+    expect(gapsOf(area, image)).toEqual([
+      { x: 0, y: 100, w: 90, h: 2000 },
+      { x: 990, y: 100, w: 90, h: 2000 },
+    ])
+  })
+  test("a short mockup fitted to the width leaves the bottom", () => {
+    expect(gapsOf(area, { x: 0, y: 100, w: 1080, h: 1500 })).toEqual([{ x: 0, y: 1600, w: 1080, h: 500 }])
+  })
+  test("a mockup past the area leaves nothing", () => {
+    expect(gapsOf(area, { x: 0, y: 100, w: 1080, h: 4800 })).toEqual([])
   })
 })

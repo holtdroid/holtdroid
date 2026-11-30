@@ -17,6 +17,7 @@ import {
   FileTextIcon,
   FolderIcon,
   ImageIcon,
+  Link2Icon,
   PauseIcon,
   PlayIcon,
   RefreshCwIcon,
@@ -24,6 +25,7 @@ import {
   SearchIcon,
   SettingsIcon,
   Trash2Icon,
+  Unlink2Icon,
   UploadIcon,
 } from "lucide-react"
 import type { CSSProperties, ReactNode } from "react"
@@ -536,19 +538,25 @@ function PixelPerfect({ s }: { s: PortalState }) {
               <span className="ml-auto size-3.5 rounded-full bg-blue-600 ring-2 ring-offset-1 ring-neutral-400" />
               <span className="size-3.5 rounded-full bg-red-600" />
             </span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                ["Top", 72],
-                ["Bottom", 63],
-                ["Left", 0],
-                ["Right", 0],
-              ].map(([label, v]) => (
-                <span key={label} className="grid gap-0.5">
-                  <span className="text-muted-foreground">{label}</span>
-                  <span className="rounded border px-1.5 py-0.5 font-mono">{v}</span>
+            {[
+              ["Top", 72, "Bottom", 63, false],
+              ["Left", 0, "Right", 0, true],
+            ].map(([a, av, b, bv, linked]) => (
+              <div key={String(a)} className="flex items-end gap-1">
+                {[
+                  [a, av],
+                  [b, bv],
+                ].map(([label, v], i) => (
+                  <span key={String(label)} className={cn("grid flex-1 gap-0.5", i === 1 && "order-3")}>
+                    <span className="text-muted-foreground">{label}</span>
+                    <span className="rounded border px-1.5 py-0.5 font-mono">{v}</span>
+                  </span>
+                ))}
+                <span className={cn("order-2 grid size-6 place-items-center rounded", linked && "bg-muted")}>
+                  {linked ? <Link2Icon className="size-3.5" /> : <Unlink2Icon className="size-3.5" />}
                 </span>
-              ))}
-            </div>
+              </div>
+            ))}
             <span className="text-muted-foreground">The status and navigation bars.</span>
           </div>
           <div className="grid gap-1.5 p-2">

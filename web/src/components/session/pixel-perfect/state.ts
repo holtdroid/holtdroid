@@ -5,6 +5,7 @@ import { keys } from "@/api/queries"
 import { loadImage, type Size } from "@/lib/pixel-perfect/capture"
 import {
   barsFor,
+  type Box,
   type Blend,
   type Fit,
   type Insets,
@@ -13,6 +14,7 @@ import {
   type Mark,
   noInsets,
   type PadColor,
+  placeReference,
 } from "@/lib/pixel-perfect/frame"
 
 export type Frame = { bitmap: ImageBitmap; blob: Blob; at: number; size: Size }
@@ -24,6 +26,9 @@ export type Prefs = {
   color: PadColor
   showPadding: boolean
   loupe: boolean
+  /** Left and right padding change together, and so do top and bottom. */
+  linkX: boolean
+  linkY: boolean
 }
 
 export type PixelState = Prefs & {
@@ -39,7 +44,7 @@ export type PixelState = Prefs & {
   marks: Mark[]
   selected: number | null
   /** The reference laid out over the frame, and its inverse. */
-  layout: { key: string; canvas: OffscreenCanvas; inverted: OffscreenCanvas | null } | null
+  layout: { key: string; canvas: OffscreenCanvas; inverted: OffscreenCanvas | null; image: Box } | null
 }
 
 const prefsKey = "holtdroid:pixel-perfect"
@@ -52,6 +57,8 @@ export const defaultPrefs: Prefs = {
   color: "blue",
   showPadding: true,
   loupe: true,
+  linkX: true,
+  linkY: false,
 }
 
 function loadPrefs(): Prefs {
@@ -116,6 +123,8 @@ export class PixelPerfect {
       color: s.color,
       showPadding: s.showPadding,
       loupe: s.loupe,
+      linkX: s.linkX,
+      linkY: s.linkY,
     })
     for (const l of this.#listeners) l()
     if ("referenceId" in patch || "padding" in patch || "fit" in patch || "frame" in patch || "blend" in patch) {
@@ -136,7 +145,24 @@ export class PixelPerfect {
   }
 
   setPadding(patch: Partial<Insets>) {
-    this.set({ padding: { ...this.#state.padding, ...patch }, padded: true })
+    const { linkX, linkY } = this.#state
+    const p = { ...this.#state.padding, ...patch }
+    if (linkX && patch.left !== undefined) p.right = patch.left
+    if (linkX && patch.right !== undefined) p.left = patch.right
+    if (linkY && patch.top !== undefined) p.bottom = patch.top
+    if (linkY && patch.bottom !== undefined) p.top = patch.bottom
+    this.set({ padding: p, padded: true })
+  }
+
+  link(axis: "x" | "y", on: boolean) {
+    const p = this.#state.padding
+    if (axis === "x") {
+      this.set({ linkX: on })
+      if (on && p.left !== p.right) this.setPadding({ left: Math.max(p.left, p.right) })
+    } else {
+      this.set({ linkY: on })
+      if (on && p.top !== p.bottom) this.setPadding({ top: Math.max(p.top, p.bottom) })
+    }
   }
 
   resetPadding() {
@@ -239,8 +265,10 @@ export class PixelPerfect {
       const now = this.#state
       if (now.referenceId !== ref.id || now.frame?.size.w !== s.frame.size.w || now.frame.size.h !== s.frame.size.h)
         return
-      const canvas = layoutReference(img, { w: ref.width, h: ref.height }, s.frame.size, p, s.fit)
-      this.set({ layout: { key, canvas, inverted: now.blend === "invert" ? invert(canvas) : null } })
+      const natural = { w: ref.width, h: ref.height }
+      const canvas = layoutReference(img, natural, s.frame.size, p, s.fit)
+      const image = placeReference(natural, s.frame.size, p, s.fit)
+      this.set({ layout: { key, canvas, inverted: now.blend === "invert" ? invert(canvas) : null, image } })
     } catch (e) {
       this.set({ error: e instanceof Error ? e.message : "Could not load the reference" })
     }

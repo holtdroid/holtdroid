@@ -195,6 +195,7 @@ function FrameView({
         reference: pictures.data.reference,
         size,
         padding: f.padding,
+        image: f.image,
         color: f.color,
         marks: f.marks,
         title: f.name,
@@ -277,6 +278,7 @@ function FrameView({
             opacity={opacity}
             blend={blend === "invert" && !inverted.data ? "normal" : blend}
             padding={f.padding}
+            image={f.image ?? null}
             color={f.color}
             showPadding={showPadding}
             loupe={loupe}

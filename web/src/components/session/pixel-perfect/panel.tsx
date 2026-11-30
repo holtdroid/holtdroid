@@ -6,6 +6,7 @@ import {
   EyeOffIcon,
   ImageIcon,
   ImagePlusIcon,
+  Link2Icon,
   Loader2Icon,
   PauseIcon,
   PlayIcon,
@@ -13,6 +14,7 @@ import {
   ScanSearchIcon,
   SearchIcon,
   Trash2Icon,
+  Unlink2Icon,
 } from "lucide-react"
 import { type DragEvent, useEffect, useEffectEvent, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -31,7 +33,15 @@ import { useNow } from "@/hooks/use-now"
 import { download } from "@/lib/adb"
 import { formatBytes, formatRelative } from "@/lib/format"
 import { makeThumbnail } from "@/lib/pixel-perfect/capture"
-import { type Blend, type Fit, type Insets, type Mark, padColors, type PadColor } from "@/lib/pixel-perfect/frame"
+import {
+  type Blend,
+  type Fit,
+  gapColor,
+  type Insets,
+  type Mark,
+  padColors,
+  type PadColor,
+} from "@/lib/pixel-perfect/frame"
 import { renderSheet } from "@/lib/pixel-perfect/sheet"
 import { cn } from "@/lib/utils"
 
@@ -151,6 +161,7 @@ export function PixelPerfectPanel({
         reference: layout.canvas,
         size: frame.size,
         padding: state.padding,
+        image: layout.image,
         color: state.color,
         marks: state.marks,
         title: ref.name,
@@ -179,6 +190,7 @@ export function PixelPerfectPanel({
           width: frame.size.w,
           height: frame.size.h,
           padding: state.padding,
+          image: layout.image,
           color: state.color,
           opacity: state.opacity,
           blend: state.blend,
@@ -302,6 +314,7 @@ export function PixelPerfectPanel({
               opacity={state.opacity}
               blend={state.blend}
               padding={state.padding}
+              image={layout?.image ?? null}
               color={state.color}
               showPadding={state.showPadding}
               loupe={state.loupe}
@@ -332,6 +345,9 @@ export function PixelPerfectPanel({
             padded={state.padded}
             color={state.color}
             show={state.showPadding}
+            linkX={state.linkX}
+            linkY={state.linkY}
+            onLink={(axis, on) => pp.link(axis, on)}
             density={target.display?.dpi ? target.display.dpi / 160 : null}
             onPadding={(patch) => pp.setPadding(patch)}
             onReset={() => pp.resetPadding()}
@@ -427,11 +443,23 @@ export function ViewControls({
   )
 }
 
-const sides: { key: keyof Insets; label: string }[] = [
-  { key: "top", label: "Top" },
-  { key: "bottom", label: "Bottom" },
-  { key: "left", label: "Left" },
-  { key: "right", label: "Right" },
+const axes: { axis: "x" | "y"; label: string; sides: [keyof Insets, string][] }[] = [
+  {
+    axis: "y",
+    label: "top and bottom",
+    sides: [
+      ["top", "Top"],
+      ["bottom", "Bottom"],
+    ],
+  },
+  {
+    axis: "x",
+    label: "left and right",
+    sides: [
+      ["left", "Left"],
+      ["right", "Right"],
+    ],
+  },
 ]
 
 function PaddingBlock({
@@ -441,10 +469,13 @@ function PaddingBlock({
   color,
   show,
   density,
+  linkX,
+  linkY,
   onPadding,
   onReset,
   onColor,
   onShow,
+  onLink,
 }: {
   padding: Insets
   bars: Insets | null
@@ -452,11 +483,29 @@ function PaddingBlock({
   color: PadColor
   show: boolean
   density: number | null
+  linkX: boolean
+  linkY: boolean
   onPadding: (patch: Partial<Insets>) => void
   onReset: () => void
   onColor: (c: PadColor) => void
   onShow: (v: boolean) => void
+  onLink: (axis: "x" | "y", on: boolean) => void
 }) {
+  const field = (key: keyof Insets, label: string) => (
+    <label className="grid min-w-0 flex-1 gap-1 text-xs">
+      <span className="text-muted-foreground flex justify-between gap-1">
+        {label}
+        {density && padding[key] > 0 && <span>{Math.round((padding[key] / density) * 10) / 10} dp</span>}
+      </span>
+      <Input
+        type="number"
+        min={0}
+        value={padding[key]}
+        className="h-8 font-mono tabular-nums"
+        onChange={(e) => onPadding({ [key]: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+      />
+    </label>
+  )
   return (
     <section className="grid gap-3 border-b p-3">
       <div className="flex items-center gap-1">
@@ -481,23 +530,27 @@ function PaddingBlock({
           </IconButton>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        {sides.map((s) => (
-          <label key={s.key} className="grid gap-1 text-xs">
-            <span className="text-muted-foreground flex justify-between">
-              {s.label}
-              {density && padding[s.key] > 0 && <span>{Math.round((padding[s.key] / density) * 10) / 10} dp</span>}
-            </span>
-            <Input
-              type="number"
-              min={0}
-              value={padding[s.key]}
-              className="h-8 font-mono tabular-nums"
-              onChange={(e) => onPadding({ [s.key]: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
-            />
-          </label>
-        ))}
-      </div>
+      {axes.map((a) => {
+        const linked = a.axis === "x" ? linkX : linkY
+        return (
+          <div key={a.axis} className="flex items-end gap-1">
+            {field(a.sides[0]![0], a.sides[0]![1])}
+            <IconButton
+              label={linked ? `Set ${a.label} apart` : `Keep ${a.label} the same`}
+              aria-pressed={linked}
+              className={cn("mb-0.5", linked && "bg-muted")}
+              onClick={() => onLink(a.axis, !linked)}
+            >
+              {linked ? <Link2Icon /> : <Unlink2Icon />}
+            </IconButton>
+            {field(a.sides[1]![0], a.sides[1]![1])}
+          </div>
+        )
+      })}
+      <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+        <span className="size-3 shrink-0 rounded-sm" style={{ background: `rgba(${gapColor}, 0.5)` }} />
+        Where the reference doesn&apos;t reach
+      </p>
       <div className="flex items-center gap-2 text-xs">
         <span className="text-muted-foreground">
           {bars

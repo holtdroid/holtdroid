@@ -12,6 +12,7 @@ export const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
 
 export const padColors: Record<PadColor, string> = { blue: "37, 99, 235", red: "220, 38, 38" }
 export const markColor = "245, 158, 11"
+export const gapColor = "168, 85, 247"
 
 /** The part of the frame the padding leaves, never empty. */
 export function contentBox(size: Size, p: Insets): Box {
@@ -35,6 +36,57 @@ function canvas(size: Size) {
   const ctx = c.getContext("2d", { willReadFrequently: true })
   if (!ctx) throw new Error("This browser can't draw offscreen")
   return { c, ctx }
+}
+
+/** Where the reference lies over a frame of this size, in frame pixels. */
+export function placeReference(natural: Size, size: Size, padding: Insets, fit: Fit): Box {
+  const b = fitBox(contentBox(size, padding), natural, fit)
+  return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) }
+}
+
+/** The parts of the area the reference doesn't reach, along its sides. */
+export function gapsOf(area: Box, image: Box): Box[] {
+  const x0 = Math.max(area.x, image.x)
+  const y0 = Math.max(area.y, image.y)
+  const x1 = Math.min(area.x + area.w, image.x + image.w)
+  const y1 = Math.min(area.y + area.h, image.y + image.h)
+  if (x1 <= x0 || y1 <= y0) return [area]
+  return [
+    { x: area.x, y: area.y, w: area.w, h: y0 - area.y },
+    { x: area.x, y: y1, w: area.w, h: area.y + area.h - y1 },
+    { x: area.x, y: y0, w: x0 - area.x, h: y1 - y0 },
+    { x: x1, y: y0, w: area.x + area.w - x1, h: y1 - y0 },
+  ].filter((b) => b.w >= 1 && b.h >= 1)
+}
+
+/** The gaps as translucent bands with cross-hatching; k is canvas pixels per frame pixel. */
+export function drawGaps(ctx: Ctx, gaps: Box[], k: number, step = 10) {
+  if (gaps.length === 0) return
+  ctx.save()
+  for (const b of gaps) {
+    const x = b.x * k
+    const y = b.y * k
+    const w = b.w * k
+    const h = b.h * k
+    ctx.fillStyle = `rgba(${gapColor}, 0.22)`
+    ctx.fillRect(x, y, w, h)
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(x, y, w, h)
+    ctx.clip()
+    ctx.strokeStyle = `rgba(${gapColor}, 0.6)`
+    ctx.lineWidth = Math.max(1, step / 6)
+    ctx.beginPath()
+    for (let o = -h; o < w + h; o += step) {
+      ctx.moveTo(x + o, y)
+      ctx.lineTo(x + o + h, y + h)
+      ctx.moveTo(x + o + h, y)
+      ctx.lineTo(x + o, y + h)
+    }
+    ctx.stroke()
+    ctx.restore()
+  }
+  ctx.restore()
 }
 
 /** The reference drawn where it lies over a frame of this size, transparent around it. An SVG is drawn at that size. */

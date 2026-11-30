@@ -1,11 +1,15 @@
 import type { Size } from "@/lib/pixel-perfect/capture"
 import {
   type Blend,
+  type Box,
   compose,
+  contentBox,
   cropAround,
+  drawGaps,
   drawMarks,
   drawPadding,
   drawPixelGrid,
+  gapsOf,
   type Insets,
   invert,
   type Mark,
@@ -21,6 +25,8 @@ export type SheetInput = {
   reference: OffscreenCanvas
   size: Size
   padding: Insets
+  /** Where the reference lies, to show what it leaves uncovered. */
+  image?: Box | null
   color: PadColor
   marks: Mark[]
   title: string
@@ -150,7 +156,11 @@ export async function renderSheet(input: SheetInput): Promise<Blob> {
       ctx.drawImage(render(t), x, y + label, tw, th)
       ctx.save()
       ctx.translate(x, y + label)
-      if (t.padding) drawPadding(ctx, size, input.padding, input.color, scale, 12 * Math.max(1, scale))
+      if (t.padding) {
+        drawPadding(ctx, size, input.padding, input.color, scale, 12 * Math.max(1, scale))
+        if (input.image)
+          drawGaps(ctx, gapsOf(contentBox(size, input.padding), input.image), scale, 12 * Math.max(1, scale))
+      }
       if (t.marks) drawMarks(ctx, input.marks, scale, 2)
       ctx.restore()
       frameBorder(ctx, x, y + label, tw, th)

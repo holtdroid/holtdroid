@@ -35,6 +35,7 @@ type PixelFrame struct {
 	Width        int         `json:"width" doc:"pixels of both pictures"`
 	Height       int         `json:"height"`
 	Padding      PixelInsets `json:"padding" doc:"pixels kept clear of the reference along each edge"`
+	Image        *PixelBox   `json:"image,omitempty" doc:"where the reference lies, which may reach past the frame"`
 	Color        string      `json:"color" enum:"blue,red" doc:"how the padding is drawn"`
 	Opacity      float64     `json:"opacity" minimum:"0" maximum:"1"`
 	Blend        string      `json:"blend" enum:"normal,difference,invert"`
@@ -49,6 +50,13 @@ type PixelInsets struct {
 	Right  int `json:"right" minimum:"0"`
 	Bottom int `json:"bottom" minimum:"0"`
 	Left   int `json:"left" minimum:"0"`
+}
+
+type PixelBox struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	W int `json:"w" minimum:"1"`
+	H int `json:"h" minimum:"1"`
 }
 
 type PixelMark struct {
@@ -91,6 +99,9 @@ func (f PixelFrame) validate() error {
 	p := f.Padding
 	if p.Top < 0 || p.Right < 0 || p.Bottom < 0 || p.Left < 0 || p.Top+p.Bottom >= f.Height || p.Left+p.Right >= f.Width {
 		return fmt.Errorf("%w: the padding leaves nothing of the frame", contract.ErrInvalid)
+	}
+	if i := f.Image; i != nil && (i.W < 1 || i.H < 1 || i.W > 64*f.Width || i.H > 64*f.Height) {
+		return fmt.Errorf("%w: the reference's place makes no sense", contract.ErrInvalid)
 	}
 	if len(f.Marks) > 50 {
 		return fmt.Errorf("%w: at most 50 marks", contract.ErrInvalid)

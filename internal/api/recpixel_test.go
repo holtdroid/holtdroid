@@ -40,6 +40,7 @@ func TestRecordingPixelFrames(t *testing.T) {
 	png := testPNG(t, 36, 78)
 	frame := map[string]any{
 		"name": "Login", "width": 36, "height": 78, "padding": map[string]int{"top": 3, "bottom": 2},
+		"image": map[string]int{"x": 0, "y": 10, "w": 36, "h": 60},
 		"color": "blue", "opacity": 0.5, "blend": "normal",
 		"marks": []map[string]any{{"x": 2, "y": 10, "w": 8, "h": 4, "note": " icon too low "}},
 	}
@@ -67,7 +68,7 @@ func TestRecordingPixelFrames(t *testing.T) {
 	}
 	id := list.Items[0].ID
 	detail := decode[RecordingDetail](t, h.do(http.MethodGet, "/api/v1/recordings/"+id, "alice", "", nil))
-	if len(detail.Pixel) != 1 || detail.Pixel[0].ID != saved.ID || detail.Pixel[0].Padding.Top != 3 {
+	if len(detail.Pixel) != 1 || detail.Pixel[0].ID != saved.ID || detail.Pixel[0].Padding.Top != 3 || detail.Pixel[0].Image == nil || detail.Pixel[0].Image.H != 60 {
 		t.Fatalf("frames in the recording: %+v", detail.Pixel)
 	}
 	got := h.do(http.MethodGet, detail.Pixel[0].ReferenceURL, "alice", "", nil)

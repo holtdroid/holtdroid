@@ -2,13 +2,17 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } fr
 import type { Size } from "@/lib/pixel-perfect/capture"
 import {
   type Blend,
+  type Box,
   clampMark,
   compose,
+  contentBox,
+  drawGaps,
   drawMarks,
   drawPadding,
   drawPixelGrid,
   type Insets,
   type Mark,
+  gapsOf,
   markAt,
   type PadColor,
   spanBox,
@@ -26,6 +30,8 @@ export type ViewerProps = {
   opacity: number
   blend: Blend
   padding: Insets
+  /** Where the reference lies; what it leaves of the padded area is highlighted. */
+  image: Box | null
   color: PadColor
   showPadding: boolean
   loupe: boolean
@@ -69,7 +75,7 @@ export function Viewer(p: ViewerProps) {
   const k = size && box.w > 0 && box.h > 0 ? Math.min(box.w / size.w, box.h / size.h) : 0
   const dispW = size ? Math.max(1, Math.floor(size.w * k)) : 0
   const dispH = size ? Math.max(1, Math.floor(size.h * k)) : 0
-  const { screen, reference, inverted, opacity, blend, padding, color, showPadding, marks, selected } = p
+  const { screen, reference, inverted, opacity, blend, padding, image, color, showPadding, marks, selected } = p
 
   useEffect(() => {
     const c = base.current
@@ -87,9 +93,12 @@ export function Viewer(p: ViewerProps) {
     c.height = Math.round(dispH * dpr)
     ctx.clearRect(0, 0, c.width, c.height)
     const scale = c.width / size.w
-    if (showPadding) drawPadding(ctx, size, padding, color, scale, 10 * dpr)
+    if (showPadding) {
+      drawPadding(ctx, size, padding, color, scale, 10 * dpr)
+      if (image) drawGaps(ctx, gapsOf(contentBox(size, padding), image), scale, 10 * dpr)
+    }
     drawMarks(ctx, marks, scale, dpr, selected)
-  }, [size, dispW, dispH, padding, color, showPadding, marks, selected])
+  }, [size, dispW, dispH, padding, image, color, showPadding, marks, selected])
 
   const point = (e: PointerEvent) => {
     const r = e.currentTarget.getBoundingClientRect()

@@ -6063,6 +6063,9 @@ on real apps, and each part had its own failure modes and settings.
 - **The reference is fitted, never placed**: as large as fits inside the padding, centred, or filling the width
   from the top. There is no moving or scaling, so a reference has no placement to save.
 - **Padding instead of a work area**: four edges in device pixels, drawn as translucent hatched bands, blue or red.
+  Left and right are linked by default (editing one sets the other), top and bottom are not; the link buttons
+  change that, like Figma's. The part of the padded area the reference doesn't cover is cross-hatched in violet,
+  so a mockup of the wrong shape shows; a saved frame keeps where the reference lay (`image`) to draw it again.
   It starts as the status and navigation bars, which a new agent endpoint `GET /v1/device/insets` reads from
   `dumpsys window` (`InsetsSource` lines with `visible=true`, per display, the default display first). The browser
   takes the display whose shape matches the screenshot.

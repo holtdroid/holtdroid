@@ -44,9 +44,9 @@ export default {
       target: "pp-padding",
       action: "look",
       text: {
-        en: "Padding is read from the phone's system bars. Change any edge if the mockup has its own, and pick blue or red hatching.",
-        ru: "Отступы берутся из системных панелей телефона. Поменяйте любой край, если у макета свои, и выберите синюю или красную штриховку.",
-        uk: "Відступи беруться із системних панелей телефона. Змініть будь-який край, якщо в макета свої, і оберіть синє чи червоне штрихування.",
+        en: "Padding is read from the phone's system bars. Change any edge; the link keeps left and right the same. Where the mockup doesn't reach, violet hatching shows.",
+        ru: "Отступы берутся из системных панелей телефона. Меняйте любой край; связка держит левый и правый одинаковыми. Где макета не хватает, видна фиолетовая штриховка.",
+        uk: "Відступи беруться із системних панелей телефона. Змінюйте будь-який край; зв'язка тримає лівий і правий однаковими. Де макета бракує, видно фіолетове штрихування.",
       },
     },
     {

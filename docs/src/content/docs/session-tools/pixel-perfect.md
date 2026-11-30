@@ -68,9 +68,14 @@ device's status and navigation bars, read from the window manager
 (`GET /v1/device/insets` of the agent), so a mockup without system bars lies
 between them. Change any edge in device pixels (the tab shows the same in dp
 when it knows the density); **System bars** puts the measured values back.
+The link buttons between the fields keep two opposite edges the same, as in
+Figma: left and right are linked by default, top and bottom are not.
 The padding is drawn over the picture as translucent hatched bands, blue or
-red, with a dashed line along the area the reference fits into. The eye
-button hides them.
+red, with a dashed line along the area the reference fits into. Where the
+reference doesn't fill that area (a mockup of another shape, or a short one
+fitted to the width), the uncovered part is cross-hatched in violet, so a
+mockup that is too narrow or too short shows at once. The eye button hides
+both; the export draws them too.
 
 ## Marked areas
 
