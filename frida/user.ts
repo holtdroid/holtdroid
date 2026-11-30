@@ -34,7 +34,7 @@ function scriptConsole(name: string) {
 export function runUser(name: string, source: string, params: Record<string, unknown>) {
   const console = scriptConsole(name)
   try {
-    const fn = (0, eval)(`(function (console, params, Java) {\n${source}\n})`) as (
+    const fn = (0, eval)(`(function (console, params, Java) { ${source}\n})`) as (
       c: typeof console,
       p: Readonly<Record<string, unknown>>,
       j: typeof Java,

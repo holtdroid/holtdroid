@@ -229,7 +229,7 @@ locations, emulated networks, DNS and connections. Off by default
 - [x] Agent: `frida/user.ts` runner with the `Java` bridge, `params`, `console.*` to logcat; loaded into every app start before resume
 - [x] UI: Scripts page with a CodeMirror editor, parameter editor and a "From tests" snippet; Frida scripts section in the launch dialog
 - [x] Traffic rules (block, mock, redirect, headers, replace in bodies and SSE events, delay) and DNS rewrites as library kinds with `{{NAME}}` parameters, one launch bundle `{frida, mitm, dns}` (decision #202)
-- [x] Session Scripts tab: run Frida code live or from a restart with its errors and a streamed log, edit the proxy's rules live, save both to the library
+- [x] Session Scripts tab: run Frida code live or from a restart with its errors and a streamed log, edit the proxy's rules live, save both to the library; checked live on 2026-11-30: a launch with an inline replace rule (`{{T}}` filled) retitled example.com in Holtdroid WebView with the flow marked, a CNAME rewrite answered example.org, decryption turned on by itself, live Frida runs returned their output and syntax/runtime errors, and a live block rule answered 451
 - [ ] JavaScript hooks on requests and responses (goja) and WebSocket message rewriting (needs go-mitmproxy to forward the hooked message)
 - [ ] Phones in root mode (the provider must keep the URL across restarts)
 - [x] Live check on 2026-11-30: a saved script with a required `MY_URL` rewrote Holtdroid WebView's `loadUrl` (example.com → example.org), its `console.log` in the agent's log and in logcat as `frida:url-check`. Found on the way: a second `frida-java-bridge` in the process crashes the app, Frida's `console` is read-only
