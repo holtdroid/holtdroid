@@ -54,12 +54,16 @@ type Config struct {
 }
 
 type Proxy struct {
-	cfg     Config
-	ca      *CA
-	sink    Sink
-	names   func(netip.Addr) string
-	inspect atomic.Bool
-	p       *proxy.Proxy
+	cfg      Config
+	ca       *CA
+	sink     Sink
+	names    func(netip.Addr) string
+	inspect  atomic.Bool
+	p        *proxy.Proxy
+	wsClient *http.Client
+	wsSeq    atomic.Uint64
+	ctx      context.Context
+	cancel   context.CancelFunc
 
 	compiled atomic.Pointer[[]rule]
 	ruleList atomic.Pointer[[]contract.MITMRule]
@@ -69,7 +73,12 @@ type Proxy struct {
 // resolved to an address, for HTTPS that isn't decrypted.
 func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, error) {
 	logrus.SetOutput(io.Discard)
-	p := &Proxy{cfg: cfg, ca: ca, sink: sink, names: names}
+	wsClient, err := newWSClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &Proxy{cfg: cfg, ca: ca, sink: sink, names: names, wsClient: wsClient, ctx: ctx, cancel: cancel}
 	pp, err := proxy.NewProxy(&proxy.Options{
 		Addr:              cfg.Listen,
 		Upstream:          cfg.Upstream,
@@ -78,6 +87,11 @@ func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, 
 		NewCaFunc:         func() (cert.CA, error) { return ca, nil },
 	})
 	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := hookWebSockets(p, pp); err != nil {
+		cancel()
 		return nil, err
 	}
 	plain := cfg.Plain
@@ -100,8 +114,14 @@ func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, 
 func (p *Proxy) Inspect() bool      { return p.inspect.Load() }
 func (p *Proxy) SetInspect(on bool) { p.inspect.Store(on) }
 func (p *Proxy) CA() *CA            { return p.ca }
-func (p *Proxy) Close() error       { return p.p.Close() }
-func (p *Proxy) Listen() string     { return p.cfg.Listen }
+func (p *Proxy) Close() error {
+	p.cancel()
+	if p.wsClient != nil {
+		p.wsClient.CloseIdleConnections()
+	}
+	return p.p.Close()
+}
+func (p *Proxy) Listen() string { return p.cfg.Listen }
 func (p *Proxy) name(hostport string) string {
 	host, _, err := net.SplitHostPort(hostport)
 	if err != nil {
@@ -121,9 +141,10 @@ func (p *Proxy) Run(ctx context.Context) error {
 	go func() { errc <- p.p.Start() }()
 	select {
 	case <-ctx.Done():
-		_ = p.p.Close()
+		_ = p.Close()
 		return nil
 	case err := <-errc:
+		p.cancel()
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}

@@ -272,6 +272,207 @@ func TestWebSocketFrames(t *testing.T) {
 	}
 }
 
+func TestWebSocketSubprotocolAndLargeFrames(t *testing.T) {
+	var gotHeader http.Header
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeader = r.Header.Clone()
+		w.Header().Set("X-Stream-Id", "42")
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+			Subprotocols: []string{"video-v1"},
+		})
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		c.SetReadLimit(-1)
+		typ, msg, err := c.Read(r.Context())
+		if err != nil {
+			return
+		}
+		_ = c.Write(r.Context(), typ, msg)
+		_, _, _ = c.Read(r.Context())
+	}))
+	defer srv.Close()
+
+	p, _, client := start(t)
+	p.SetInspect(true)
+	tr := client.Transport.(*http.Transport)
+	tr.ForceAttemptHTTP2 = false
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, resp, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(srv.URL, "https")+"/stream?table=drg-tig", &websocket.DialOptions{
+		HTTPClient:   client,
+		Subprotocols: []string{"video-v1", "fallback"},
+		HTTPHeader:   http.Header{"X-Client": {"android"}, "Cookie": {"sid=abc"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	c.SetReadLimit(-1)
+
+	if c.Subprotocol() != "video-v1" {
+		t.Fatalf("subprotocol = %q, want video-v1", c.Subprotocol())
+	}
+	if resp.Header.Get("X-Stream-Id") != "42" {
+		t.Fatalf("X-Stream-Id = %q", resp.Header.Get("X-Stream-Id"))
+	}
+	if gotHeader.Get("X-Client") != "android" || gotHeader.Get("Cookie") != "sid=abc" {
+		t.Fatalf("server saw headers = %v", gotHeader)
+	}
+
+	chunk := make([]byte, 96<<10)
+	for i := range chunk {
+		chunk[i] = byte(i)
+	}
+	if err := c.Write(ctx, websocket.MessageBinary, chunk); err != nil {
+		t.Fatal(err)
+	}
+	typ, echoed, err := c.Read(ctx)
+	if err != nil || typ != websocket.MessageBinary || len(echoed) != len(chunk) {
+		t.Fatalf("echo typ=%v len=%d err=%v", typ, len(echoed), err)
+	}
+	_ = c.Close(websocket.StatusNormalClosure, "")
+}
+
+func TestWebSocketRejectedAndBlocked(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Reason", "denied")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("no access"))
+	}))
+	defer srv.Close()
+
+	p, _, client := start(t)
+	p.SetInspect(true)
+	tr := client.Transport.(*http.Transport)
+	tr.ForceAttemptHTTP2 = false
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(srv.URL, "https")+"/stream", &websocket.DialOptions{
+		HTTPClient: client,
+	})
+	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Reason") != "denied" {
+		t.Fatalf("rejected dial: err=%v resp=%+v", err, resp)
+	}
+
+	if _, err := p.SetRules([]contract.MITMRule{
+		{Name: "block ws", Enabled: true, Match: contract.MITMMatch{Path: "/blocked"}, Action: contract.MITMBlock},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, resp, err = websocket.Dial(ctx, "wss"+strings.TrimPrefix(srv.URL, "https")+"/blocked", &websocket.DialOptions{
+		HTTPClient: client,
+	})
+	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-Holtdroid-Rule") != "block ws" {
+		t.Fatalf("blocked dial: err=%v resp=%+v", err, resp)
+	}
+}
+
+func TestWebSocketThroughUpstreamProxy(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"stream-v1"}})
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.CloseNow() }()
+		typ, msg, err := c.Read(r.Context())
+		if err != nil {
+			return
+		}
+		_ = c.Write(r.Context(), typ, msg)
+		_, _, _ = c.Read(r.Context())
+	}))
+	defer srv.Close()
+
+	var connects sync.Map
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			http.Error(w, "connect only", http.StatusMethodNotAllowed)
+			return
+		}
+		connects.Store(r.Host, true)
+		dst, err := net.Dial("tcp", r.Host)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer func() { _ = dst.Close() }()
+		src, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = src.Close() }()
+		_, _ = io.WriteString(src, "HTTP/1.1 200 Connection Established\r\n\r\n")
+		go func() { _, _ = io.Copy(dst, src) }()
+		_, _ = io.Copy(src, dst)
+	}))
+	defer upstream.Close()
+
+	ca, err := NewCA("Holtdroid test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := freePort(t)
+	p, err := New(Config{Listen: addr, Upstream: upstream.URL, Insecure: true}, ca, &sink{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SetInspect(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		_ = p.Run(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	for range 100 {
+		if c, err := net.Dial("tcp", addr); err == nil {
+			_ = c.Close()
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.GetRootCA())
+	proxyURL, _ := url.Parse("http://" + addr)
+	client := &http.Client{Transport: &http.Transport{
+		Proxy:             http.ProxyURL(proxyURL),
+		ForceAttemptHTTP2: false,
+		TLSClientConfig:   &tls.Config{RootCAs: roots, ServerName: "example.test"},
+	}}
+
+	dialCtx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer dialCancel()
+	c, _, err := websocket.Dial(dialCtx, "wss"+strings.TrimPrefix(srv.URL, "https")+"/stream", &websocket.DialOptions{
+		HTTPClient:   client,
+		Subprotocols: []string{"stream-v1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Subprotocol() != "stream-v1" {
+		t.Fatalf("subprotocol = %q", c.Subprotocol())
+	}
+	if err := c.Write(dialCtx, websocket.MessageText, []byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	_, msg, err := c.Read(dialCtx)
+	if err != nil || string(msg) != "ok" {
+		t.Fatalf("echo = %q %v", msg, err)
+	}
+	_ = c.Close(websocket.StatusNormalClosure, "")
+	if _, ok := connects.Load(strings.TrimPrefix(srv.URL, "https://")); !ok {
+		t.Fatal("upstream proxy did not receive CONNECT")
+	}
+}
+
 func TestAndroidName(t *testing.T) {
 	ca, err := NewCA("Holtdroid test")
 	if err != nil {

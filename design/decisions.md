@@ -6006,11 +6006,16 @@ always on, with the switch deciding only whether HTTPS is decrypted.
 HTTPS only when decryption is on; pass-through costs one extra local hop.
 DNS and Routes stay separate tools: the proxy can't answer or rewrite DNS
 and sees only TCP 80/443, while Routes covers every connection and where
-its servers are. go-mitmproxy keeps every WebSocket message and SSE event
-of a connection in a list until it closes; the agent empties those lists in
-its message hooks, under the library's unexported mutex reached through
-reflection (a test fails if a library update renames it), so a socket that
-lives for hours costs nothing. Bodies in HTML, CSS, JavaScript, JSON and
+its servers are. go-mitmproxy 1.9.5 drops `Sec-WebSocket-Protocol` and server
+handshake headers on decrypted `wss://` upgrades and keeps every WebSocket
+message and SSE event of a connection in a list until it closes; the agent
+intercepts decrypted WebSocket upgrades on go-mitmproxy's internal
+`attacker.server` with `coder/websocket` (preserving subprotocols, handshake
+headers, non-101 upstream responses, MITM rules and unbounded frame sizes for
+media streams, failing fast in `New` if a library update renames the field)
+and still empties the library's WebSocket/SSE lists in its message hooks under
+their unexported mutex reached through reflection (a test fails if renamed),
+so a socket that lives for hours costs nothing. Bodies in HTML, CSS, JavaScript, JSON and
 XML are shown in a read-only CodeMirror (the scripts editor's theme, in
 `web/src/lib/code-theme.ts`), which draws only the lines in view; **Pretty**
 unminifies them with js-beautify, loaded on first use (a fraction of
