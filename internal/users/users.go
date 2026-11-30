@@ -30,6 +30,9 @@ const (
 	RoleUser    = "user"
 	RolePending = ""
 
+	KindPerson    = "person"
+	KindTechnical = "technical"
+
 	KindInvite    = "invite"
 	KindRecovery  = "recovery"
 	KindBootstrap = "bootstrap"
@@ -42,6 +45,7 @@ var (
 	ErrEmailTaken  = errors.New("a user with this email already exists")
 	ErrLastPasskey = errors.New("the last passkey can't be removed; add another one first")
 	ErrLastAdmin   = errors.New("the last admin can't be removed or demoted")
+	ErrTechnical   = fmt.Errorf("%w: technical accounts never sign in; they use access tokens", ErrInvalid)
 )
 
 type Service struct {
@@ -85,7 +89,8 @@ func ValidRole(role string) bool {
 
 type User struct {
 	ID         string     `json:"id"`
-	Email      string     `json:"email"`
+	Kind       string     `json:"kind" enum:"person,technical" doc:"technical accounts have no email or passkeys and work only through access tokens an admin issues"`
+	Email      string     `json:"email" doc:"empty for technical accounts"`
 	Name       string     `json:"name"`
 	Role       string     `json:"role" enum:"admin,user," doc:"empty while waiting for approval"`
 	CreatedAt  time.Time  `json:"createdAt"`
@@ -106,7 +111,7 @@ type Overrides struct {
 
 func fromRow(u db.User, passkeys int64) User {
 	return User{
-		ID: u.ID, Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, LastSeenAt: u.LastSeenAt, Passkeys: passkeys,
+		ID: u.ID, Kind: u.Kind, Email: email(u), Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, LastSeenAt: u.LastSeenAt, Passkeys: passkeys,
 		Limits: Overrides{
 			MaxSessions: u.MaxSessions, MaxSessionTTL: u.MaxSessionTtl, RecordingsQuota: u.RecordingsQuota, AppDataMaxSize: u.AppDataQuota,
 			ReferencesQuota: u.ReferencesQuota, MediaQuota: u.MediaQuota,
@@ -114,8 +119,17 @@ func fromRow(u db.User, passkeys int64) User {
 	}
 }
 
+// email is empty for technical accounts, whose email column holds their id
+// to stay unique; it has no @, so no sign-in finds them by it.
+func email(u db.User) string {
+	if u.Kind == KindTechnical {
+		return ""
+	}
+	return u.Email
+}
+
 func identity(u db.User) auth.Identity {
-	return auth.Identity{User: u.ID, Name: u.Name, Email: u.Email, Groups: []string{}, Admin: u.Role == RoleAdmin, Pending: u.Role == RolePending}
+	return auth.Identity{User: u.ID, Name: u.Name, Email: email(u), Groups: []string{}, Admin: u.Role == RoleAdmin, Pending: u.Role == RolePending}
 }
 
 const touchEvery = 5 * time.Minute
@@ -146,6 +160,9 @@ func (s *Service) SignInOIDC(ctx context.Context, id auth.Identity, admin bool) 
 		return auth.Identity{}, fmt.Errorf("%w: %w", auth.ErrForbidden, err)
 	}
 	u, err := s.db.GetUserByEmail(ctx, email)
+	if err == nil && u.Kind == KindTechnical {
+		return auth.Identity{}, fmt.Errorf("%w: %w", auth.ErrForbidden, ErrTechnical)
+	}
 	if err == nil {
 		return identity(u), nil
 	}
@@ -157,7 +174,7 @@ func (s *Service) SignInOIDC(ctx context.Context, id auth.Identity, admin bool) 
 		role = RoleAdmin
 	}
 	u = db.User{ID: newUserID(), Handle: randomBytes(32), Email: email, Name: cmpOr(id.Name, id.User, email), Role: role, CreatedAt: s.now()}
-	if err := s.db.CreateUser(ctx, db.CreateUserParams{ID: u.ID, Handle: u.Handle, Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt}); err != nil {
+	if err := s.db.CreateUser(ctx, db.CreateUserParams{ID: u.ID, Handle: u.Handle, Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, Kind: KindPerson}); err != nil {
 		return auth.Identity{}, err
 	}
 	return identity(u), nil

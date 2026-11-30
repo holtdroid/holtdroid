@@ -13,8 +13,8 @@ WHERE at >= ? AND result = 'ok' AND action IN ('session.launch', 'session.stop',
 ORDER BY id;
 
 -- name: CreateUser :exec
-INSERT INTO users (id, handle, email, name, role, created_at)
-VALUES (?, ?, ?, ?, ?, ?);
+INSERT INTO users (id, handle, email, name, role, created_at, kind)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetUser :one
 SELECT * FROM users WHERE id = ?;
@@ -45,7 +45,7 @@ UPDATE users SET last_seen_at = ? WHERE id = ?;
 DELETE FROM users WHERE id = ?;
 
 -- name: CountAdmins :one
-SELECT COUNT(*) FROM users WHERE role = 'admin';
+SELECT COUNT(*) FROM users WHERE role = 'admin' AND kind = 'person';
 
 -- name: AddPasskey :exec
 INSERT INTO passkeys (id, user_id, name, credential, created_at)

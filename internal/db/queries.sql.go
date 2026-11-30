@@ -78,7 +78,7 @@ func (q *Queries) CountAccessTokens(ctx context.Context, userID string) (int64, 
 }
 
 const countAdmins = `-- name: CountAdmins :one
-SELECT COUNT(*) FROM users WHERE role = 'admin'
+SELECT COUNT(*) FROM users WHERE role = 'admin' AND kind = 'person'
 `
 
 func (q *Queries) CountAdmins(ctx context.Context) (int64, error) {
@@ -203,8 +203,8 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) erro
 }
 
 const createUser = `-- name: CreateUser :exec
-INSERT INTO users (id, handle, email, name, role, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO users (id, handle, email, name, role, created_at, kind)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateUserParams struct {
@@ -214,6 +214,7 @@ type CreateUserParams struct {
 	Name      string
 	Role      string
 	CreatedAt time.Time
+	Kind      string
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
@@ -224,6 +225,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 		arg.Name,
 		arg.Role,
 		arg.CreatedAt,
+		arg.Kind,
 	)
 	return err
 }
@@ -472,7 +474,7 @@ func (q *Queries) GetPasskey(ctx context.Context, id []byte) (Passkey, error) {
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota FROM users WHERE id = ?
+SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota, kind FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
@@ -492,12 +494,13 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 		&i.AppDataQuota,
 		&i.ReferencesQuota,
 		&i.MediaQuota,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota FROM users WHERE email = ?
+SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota, kind FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -517,12 +520,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.AppDataQuota,
 		&i.ReferencesQuota,
 		&i.MediaQuota,
+		&i.Kind,
 	)
 	return i, err
 }
 
 const getUserByHandle = `-- name: GetUserByHandle :one
-SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota FROM users WHERE handle = ?
+SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota, kind FROM users WHERE handle = ?
 `
 
 func (q *Queries) GetUserByHandle(ctx context.Context, handle []byte) (User, error) {
@@ -542,6 +546,7 @@ func (q *Queries) GetUserByHandle(ctx context.Context, handle []byte) (User, err
 		&i.AppDataQuota,
 		&i.ReferencesQuota,
 		&i.MediaQuota,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -779,7 +784,7 @@ func (q *Queries) ListSessionEvents(ctx context.Context, arg ListSessionEventsPa
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT users.id, users.handle, users.email, users.name, users.role, users.created_at, users.last_seen_at, users.max_sessions, users.max_session_ttl, users.recordings_quota, users.app_data_quota, users.references_quota, users.media_quota, (SELECT COUNT(*) FROM passkeys WHERE passkeys.user_id = users.id) AS passkeys
+SELECT users.id, users.handle, users.email, users.name, users.role, users.created_at, users.last_seen_at, users.max_sessions, users.max_session_ttl, users.recordings_quota, users.app_data_quota, users.references_quota, users.media_quota, users.kind, (SELECT COUNT(*) FROM passkeys WHERE passkeys.user_id = users.id) AS passkeys
 FROM users
 ORDER BY role = '' DESC, created_at
 `
@@ -798,6 +803,7 @@ type ListUsersRow struct {
 	AppDataQuota    *int64
 	ReferencesQuota *int64
 	MediaQuota      *int64
+	Kind            string
 	Passkeys        int64
 }
 
@@ -824,6 +830,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 			&i.AppDataQuota,
 			&i.ReferencesQuota,
 			&i.MediaQuota,
+			&i.Kind,
 			&i.Passkeys,
 		); err != nil {
 			return nil, err

@@ -80,7 +80,7 @@ func (s *Service) FinishLogin(ctx context.Context, session webauthn.SessionData,
 	var found *waUser
 	cred, err := s.wa.ValidateDiscoverableLogin(func(rawID, handle []byte) (webauthn.User, error) {
 		u, err := s.db.GetUserByHandle(ctx, handle)
-		if err != nil {
+		if err != nil || u.Kind == KindTechnical {
 			return nil, errors.New("unknown passkey")
 		}
 		found, err = s.waUser(ctx, s.db.Queries, u)
@@ -133,6 +133,9 @@ func (s *Service) BeginRegister(ctx context.Context, token, name, email string) 
 		if u, err = s.db.GetUser(ctx, *inv.UserID); err != nil {
 			return nil, Registration{}, ErrExpired
 		}
+		if u.Kind == KindTechnical {
+			return nil, Registration{}, ErrTechnical
+		}
 	} else {
 		if name, err = cleanName(name); err != nil {
 			return nil, Registration{}, err
@@ -178,7 +181,7 @@ func (s *Service) FinishRegister(ctx context.Context, token string, reg Registra
 			if _, err := q.GetUserByEmail(ctx, u.Email); err == nil {
 				return ErrEmailTaken
 			}
-			if err := q.CreateUser(ctx, db.CreateUserParams{ID: u.ID, Handle: u.Handle, Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt}); err != nil {
+			if err := q.CreateUser(ctx, db.CreateUserParams{ID: u.ID, Handle: u.Handle, Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, Kind: KindPerson}); err != nil {
 				return err
 			}
 		} else if u, err = q.GetUser(ctx, reg.UserID); err != nil {
@@ -226,6 +229,9 @@ func (s *Service) BeginAddPasskey(ctx context.Context, user string) (*protocol.C
 	u, err := s.db.GetUser(ctx, user)
 	if err != nil {
 		return nil, Registration{}, ErrNotFound
+	}
+	if u.Kind == KindTechnical {
+		return nil, Registration{}, ErrTechnical
 	}
 	w, err := s.waUser(ctx, s.db.Queries, u)
 	if err != nil {

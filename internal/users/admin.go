@@ -20,7 +20,7 @@ func (s *Service) List(ctx context.Context) ([]User, error) {
 		out = append(out, fromRow(db.User{
 			ID: r.ID, Handle: r.Handle, Email: r.Email, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt,
 			MaxSessions: r.MaxSessions, MaxSessionTtl: r.MaxSessionTtl, RecordingsQuota: r.RecordingsQuota, AppDataQuota: r.AppDataQuota, ReferencesQuota: r.ReferencesQuota,
-			MediaQuota: r.MediaQuota,
+			MediaQuota: r.MediaQuota, Kind: r.Kind,
 		}, r.Passkeys))
 	}
 	return out, nil
@@ -45,13 +45,7 @@ func (s *Service) Create(ctx context.Context, name, email, role string, limits O
 		if _, err := q.GetUserByEmail(ctx, email); err == nil {
 			return ErrEmailTaken
 		}
-		if err := q.CreateUser(ctx, db.CreateUserParams{ID: id, Handle: randomBytes(32), Email: email, Name: name, Role: role, CreatedAt: s.now()}); err != nil {
-			return err
-		}
-		return q.UpdateUser(ctx, db.UpdateUserParams{
-			Email: email, Name: name, Role: role, MaxSessions: limits.MaxSessions, MaxSessionTtl: limits.MaxSessionTTL,
-			RecordingsQuota: limits.RecordingsQuota, AppDataQuota: limits.AppDataMaxSize, ReferencesQuota: limits.ReferencesQuota, MediaQuota: limits.MediaQuota, ID: id,
-		})
+		return s.insert(ctx, q, id, email, name, role, KindPerson, limits)
 	})
 	if err != nil {
 		return User{}, err
@@ -59,10 +53,49 @@ func (s *Service) Create(ctx context.Context, name, email, role string, limits O
 	return s.Get(ctx, id)
 }
 
+// CreateTechnical adds a technical account: no email, no passkeys, no
+// sign-in, only access tokens an admin issues for it.
+func (s *Service) CreateTechnical(ctx context.Context, name, role string, limits Overrides) (User, error) {
+	name, err := cleanName(name)
+	if err != nil {
+		return User{}, err
+	}
+	if role != RoleAdmin && role != RoleUser {
+		return User{}, fmt.Errorf("%w: a technical account is an admin or a user", ErrInvalid)
+	}
+	if err := checkLimits(limits); err != nil {
+		return User{}, err
+	}
+	id := newUserID()
+	if err := s.db.Tx(ctx, func(q *db.Queries) error { return s.insert(ctx, q, id, id, name, role, KindTechnical, limits) }); err != nil {
+		return User{}, err
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *Service) insert(ctx context.Context, q *db.Queries, id, email, name, role, kind string, limits Overrides) error {
+	if err := q.CreateUser(ctx, db.CreateUserParams{ID: id, Handle: randomBytes(32), Email: email, Name: name, Role: role, CreatedAt: s.now(), Kind: kind}); err != nil {
+		return err
+	}
+	return q.UpdateUser(ctx, db.UpdateUserParams{
+		Email: email, Name: name, Role: role, MaxSessions: limits.MaxSessions, MaxSessionTtl: limits.MaxSessionTTL,
+		RecordingsQuota: limits.RecordingsQuota, AppDataQuota: limits.AppDataMaxSize, ReferencesQuota: limits.ReferencesQuota, MediaQuota: limits.MediaQuota, ID: id,
+	})
+}
+
+func checkLimits(l Overrides) error {
+	for _, v := range []*int64{l.MaxSessions, l.MaxSessionTTL, l.RecordingsQuota, l.AppDataMaxSize, l.ReferencesQuota, l.MediaQuota} {
+		if v != nil && *v < 0 {
+			return fmt.Errorf("%w: limits can't be negative", ErrInvalid)
+		}
+	}
+	return nil
+}
+
 // IdentityFor is the signed-in identity of the user with email.
 func (s *Service) IdentityFor(ctx context.Context, email string) (auth.Identity, error) {
 	u, err := s.db.GetUserByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
-	if err != nil {
+	if err != nil || u.Kind == KindTechnical {
 		return auth.Identity{}, fmt.Errorf("%w: no user with email %q", ErrNotFound, email)
 	}
 	return identity(u), nil
@@ -87,35 +120,41 @@ type Update struct {
 	Limits Overrides
 }
 
+// Update replaces a user's profile; a technical account keeps its empty
+// email and can't wait for approval.
 func (s *Service) Update(ctx context.Context, id string, in Update) (User, error) {
 	name, err := cleanName(in.Name)
-	if err != nil {
-		return User{}, err
-	}
-	email, err := s.checkEmail(in.Email, nil)
 	if err != nil {
 		return User{}, err
 	}
 	if !ValidRole(in.Role) {
 		return User{}, fmt.Errorf("%w: unknown role %q", ErrInvalid, in.Role)
 	}
-	for _, v := range []*int64{in.Limits.MaxSessions, in.Limits.MaxSessionTTL, in.Limits.RecordingsQuota, in.Limits.AppDataMaxSize, in.Limits.ReferencesQuota, in.Limits.MediaQuota} {
-		if v != nil && *v < 0 {
-			return User{}, fmt.Errorf("%w: limits can't be negative", ErrInvalid)
-		}
+	if err := checkLimits(in.Limits); err != nil {
+		return User{}, err
 	}
 	err = s.db.Tx(ctx, func(q *db.Queries) error {
 		u, err := q.GetUser(ctx, id)
 		if err != nil {
 			return notFound(err)
 		}
-		if u.Role == RoleAdmin && in.Role != RoleAdmin {
-			if err := lastAdmin(ctx, q); err != nil {
+		email := u.Email
+		if u.Kind == KindTechnical {
+			if in.Role == RolePending {
+				return fmt.Errorf("%w: a technical account is an admin or a user", ErrInvalid)
+			}
+		} else {
+			if email, err = s.checkEmail(in.Email, nil); err != nil {
 				return err
 			}
-		}
-		if other, err := q.GetUserByEmail(ctx, email); err == nil && other.ID != id {
-			return ErrEmailTaken
+			if u.Role == RoleAdmin && in.Role != RoleAdmin {
+				if err := lastAdmin(ctx, q); err != nil {
+					return err
+				}
+			}
+			if other, err := q.GetUserByEmail(ctx, email); err == nil && other.ID != id {
+				return ErrEmailTaken
+			}
 		}
 		return q.UpdateUser(ctx, db.UpdateUserParams{
 			Email: email, Name: name, Role: in.Role, MaxSessions: in.Limits.MaxSessions, MaxSessionTtl: in.Limits.MaxSessionTTL,
@@ -135,7 +174,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		if err != nil {
 			return notFound(err)
 		}
-		if u.Role == RoleAdmin {
+		if u.Role == RoleAdmin && u.Kind == KindPerson {
 			if err := lastAdmin(ctx, q); err != nil {
 				return err
 			}

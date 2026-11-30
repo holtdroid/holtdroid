@@ -452,7 +452,7 @@ func usersCmd(c *common) *cobra.Command {
 				return err
 			}
 			for _, u := range list {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", u.ID, cmp.Or(u.Role, "pending"), u.Email, u.Name)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", u.ID, cmp.Or(u.Role, "pending"), cmp.Or(u.Email, "(technical)"), u.Name)
 			}
 			return nil
 		},
@@ -475,7 +475,7 @@ func usersCmd(c *common) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", u.ID, cmp.Or(u.Role, "pending"), u.Email, u.Name)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\t%s\t%s\n", u.ID, cmp.Or(u.Role, "pending"), cmp.Or(u.Email, "(technical)"), u.Name)
 			return nil
 		},
 	}

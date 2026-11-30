@@ -288,3 +288,103 @@ func TestAccessTokens(t *testing.T) {
 		t.Fatalf("revoke events = %+v", events.Items)
 	}
 }
+
+func TestTechnicalAccounts(t *testing.T) {
+	h := newUsersHarness(t)
+	link, _, err := h.srv.users.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := h.browser()
+	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
+		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	me := decode[auth.Identity](t, ada.do(http.MethodGet, "/api/v1/me", nil))
+
+	ada.expect(ada.do(http.MethodPost, "/api/v1/admin/users", map[string]any{"kind": "technical", "name": "CI", "role": ""}), http.StatusUnprocessableEntity)
+	made := decode[UserCreated](t, ada.do(http.MethodPost, "/api/v1/admin/users", map[string]any{
+		"kind": "technical", "name": "GitLab CI", "email": "ignored@example.com", "role": "user", "limits": map[string]any{"maxSessions": 1},
+	}))
+	ci := made.User
+	if ci.Kind != users.KindTechnical || ci.Email != "" || made.Link != nil || ci.Effective.MaxSessions != 1 {
+		t.Fatalf("created = %+v", made)
+	}
+	list := decode[UserList](t, ada.do(http.MethodGet, "/api/v1/admin/users", nil))
+	if len(list.Items) != 2 || list.Items[1].Kind != users.KindTechnical || list.Items[0].Kind != users.KindPerson {
+		t.Fatalf("users = %+v", list.Items)
+	}
+
+	tokens := "/api/v1/admin/users/" + ci.ID + "/tokens"
+	ada.expect(ada.do(http.MethodPost, "/api/v1/admin/users/"+me.User+"/tokens", map[string]any{"name": "x", "scopes": []string{"api"}, "expiresInDays": 0}), http.StatusUnprocessableEntity)
+	ada.expect(ada.do(http.MethodPost, "/api/v1/admin/users/nobody/tokens", map[string]any{"name": "x", "scopes": []string{"api"}, "expiresInDays": 0}), http.StatusNotFound)
+	tok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokens, map[string]any{"name": "pipeline", "scopes": []string{"api", "webdriver"}, "expiresInDays": 90}))
+	if got := decode[AccessTokens](t, ada.do(http.MethodGet, tokens, nil)); len(got.Items) != 1 || got.Items[0].ID != tok.Token.ID {
+		t.Fatalf("tokens = %+v", got.Items)
+	}
+	if mine := decode[AccessTokens](t, ada.do(http.MethodGet, tokensPath, nil)); len(mine.Items) != 0 {
+		t.Fatalf("admin's own tokens = %+v", mine.Items)
+	}
+
+	call := func(method, path, secret string, body any) *httptest.ResponseRecorder {
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		r := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+secret)
+		rec := httptest.NewRecorder()
+		h.handler.ServeHTTP(rec, r)
+		return rec
+	}
+	if who := decode[auth.Identity](t, call(http.MethodGet, "/api/v1/me", tok.Secret, nil)); who.User != ci.ID || who.Name != "GitLab CI" || who.Email != "" || who.Admin {
+		t.Fatalf("token identity = %+v", who)
+	}
+	newSession := map[string]string{"source": "local", "artifactId": encodeID("hello.apk"), "provider": "fake"}
+	if rec := call(http.MethodPost, "/api/v1/sessions", tok.Secret, newSession); rec.Code != http.StatusCreated {
+		t.Fatalf("launch as CI: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodPost, "/api/v1/sessions", tok.Secret, newSession); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second launch as CI: %d", rec.Code)
+	}
+	if rec := call(http.MethodGet, "/api/v1/admin/users", tok.Secret, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("CI as admin: %d", rec.Code)
+	}
+	if d := decode[UserDetail](t, ada.do(http.MethodGet, "/api/v1/admin/users/"+ci.ID, nil)); d.Sessions != 1 {
+		t.Fatalf("detail = %+v", d)
+	}
+
+	ada.expect(ada.do(http.MethodPost, "/api/v1/admin/users/"+ci.ID+"/recovery", map[string]any{"ttl": 3600}), http.StatusUnprocessableEntity)
+	if _, err := h.srv.users.IdentityFor(context.Background(), ci.ID); err == nil {
+		t.Fatal("users session for a technical account")
+	}
+	ada.expect(ada.do(http.MethodPut, "/api/v1/admin/users/"+ci.ID, map[string]any{"name": "CI", "role": "", "limits": map[string]any{}}), http.StatusUnprocessableEntity)
+	up := decode[UserDetail](t, ada.do(http.MethodPut, "/api/v1/admin/users/"+ci.ID, map[string]any{"name": "CI", "role": "admin", "limits": map[string]any{}}))
+	if up.Email != "" || up.Role != users.RoleAdmin || up.Kind != users.KindTechnical {
+		t.Fatalf("updated = %+v", up)
+	}
+	if rec := call(http.MethodGet, "/api/v1/admin/users", tok.Secret, nil); rec.Code != http.StatusOK {
+		t.Fatalf("CI promoted to admin: %d", rec.Code)
+	}
+	ada.expect(ada.do(http.MethodPut, "/api/v1/admin/users/"+me.User, map[string]any{
+		"name": "Ada", "email": "ada@example.com", "role": "user", "limits": map[string]any{},
+	}), http.StatusConflict)
+	if _, first, _ := h.srv.users.Bootstrap(context.Background()); first {
+		t.Fatal("bootstrap while a person admin exists")
+	}
+
+	second := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokens, map[string]any{"name": "nightly", "scopes": []string{"api"}, "expiresInDays": 0}))
+	ada.expect(ada.do(http.MethodDelete, tokens+"/"+second.Token.ID, nil), http.StatusNoContent)
+	if rec := call(http.MethodGet, "/api/v1/sessions", second.Secret, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token: %d", rec.Code)
+	}
+	events := decode[AuditPage](t, ada.do(http.MethodGet, "/api/v1/admin/audit/events?action=token.create", nil))
+	if len(events.Items) != 2 || events.Items[0].Actor != me.User || events.Items[0].Details["user"] != ci.ID {
+		t.Fatalf("token events = %+v", events.Items)
+	}
+
+	ada.expect(ada.do(http.MethodDelete, "/api/v1/admin/users/"+ci.ID, nil), http.StatusNoContent)
+	if rec := call(http.MethodGet, "/api/v1/sessions", tok.Secret, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("token after delete: %d", rec.Code)
+	}
+	ada.expect(ada.do(http.MethodGet, tokens, nil), http.StatusNotFound)
+}

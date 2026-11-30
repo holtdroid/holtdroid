@@ -334,7 +334,7 @@ export interface paths {
         /** @description Everyone in the users mode's directory, people waiting for approval first. Admins only. */
         get: operations["listUsers"];
         put?: never;
-        /** @description Add a user without a passkey and return a single-use link with which they register one. */
+        /** @description Add a person without a passkey and return a single-use link with which they register one, or a technical account (no email, admin or user) that works only through access tokens issued at `/api/v1/admin/users/{id}/tokens`. */
         post: operations["createUser"];
         delete?: never;
         options?: never;
@@ -350,10 +350,10 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getUser"];
-        /** @description Replace a user's name, email, role (empty: waiting for approval) and own limits (null: role default). */
+        /** @description Replace a user's name, email, role (empty: waiting for approval) and own limits (null: role default). A technical account ignores the email and can't wait for approval. */
         put: operations["updateUser"];
         post?: never;
-        /** @description Delete a user, their passkeys and their Figma token; they are signed out on their next request. Their devices keep running until reaped. */
+        /** @description Delete a user, their passkeys, access tokens and Figma token; they are signed out on their next request. Their devices keep running until reaped. */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
@@ -386,9 +386,44 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description A single-use link that lets the user register a new passkey. Replaces earlier ones. */
+        /** @description A single-use link that lets the user register a new passkey. Replaces earlier ones. 422 for a technical account. */
         post: operations["createRecoveryLink"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Any user's access tokens, newest first. Admins only. */
+        get: operations["listUserAccessTokens"];
+        put?: never;
+        /** @description Issues an access token for a technical account; it acts as that account within its scopes. People issue their own tokens, so 422 for anyone else. Admins only. */
+        post: operations["createUserAccessToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{id}/tokens/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Revokes any user's access token; it stops working at once. Admins only. */
+        delete: operations["revokeUserAccessToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1935,16 +1970,6 @@ export interface components {
             Unparsed: string[];
             Value: string;
         };
-        CreateAccessTokenRequest: {
-            /**
-             * Format: int64
-             * @description 0 never expires
-             * @enum {integer}
-             */
-            expiresInDays: 0 | 30 | 90 | 365;
-            name: string;
-            scopes: ("api" | "webdriver")[];
-        };
         CreateInviteRequest: {
             domains?: string[];
             note?: string;
@@ -1991,7 +2016,15 @@ export interface components {
             webview?: string;
         };
         CreateUserRequest: {
-            email: string;
+            /** @description required for a person, ignored for a technical account */
+            email?: string;
+            /**
+             * @default person
+             * @enum {string}
+             */
+            kind: "person" | "technical";
+            /** @description own limits; null fields use the role's */
+            limits?: components["schemas"]["Overrides"];
             name: string;
             /** @enum {string} */
             role: "admin" | "user" | "";
@@ -3371,6 +3404,16 @@ export interface components {
             /** @description the link held; empty is an outage, every packet dropped */
             profile: string;
         };
+        NewAccessToken: {
+            /**
+             * Format: int64
+             * @description 0 never expires
+             * @enum {integer}
+             */
+            expiresInDays: 0 | 30 | 90 | 365;
+            name: string;
+            scopes: ("api" | "webdriver")[];
+        };
         Overrides: {
             /**
              * Format: int64
@@ -4098,7 +4141,7 @@ export interface components {
             name: string;
         };
         UpdateUserRequest: {
-            email: string;
+            email?: string;
             limits: components["schemas"]["Overrides"];
             name: string;
             /** @enum {string} */
@@ -4116,8 +4159,8 @@ export interface components {
             temporaryTtl: number;
         };
         UserCreated: {
-            /** @description a recovery link with which the user registers their first passkey */
-            link: components["schemas"]["RecoveryLink"];
+            /** @description a recovery link with which a person registers their first passkey; absent for a technical account */
+            link?: components["schemas"]["RecoveryLink"];
             user: components["schemas"]["UserDetail"];
         };
         UserDetail: {
@@ -4125,8 +4168,14 @@ export interface components {
             createdAt: string;
             /** @description the limits that apply, after role and server defaults */
             effective: components["schemas"]["EffectiveLimits"];
+            /** @description empty for technical accounts */
             email: string;
             id: string;
+            /**
+             * @description technical accounts have no email or passkeys and work only through access tokens an admin issues
+             * @enum {string}
+             */
+            kind: "person" | "technical";
             /** Format: date-time */
             lastSeenAt?: string;
             limits: components["schemas"]["Overrides"];
@@ -4156,8 +4205,14 @@ export interface components {
             createdAt: string;
             /** @description the limits that apply, after role and server defaults */
             effective: components["schemas"]["EffectiveLimits"];
+            /** @description empty for technical accounts */
             email: string;
             id: string;
+            /**
+             * @description technical accounts have no email or passkeys and work only through access tokens an admin issues
+             * @enum {string}
+             */
+            kind: "person" | "technical";
             /** Format: date-time */
             lastSeenAt?: string;
             limits: components["schemas"]["Overrides"];
@@ -4452,7 +4507,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateAccessTokenRequest"];
+                "application/json": components["schemas"]["NewAccessToken"];
             };
         };
         responses: {
@@ -5166,6 +5221,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RecoveryLink"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listUserAccessTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessTokens"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createUserAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAccessToken"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessTokenCreated"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeUserAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

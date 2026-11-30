@@ -64,6 +64,12 @@ type AccessTokens struct {
 	Items []users.AccessToken `json:"items"`
 }
 
+type newAccessToken struct {
+	Name          string   `json:"name" minLength:"1" maxLength:"100"`
+	Scopes        []string `json:"scopes" minItems:"1" enum:"api,webdriver"`
+	ExpiresInDays int      `json:"expiresInDays" enum:"0,30,90,365" doc:"0 never expires"`
+}
+
 type AccessTokenCreated struct {
 	Token  users.AccessToken `json:"token"`
 	Secret string            `json:"secret" doc:"the token itself, shown only in this response"`
@@ -92,11 +98,7 @@ func (s *Server) registerTokens(api huma.API) {
 		Description: "Issues an access token for clients without a browser (WebDriver, CI). It acts as the caller within its scopes: " +
 			"`api` for the portal API and the session proxy, `webdriver` for `/wd/`. 422 past 50 tokens.",
 	}, func(ctx context.Context, in *struct {
-		Body struct {
-			Name          string   `json:"name" minLength:"1" maxLength:"100"`
-			Scopes        []string `json:"scopes" minItems:"1" enum:"api,webdriver"`
-			ExpiresInDays int      `json:"expiresInDays" enum:"0,30,90,365" doc:"0 never expires"`
-		}
+		Body newAccessToken
 	},
 	) (*out[AccessTokenCreated], error) {
 		if err := s.usersOn(); err != nil {
@@ -127,6 +129,78 @@ func (s *Server) registerTokens(api huma.API) {
 			return nil, usersError(err)
 		}
 		s.emit(ctx, audit.Event{Action: audit.TokenRevoke, Details: tokenDetails(tok)})
+		return nil, nil
+	})
+}
+
+func (s *Server) registerUserTokens(api huma.API) {
+	tags := []string{"admin"}
+	path := "/api/v1/admin/users/{id}/tokens"
+
+	huma.Register(api, huma.Operation{
+		OperationID: "listUserAccessTokens", Method: http.MethodGet, Path: path, Tags: tags,
+		Description: "Any user's access tokens, newest first. Admins only.",
+	}, func(ctx context.Context, in *UserPath) (*out[AccessTokens], error) {
+		if err := s.usersAdmin(ctx); err != nil {
+			return nil, err
+		}
+		if _, err := s.users.Get(ctx, in.ID); err != nil {
+			return nil, usersError(err)
+		}
+		items, err := s.users.Tokens(ctx, in.ID)
+		if err != nil {
+			return nil, usersError(err)
+		}
+		return &out[AccessTokens]{AccessTokens{Items: items}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "createUserAccessToken", Method: http.MethodPost, Path: path, Tags: tags, DefaultStatus: http.StatusCreated,
+		Description: "Issues an access token for a technical account; it acts as that account within its scopes. " +
+			"People issue their own tokens, so 422 for anyone else. Admins only.",
+	}, func(ctx context.Context, in *struct {
+		UserPath
+		Body newAccessToken
+	},
+	) (*out[AccessTokenCreated], error) {
+		if err := s.usersAdmin(ctx); err != nil {
+			return nil, err
+		}
+		u, err := s.users.Get(ctx, in.ID)
+		if err != nil {
+			return nil, usersError(err)
+		}
+		if u.Kind != users.KindTechnical {
+			return nil, huma.Error422UnprocessableEntity("admins issue tokens only for technical accounts; people create their own on the Account page")
+		}
+		tok, secret, err := s.users.CreateToken(ctx, in.ID, in.Body.Name, in.Body.Scopes, time.Duration(in.Body.ExpiresInDays)*24*time.Hour)
+		if err != nil {
+			return nil, usersError(err)
+		}
+		d := tokenDetails(tok)
+		d["user"] = in.ID
+		s.emit(ctx, audit.Event{Action: audit.TokenCreate, Details: d})
+		return &out[AccessTokenCreated]{AccessTokenCreated{Token: tok, Secret: secret}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "revokeUserAccessToken", Method: http.MethodDelete, Path: path + "/{token}", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Description: "Revokes any user's access token; it stops working at once. Admins only.",
+	}, func(ctx context.Context, in *struct {
+		UserPath
+		Token string `path:"token" maxLength:"64"`
+	},
+	) (*struct{}, error) {
+		if err := s.usersAdmin(ctx); err != nil {
+			return nil, err
+		}
+		tok, err := s.users.DeleteToken(ctx, in.ID, in.Token)
+		if err != nil {
+			return nil, usersError(err)
+		}
+		d := tokenDetails(tok)
+		d["user"] = in.ID
+		s.emit(ctx, audit.Event{Action: audit.TokenRevoke, Details: d})
 		return nil, nil
 	})
 }

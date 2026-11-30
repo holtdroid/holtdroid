@@ -30,7 +30,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { formatRelative } from "@/lib/format"
 
 const scopeInfo: Record<AccessTokenScope, { label: string; description: string }> = {
-  api: { label: "API", description: "The portal API and live sessions, as you." },
+  api: { label: "API", description: "The portal API and live sessions." },
   webdriver: { label: "WebDriver", description: "Selenium and Selenide tests through /wd/hub." },
 }
 
@@ -41,30 +41,44 @@ const expiries: { days: NewAccessToken["expiresInDays"]; label: string }[] = [
   { days: 0, label: "Never" },
 ]
 
-export function AccessTokensSection({ now }: { now: number }) {
-  const tokens = useAccessTokens()
+// Without user it manages the caller's own tokens; with user, an admin's view
+// of that user's, where only technical accounts get new ones.
+export function AccessTokensSection({
+  now,
+  user,
+  canCreate = true,
+  hideEmpty = false,
+}: {
+  now: number
+  user?: string
+  canCreate?: boolean
+  hideEmpty?: boolean
+}) {
+  const tokens = useAccessTokens(user)
   const items = tokens.data?.items ?? []
+  if (hideEmpty && items.length === 0 && !tokens.isError) return null
   return (
     <section className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
         <div className="grid gap-1">
           <SectionLabel>Access tokens</SectionLabel>
           <p className="text-muted-foreground text-sm">
-            For test runs and scripts without a browser: send one as a bearer token, or as the password in the WebDriver
-            URL.
+            {user && !canCreate
+              ? "Tokens this user made for scripts and test runs. Revoke one that leaked."
+              : "For test runs and scripts without a browser: send one as a bearer token, or as the password in the WebDriver URL."}
           </p>
         </div>
-        <NewToken />
+        {canCreate && <NewToken user={user} />}
       </div>
       {tokens.isError && (
         <Alert variant="destructive">
-          <AlertDescription>Could not load your tokens: {tokens.error.message}</AlertDescription>
+          <AlertDescription>Could not load the tokens: {tokens.error.message}</AlertDescription>
         </Alert>
       )}
       {items.length > 0 && (
         <ListPanel>
           {items.map((t) => (
-            <TokenRow key={t.id} token={t} now={now} />
+            <TokenRow key={t.id} token={t} now={now} user={user} />
           ))}
         </ListPanel>
       )}
@@ -72,8 +86,8 @@ export function AccessTokensSection({ now }: { now: number }) {
   )
 }
 
-function NewToken() {
-  const create = useCreateAccessToken()
+function NewToken({ user }: { user?: string }) {
+  const create = useCreateAccessToken(user)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
   const [scopes, setScopes] = useState<AccessTokenScope[]>(["webdriver"])
@@ -107,7 +121,7 @@ function NewToken() {
           {secret ? (
             <div className="grid gap-4">
               <DialogHeader>
-                <DialogTitle>Copy your token</DialogTitle>
+                <DialogTitle>Copy the token</DialogTitle>
                 <DialogDescription>
                   It is shown only now. Keep it in your CI secrets; if it leaks, revoke it here.
                 </DialogDescription>
@@ -121,7 +135,9 @@ function NewToken() {
             <form onSubmit={submit} className="grid gap-4">
               <DialogHeader>
                 <DialogTitle>New access token</DialogTitle>
-                <DialogDescription>It acts as you within the scopes you pick.</DialogDescription>
+                <DialogDescription>
+                  {user ? "It acts as this account" : "It acts as you"} within the scopes you pick.
+                </DialogDescription>
               </DialogHeader>
               <div className="grid gap-2">
                 <Label htmlFor="token-name">Name</Label>
@@ -170,7 +186,7 @@ function NewToken() {
                 </Select>
               </div>
               <p className="text-muted-foreground text-xs">
-                A token never reaches your account settings, other tokens or the browser ADB shell.
+                A token never reaches account settings, other tokens or the browser ADB shell.
               </p>
               {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
               <DialogFooter>
@@ -187,8 +203,8 @@ function NewToken() {
   )
 }
 
-function TokenRow({ token: t, now }: { token: AccessToken; now: number }) {
-  const revoke = useRevokeAccessToken()
+function TokenRow({ token: t, now, user }: { token: AccessToken; now: number; user?: string }) {
+  const revoke = useRevokeAccessToken(user)
   const expired = t.expiresAt !== undefined && new Date(t.expiresAt).getTime() <= now
   const expiry = !t.expiresAt
     ? "never expires"

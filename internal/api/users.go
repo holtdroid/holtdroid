@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -96,8 +97,8 @@ type InviteCreated struct {
 }
 
 type UserCreated struct {
-	User UserDetail   `json:"user"`
-	Link RecoveryLink `json:"link" doc:"a recovery link with which the user registers their first passkey"`
+	User UserDetail    `json:"user"`
+	Link *RecoveryLink `json:"link,omitempty" doc:"a recovery link with which a person registers their first passkey; absent for a technical account"`
 }
 
 type RecoveryLink struct {
@@ -169,6 +170,7 @@ func (s *Server) registerUsers(api huma.API) {
 	s.registerPasskeySignIn(api)
 	s.registerAccount(api)
 	s.registerUserAdmin(api)
+	s.registerUserTokens(api)
 }
 
 func (s *Server) registerPasskeySignIn(api huma.API) {
@@ -449,13 +451,16 @@ func (s *Server) registerUserAdmin(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "createUser", Method: http.MethodPost, Path: "/api/v1/admin/users", Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "Add a user without a passkey and return a single-use link with which they register one.",
+		Description: "Add a person without a passkey and return a single-use link with which they register one, " +
+			"or a technical account (no email, admin or user) that works only through access tokens issued at `/api/v1/admin/users/{id}/tokens`.",
 	}, func(ctx context.Context, in *struct {
 		Body struct {
-			Name  string `json:"name" maxLength:"100"`
-			Email string `json:"email" maxLength:"254"`
-			Role  string `json:"role" enum:"admin,user,"`
-			TTL   int64  `json:"ttl,omitempty" minimum:"300" maximum:"2592000" default:"604800" doc:"seconds the link lasts"`
+			Kind   string          `json:"kind,omitempty" enum:"person,technical" default:"person"`
+			Name   string          `json:"name" maxLength:"100"`
+			Email  string          `json:"email,omitempty" maxLength:"254" doc:"required for a person, ignored for a technical account"`
+			Role   string          `json:"role" enum:"admin,user,"`
+			Limits users.Overrides `json:"limits,omitzero" doc:"own limits; null fields use the role's"`
+			TTL    int64           `json:"ttl,omitempty" minimum:"300" maximum:"2592000" default:"604800" doc:"seconds the link lasts"`
 		}
 	},
 	) (*out[UserCreated], error) {
@@ -463,20 +468,33 @@ func (s *Server) registerUserAdmin(api huma.API) {
 			return nil, err
 		}
 		who, _ := auth.FromContext(ctx)
-		u, err := s.users.Create(ctx, in.Body.Name, in.Body.Email, in.Body.Role, users.Overrides{})
-		s.emitResult(ctx, audit.Event{Action: audit.UserCreate, Details: map[string]string{"user": u.ID, "email": u.Email, "role": in.Body.Role}}, err)
+		technical := in.Body.Kind == users.KindTechnical
+		var u users.User
+		var err error
+		if technical {
+			u, err = s.users.CreateTechnical(ctx, in.Body.Name, in.Body.Role, in.Body.Limits)
+		} else {
+			u, err = s.users.Create(ctx, in.Body.Name, in.Body.Email, in.Body.Role, in.Body.Limits)
+		}
+		s.emitResult(ctx, audit.Event{Action: audit.UserCreate, Details: map[string]string{
+			"user": u.ID, "email": u.Email, "role": in.Body.Role, "kind": cmp.Or(in.Body.Kind, users.KindPerson),
+		}}, err)
 		if err != nil {
 			return nil, usersError(err)
 		}
-		link, expires, err := s.users.RecoveryLink(ctx, u.ID, time.Duration(in.Body.TTL)*time.Second, who.User)
-		if err != nil {
-			return nil, usersError(err)
+		var link *RecoveryLink
+		if !technical {
+			l, expires, err := s.users.RecoveryLink(ctx, u.ID, time.Duration(in.Body.TTL)*time.Second, who.User)
+			if err != nil {
+				return nil, usersError(err)
+			}
+			link = &RecoveryLink{Link: l, ExpiresAt: expires}
 		}
 		d, err := detail(ctx, u.ID)
 		if err != nil {
 			return nil, err
 		}
-		return &out[UserCreated]{UserCreated{User: d.Body, Link: RecoveryLink{Link: link, ExpiresAt: expires}}}, nil
+		return &out[UserCreated]{UserCreated{User: d.Body, Link: link}}, nil
 	})
 
 	huma.Register(api, huma.Operation{OperationID: "getUser", Method: http.MethodGet, Path: "/api/v1/admin/users/{id}", Tags: tags},
@@ -489,12 +507,13 @@ func (s *Server) registerUserAdmin(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "updateUser", Method: http.MethodPut, Path: "/api/v1/admin/users/{id}", Tags: tags,
-		Description: "Replace a user's name, email, role (empty: waiting for approval) and own limits (null: role default).",
+		Description: "Replace a user's name, email, role (empty: waiting for approval) and own limits (null: role default). " +
+			"A technical account ignores the email and can't wait for approval.",
 	}, func(ctx context.Context, in *struct {
 		UserPath
 		Body struct {
 			Name   string          `json:"name" maxLength:"100"`
-			Email  string          `json:"email" maxLength:"254"`
+			Email  string          `json:"email,omitempty" maxLength:"254"`
 			Role   string          `json:"role" enum:"admin,user,"`
 			Limits users.Overrides `json:"limits"`
 		}
@@ -513,7 +532,7 @@ func (s *Server) registerUserAdmin(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteUser", Method: http.MethodDelete, Path: "/api/v1/admin/users/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
-		Description: "Delete a user, their passkeys and their Figma token; they are signed out on their next request. Their devices keep running until reaped.",
+		Description: "Delete a user, their passkeys, access tokens and Figma token; they are signed out on their next request. Their devices keep running until reaped.",
 	}, func(ctx context.Context, in *UserPath) (*struct{}, error) {
 		if err := s.usersAdmin(ctx); err != nil {
 			return nil, err
@@ -543,7 +562,7 @@ func (s *Server) registerUserAdmin(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "createRecoveryLink", Method: http.MethodPost, Path: "/api/v1/admin/users/{id}/recovery", Tags: tags,
-		Description: "A single-use link that lets the user register a new passkey. Replaces earlier ones.",
+		Description: "A single-use link that lets the user register a new passkey. Replaces earlier ones. 422 for a technical account.",
 	}, func(ctx context.Context, in *struct {
 		UserPath
 		Body struct {

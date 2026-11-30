@@ -102,4 +102,5 @@ type User struct {
 	AppDataQuota    *int64
 	ReferencesQuota *int64
 	MediaQuota      *int64
+	Kind            string
 }

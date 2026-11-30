@@ -5852,3 +5852,32 @@ pass tokens through its proxy only if that proxy lets `Authorization` reach
 the api, and anonymous or password identities are random names a token
 can't sensibly bind to. A lost database loses the tokens, which is safe:
 they stop working. MCP's scopes extend the same table when it lands.
+
+## 200. Technical accounts: users without sign-in, with admin-issued tokens
+
+**Context.** Access tokens (#197) belong to the person who made them, so a
+CI pipeline's token dies with that person's account and runs on their device
+limit. `holtdroid users create` makes passkey-less users, but they still need
+an email and a session cookie minted in the api's container.
+
+**Decision.** `users.kind` (migration 00011) is `person` or `technical`. An
+admin creates a technical account on the Users page (`POST
+/api/v1/admin/users` with `kind: technical`): a name, the `admin` or `user`
+role (never waiting for approval) and the usual per-user limits. It has no
+email: the unique, non-null column holds the account's id, which has no `@`,
+so no email lookup (OIDC, `users session`, `users recover`) finds it, and the
+API shows an empty email. Recovery links, passkey registration and passkey
+sign-in refuse it. Admins issue, list and revoke its tokens at
+`/api/v1/admin/users/{id}/tokens`; listing and revoking work for anyone, so
+a leaked personal token can be cut off, but issuing is for technical accounts
+only, since a token for a person would let an admin act as them. Token
+events carry the acting admin as actor and the account in `details.user`.
+Technical admins don't count for the "last admin" rule or the first-admin
+bootstrap, so a person who can sign in always remains. Deleting the account
+removes its tokens through the foreign key.
+
+**Consequences.** Rebuilding `users` to make `email` nullable would have
+meant recreating a table that three others reference with `ON DELETE
+CASCADE`; storing the id keeps the migration a single `ADD COLUMN`. A
+technical admin token can manage users through the API, which is what an
+admin role means. The CLI still creates only people.

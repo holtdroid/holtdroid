@@ -184,6 +184,9 @@ func (s *Service) RecoveryLink(ctx context.Context, user string, ttl time.Durati
 		if err != nil {
 			return notFound(err)
 		}
+		if u.Kind == KindTechnical {
+			return ErrTechnical
+		}
 		if err := q.DeleteRecoveryLinks(ctx, &u.ID); err != nil {
 			return err
 		}

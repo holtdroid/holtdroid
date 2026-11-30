@@ -362,7 +362,9 @@ deployment"):
    too, and the extensions under `/wd/hub/session/{sid}/holtdroid/`
    (network, location, conditions, DNS, connections, device); recording links,
    test markers and the public docs page `tools/webdriver` too; next is the
-   integration in the first consumer's suite (phase 6).
+   integration in the first consumer's suite (phase 6). CI suites run as
+   technical accounts (decision #200): created on the Users page, no
+   sign-in, tokens issued by admins.
 6. Planned, each starting with a decisions.md entry: Phase 4.7 traffic
    inspection proxy, Phase 4.8 MCP server. Both optional and off by
    default; each adds its own audit events and metrics (decision #44).

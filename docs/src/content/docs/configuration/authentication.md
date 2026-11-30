@@ -170,6 +170,17 @@ to 30 days (a week by default), that you send them; opening it registers their
 first passkey and signs them in. It is a recovery link, so a lost one is
 replaced from the user's page.
 
+**Technical accounts.** For CI suites and WebDriver runs, an admin creates a
+technical account with **Technical account** on the Users page: a name, the
+`user` or `admin` role and optionally how many devices it may run at once.
+It has no email and no passkey and never signs in: no invite, recovery link,
+SSO or `holtdroid users session` reaches it. It works only through
+[access tokens](#access-tokens) that admins issue, list and revoke on its
+page; each token is shown once, so put it straight into the CI secrets. Its
+devices, recordings and audit events carry the account's name, and its
+limits are edited like anyone's. Technical admins don't count towards
+"at least one admin": Holtdroid keeps a person who can sign in.
+
 **Domains.** `allowedDomains` and an invite's domains check the email's
 domain when someone signs up, but nothing sends mail to verify the address:
 treat the check as a guard against typos and the wrong people using a shared
@@ -194,7 +205,8 @@ hd users session --email bot@example.com        # a session cookie value
 ```
 
 `create` adds a user without a passkey, such as a bot or an AI agent. It can
-call the API with a cookie from `session`, though an
+call the API with a cookie from `session`, though a
+[technical account](#users-and-passkeys) with an
 [access token](#access-tokens) is easier to rotate:
 
 ```sh
@@ -217,7 +229,11 @@ provider's groups.
 Test runs, CI jobs and scripts call Holtdroid without a browser. Under
 **Account and passkeys → Access tokens** a user creates a token with a name,
 scopes and an expiry (30, 90 or 365 days, or never). The token (`hd_…`) is
-shown once; Holtdroid keeps only its hash.
+shown once; Holtdroid keeps only its hash. For a shared CI pipeline, issue the
+token for a technical account instead, so it doesn't stop working when a
+person leaves: an admin does that in the account's **Access tokens** section
+on the Users page. Admins also see and can revoke anyone's tokens on their
+user page.
 
 | Scope       | What the token reaches                                          |
 | ----------- | --------------------------------------------------------------- |
@@ -237,7 +253,8 @@ deleting the user stops it at once, and so does revoking it. Whatever its
 scopes, a token can't open account settings (passkeys, other tokens),
 create enrollment codes for computers, or open the ADB shell in the browser.
 A user keeps at most 50 tokens. Creating and revoking one are
-[audit events](/operations/monitoring/#audit-log). Other sign-in modes
+[audit events](/operations/monitoring/#audit-log); when an admin does it for
+someone else, the event names the account in `details.user`. Other sign-in modes
 have no access tokens.
 
 ### Limits

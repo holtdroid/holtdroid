@@ -187,6 +187,7 @@ nothing is mounted and the UI shows nothing. Needs a decision entry first.
 
 - [ ] Decide the shape (decisions.md). Proposal: a remote MCP endpoint in the api (`/mcp`, Streamable HTTP, official `modelcontextprotocol/go-sdk`) for platform tools, plus a local `holtdroid mcp` stdio command for things that need the user's machine (adb/port tunnels via the SSH gateway)
 - [x] Auth for non-browser clients: access tokens in the users mode, issued and revoked on the Account page (decision #197, supersedes the stateless plan)
+- [x] Technical accounts for CI and WebDriver runs: no email, passkey or sign-in, access tokens issued, listed and revoked by admins on the Users page (decision #200)
 - [ ] MCP scopes on access tokens and the MCP OAuth flow against the existing OIDC mode
 - [ ] Platform tools: `artifacts_list`, `session_launch` (artifact, location, proxy on/off), `sessions_list`, `session_status`, `session_stop`, `session_extend`, `location_set`, `clipboard_get/set`, `proxy_toggle`, `proxy_flows`; all through the existing UI API rules (limits, ownership, admin)
 - [ ] Device tools via [mobile-mcp](https://github.com/mobile-next/mobile-mcp): either run it next to the agent in the session image and proxy its MCP through `/s/{provider}/{id}/mcp/mobile`, or have `holtdroid mcp` spawn it locally against `adb` tunnelled through the SSH gateway (Phase 4.5). Pick one in the decision (in-session avoids local Node/adb on the user's machine)

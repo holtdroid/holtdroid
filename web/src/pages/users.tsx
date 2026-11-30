@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { CheckIcon, FingerprintIcon, LifeBuoyIcon, PlusIcon, Trash2Icon, UserPlusIcon } from "lucide-react"
+import { BotIcon, CheckIcon, FingerprintIcon, LifeBuoyIcon, PlusIcon, Trash2Icon, UserPlusIcon } from "lucide-react"
 import { type FormEvent, useState } from "react"
 import { toast } from "sonner"
 import {
@@ -21,6 +21,7 @@ import {
   useUser,
   useUsers,
 } from "@/api/users"
+import { AccessTokensSection } from "@/components/access-tokens"
 import { CopyButton } from "@/components/copy-button"
 import { EmptyPanel, ListPanel, PageHeader, SectionLabel } from "@/components/page"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -73,7 +74,8 @@ export function UsersPage() {
           description={
             <>
               People sign up with an invite link, or you create their account and send them a link to register a
-              passkey. They sign in with passkeys.
+              passkey. They sign in with passkeys. Technical accounts never sign in: CI suites and WebDriver runs use
+              the access tokens you issue for them.
               {list.data && list.data.allowedDomains.length > 0 && (
                 <> Only addresses at {list.data.allowedDomains.join(", ")} may sign up.</>
               )}
@@ -102,7 +104,10 @@ export function UsersPage() {
             <p className="text-muted-foreground text-sm">
               A new user gets a single-use link to register their first passkey.
             </p>
-            <NewUser onOpen={setSelected} />
+            <div className="flex gap-2">
+              <NewTechnical onOpen={setSelected} />
+              <NewUser onOpen={setSelected} />
+            </div>
           </div>
           {list.isPending ? (
             <Skeleton className="h-60 rounded-2xl" />
@@ -137,6 +142,15 @@ function RoleBadge({ role }: { role: Role }) {
   )
 }
 
+function TechnicalBadge() {
+  return (
+    <Badge variant="info">
+      <BotIcon />
+      Technical
+    </Badge>
+  )
+}
+
 function Count({ n }: { n: number }) {
   return (
     <span className="border-border text-muted-foreground inline-grid h-[18px] min-w-[18px] place-items-center rounded-full border px-1.5 text-[11px] tabular-nums">
@@ -147,6 +161,7 @@ function Count({ n }: { n: number }) {
 
 function UserRow({ user: u, now, onOpen }: { user: UserView; now: number; onOpen: () => void }) {
   const update = useUpdateUser()
+  const technical = u.kind === "technical"
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3">
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left">
@@ -155,13 +170,26 @@ function UserRow({ user: u, now, onOpen }: { user: UserView; now: number; onOpen
           <div className="flex items-center gap-2 text-sm">
             <span className="truncate font-medium">{u.name}</span>
             <RoleBadge role={u.role} />
+            {technical && <TechnicalBadge />}
           </div>
           <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-            <span className="truncate">{u.email}</span>
+            {technical ? (
+              <span>access tokens only</span>
+            ) : (
+              <>
+                <span className="truncate">{u.email}</span>
+                <span>
+                  {u.passkeys} passkey{u.passkeys === 1 ? "" : "s"}
+                </span>
+              </>
+            )}
             <span>
-              {u.passkeys} passkey{u.passkeys === 1 ? "" : "s"}
+              {u.lastSeenAt
+                ? `seen ${formatRelative(u.lastSeenAt, now)}`
+                : technical
+                  ? "never used"
+                  : "never signed in"}
             </span>
-            <span>{u.lastSeenAt ? `seen ${formatRelative(u.lastSeenAt, now)}` : "never signed in"}</span>
           </div>
         </div>
       </button>
@@ -242,6 +270,7 @@ function UserEditor({
 }) {
   const update = useUpdateUser()
   const removeKey = useDeleteUserPasskey()
+  const technical = user.kind === "technical"
   const [name, setName] = useState(user.name)
   const [email, setEmail] = useState(user.email)
   const [role, setRole] = useState<Role>(user.role)
@@ -271,11 +300,18 @@ function UserEditor({
   return (
     <div className="grid gap-6 p-4">
       <SheetHeader className="p-0">
-        <SheetTitle>{user.name}</SheetTitle>
+        <SheetTitle className="flex items-center gap-2">
+          {user.name}
+          {technical && <TechnicalBadge />}
+        </SheetTitle>
         <SheetDescription>
-          Joined {new Date(user.createdAt).toLocaleDateString()} ·{" "}
-          {user.lastSeenAt ? `seen ${formatRelative(user.lastSeenAt, now)}` : "never signed in"} · {user.sessions}{" "}
-          device{user.sessions === 1 ? "" : "s"} running
+          {technical ? "Created" : "Joined"} {new Date(user.createdAt).toLocaleDateString()} ·{" "}
+          {user.lastSeenAt
+            ? `seen ${formatRelative(user.lastSeenAt, now)}`
+            : technical
+              ? "never used"
+              : "never signed in"}{" "}
+          · {user.sessions} device{user.sessions === 1 ? "" : "s"} running
         </SheetDescription>
       </SheetHeader>
 
@@ -284,10 +320,12 @@ function UserEditor({
           <Label htmlFor="user-name">Name</Label>
           <Input id="user-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor="user-email">Email</Label>
-          <Input id="user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
+        {!technical && (
+          <div className="grid gap-2">
+            <Label htmlFor="user-email">Email</Label>
+            <Input id="user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+        )}
         <div className="grid gap-2">
           <Label>Role</Label>
           <Select value={toSelect(role)} onValueChange={(v) => setRole(fromSelect(v))}>
@@ -297,7 +335,7 @@ function UserEditor({
             <SelectContent>
               <SelectItem value="user">User</SelectItem>
               <SelectItem value="admin">Admin: manages users, inventory and the audit log</SelectItem>
-              <SelectItem value={PENDING}>Waiting for approval: can&apos;t use the portal</SelectItem>
+              {!technical && <SelectItem value={PENDING}>Waiting for approval: can&apos;t use the portal</SelectItem>}
             </SelectContent>
           </Select>
         </div>
@@ -327,45 +365,52 @@ function UserEditor({
             ))}
           </div>
         </div>
-        <Button type="submit" disabled={update.isPending || name.trim() === "" || !email.includes("@")}>
+        <Button type="submit" disabled={update.isPending || name.trim() === "" || (!technical && !email.includes("@"))}>
           Save changes
         </Button>
       </form>
 
-      <section className="grid gap-2">
-        <SectionLabel>Passkeys</SectionLabel>
-        {user.passkeys.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            No passkeys: the user can only get back in with a recovery link.
-          </p>
-        ) : (
-          <ul className="divide-y divide-dashed rounded-xl border">
-            {user.passkeys.map((p) => (
-              <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                <FingerprintIcon className="text-muted-foreground size-4" />
-                <div className="grid min-w-0 flex-1">
-                  <span className="truncate">{p.name}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {p.lastUsedAt ? `used ${formatRelative(p.lastUsedAt, now)}` : "never used"}
-                  </span>
-                </div>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Remove passkey"
-                  disabled={removeKey.isPending}
-                  onClick={() =>
-                    removeKey.mutate({ id: user.id, passkey: p.id }, { onError: (e) => toast.error(e.message) })
-                  }
-                >
-                  <Trash2Icon />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <RecoverySection id={user.id} />
-      </section>
+      {technical ? (
+        <AccessTokensSection now={now} user={user.id} />
+      ) : (
+        <>
+          <section className="grid gap-2">
+            <SectionLabel>Passkeys</SectionLabel>
+            {user.passkeys.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                No passkeys: the user can only get back in with a recovery link.
+              </p>
+            ) : (
+              <ul className="divide-y divide-dashed rounded-xl border">
+                {user.passkeys.map((p) => (
+                  <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                    <FingerprintIcon className="text-muted-foreground size-4" />
+                    <div className="grid min-w-0 flex-1">
+                      <span className="truncate">{p.name}</span>
+                      <span className="text-muted-foreground text-xs">
+                        {p.lastUsedAt ? `used ${formatRelative(p.lastUsedAt, now)}` : "never used"}
+                      </span>
+                    </div>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Remove passkey"
+                      disabled={removeKey.isPending}
+                      onClick={() =>
+                        removeKey.mutate({ id: user.id, passkey: p.id }, { onError: (e) => toast.error(e.message) })
+                      }
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <RecoverySection id={user.id} />
+          </section>
+          <AccessTokensSection now={now} user={user.id} canCreate={false} hideEmpty />
+        </>
+      )}
 
       <DeleteUser user={user} onDeleted={onDeleted} />
     </div>
@@ -445,8 +490,10 @@ function DeleteUser({ user, onDeleted }: { user: UserDetail; onDeleted: () => vo
           <DialogHeader>
             <DialogTitle>Delete {user.name}?</DialogTitle>
             <DialogDescription>
-              Their passkeys are removed and they are signed out. Devices they run keep going until stopped or reaped;
-              their recordings and app data stay until they expire.
+              {user.kind === "technical"
+                ? "Its access tokens stop working at once."
+                : "Their passkeys and access tokens are removed and they are signed out."}{" "}
+              Devices they run keep going until stopped or reaped; their recordings and app data stay until they expire.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -676,7 +723,7 @@ function NewUser({ onOpen }: { onOpen: (id: string) => void }) {
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    create.mutate({ name, email, role, ttl: Number(ttl) })
+    create.mutate({ kind: "person", name, email, role, ttl: Number(ttl) })
   }
 
   return (
@@ -695,7 +742,7 @@ function NewUser({ onOpen }: { onOpen: (id: string) => void }) {
                 : "The account has no passkey until they open the link you send them."}
             </DialogDescription>
           </DialogHeader>
-          {create.data ? (
+          {create.data?.link ? (
             <LinkBox
               link={create.data.link.link}
               note={`Single use, expires ${new Date(create.data.link.expiresAt).toLocaleString()}. It is shown only now; make a new one from the user's page if it gets lost.`}
@@ -772,6 +819,100 @@ function NewUser({ onOpen }: { onOpen: (id: string) => void }) {
                 Create user
               </Button>
             )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+function NewTechnical({ onOpen }: { onOpen: (id: string) => void }) {
+  const create = useCreateUser()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState("")
+  const [role, setRole] = useState<Role>("user")
+  const [devices, setDevices] = useState("")
+
+  const start = () => {
+    create.reset()
+    setName("")
+    setRole("user")
+    setDevices("")
+    setOpen(true)
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const limits: Overrides = devices.trim() ? { maxSessions: Math.round(Number(devices)) } : {}
+    create.mutate(
+      { kind: "technical", name, role, ttl: 604800, limits },
+      {
+        onSuccess: (made) => {
+          setOpen(false)
+          onOpen(made.user.id)
+        },
+      },
+    )
+  }
+
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={start}>
+        <BotIcon />
+        Technical account
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="grid-cols-[minmax(0,1fr)]">
+          <DialogHeader>
+            <DialogTitle>New technical account</DialogTitle>
+            <DialogDescription>
+              For CI suites and WebDriver runs. It has no email or passkey and never signs in; it works only through
+              access tokens you issue on its page next.
+            </DialogDescription>
+          </DialogHeader>
+          <form id="new-technical" onSubmit={submit} className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="new-technical-name">Name</Label>
+              <Input
+                id="new-technical-name"
+                placeholder="e.g. GitLab CI, nightly regression"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={100}
+                autoFocus
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label>Role</Label>
+                <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="user">User</SelectItem>
+                    <SelectItem value="admin">Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="new-technical-devices">Devices at once</Label>
+                <Input
+                  id="new-technical-devices"
+                  type="number"
+                  min={0}
+                  placeholder="role default"
+                  value={devices}
+                  onChange={(e) => setDevices(e.target.value)}
+                />
+              </div>
+            </div>
+            {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
+          </form>
+          <DialogFooter>
+            <Button type="submit" form="new-technical" disabled={create.isPending || name.trim() === ""}>
+              <BotIcon />
+              Create account
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
