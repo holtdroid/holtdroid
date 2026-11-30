@@ -29,6 +29,7 @@ type WebDriverStart struct {
 	Capabilities    map[string]any  `json:"capabilities" doc:"W3C alwaysMatch capabilities; the agent adds the device, the package and, for webview and app, androidUseRunningApp and androidProcess to goog:chromeOptions"`
 	Process         string          `json:"process,omitempty" maxLength:"200" doc:"the app's process with the WebView, the package when empty"`
 	Open            *WebViewOpen    `json:"open,omitempty" doc:"webview only: the page Holtdroid WebView opens first, with a preset and settings"`
+	Link            string          `json:"link,omitempty" maxLength:"4096" doc:"app only: a deep link the agent opens in the app (am start -a VIEW -p) before attaching"`
 }
 
 // WebViewOpen is Holtdroid WebView's am start: a page, a preset and settings

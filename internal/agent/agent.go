@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -989,6 +990,12 @@ func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) 
 	if a.Status(ctx).State != contract.StateReady {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: the device is not ready", contract.ErrInvalid)
 	}
+	if in.Target == contract.WebDriverApp && in.Link != "" {
+		cmd := "am start -W -a android.intent.action.VIEW -d " + shellQuote(in.Link) + " -p " + shellQuote(a.cfg.Package)
+		if _, err := a.dev.Shell(ctx, cmd); err != nil {
+			return contract.WebDriverSession{}, err
+		}
+	}
 	if in.Target == contract.WebDriverApp && a.currentApp() == nil {
 		done := make(chan error, 1)
 		if err := a.request(appRequest{action: contract.AppRestart, done: done}); err != nil {
@@ -1003,8 +1010,35 @@ func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) 
 			return contract.WebDriverSession{}, ctx.Err()
 		}
 	}
+	if in.Target == contract.WebDriverApp {
+		if err := a.waitForPage(ctx, cmp.Or(in.Process, a.cfg.Package)); err != nil {
+			return contract.WebDriverSession{}, err
+		}
+	}
 	return a.webdrv.Start(ctx, in)
 }
+
+// waitForPage waits until process shows a WebView page chromedriver can
+// attach to; many apps open one only after a native first screen.
+func (a *Agent) waitForPage(ctx context.Context, process string) error {
+	deadline := time.Now().Add(webViewPageWait)
+	for {
+		targets, _ := a.devtools.Targets(ctx)
+		if slices.ContainsFunc(targets, func(t contract.DevToolsTarget) bool { return t.Process == process && t.Type == "page" }) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: %s shows no WebView page after %s; open one with holtdroid:options.url (a deep link) or pick the process with process", contract.ErrInvalid, process, webViewPageWait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+const webViewPageWait = time.Minute
 
 func (a *Agent) StopWebDriver(ctx context.Context) error { return a.webdrv.Stop(ctx) }
 

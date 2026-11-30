@@ -245,6 +245,9 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		Capabilities:    caps,
 		Process:         opts.Process,
 	}
+	if target == contract.WebDriverApp {
+		start.Link = opts.URL
+	}
 	if target == contract.WebDriverWebView {
 		start.Open = &contract.WebViewOpen{URL: cmp.Or(opts.URL, "about:blank"), Preset: opts.Preset, Settings: map[string]string{}}
 		for k, v := range opts.Settings {

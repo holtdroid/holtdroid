@@ -1613,6 +1613,8 @@ export interface components {
              * @description api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app)
              */
             chromedriverUrl: string;
+            /** @description app only: a deep link the agent opens in the app (am start -a VIEW -p) before attaching */
+            link?: string;
             /** @description webview only: the page Holtdroid WebView opens first, with a preset and settings */
             open?: components["schemas"]["WebViewOpen"];
             /** @description the app's process with the WebView, the package when empty */

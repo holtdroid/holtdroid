@@ -236,11 +236,11 @@ func TestWebDriverTargets(t *testing.T) {
 	if rec, _ := newSession(map[string]any{"target": "app"}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("app without an artifact: %d %s", rec.Code, rec.Body)
 	}
-	rec, id = newSession(map[string]any{"target": "app", "source": "local", "artifact": encodeID("hello.apk"), "process": "com.example:web"})
+	rec, id = newSession(map[string]any{"target": "app", "source": "local", "artifact": encodeID("hello.apk"), "process": "com.example:web", "url": "example://open"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("app: %d %s", rec.Code, rec.Body)
 	}
-	if start, _ := h.provider.LastWebDriverStart(id.id); start.Target != contract.WebDriverApp || start.Process != "com.example:web" || start.Open != nil {
+	if start, _ := h.provider.LastWebDriverStart(id.id); start.Target != contract.WebDriverApp || start.Process != "com.example:web" || start.Open != nil || start.Link != "example://open" {
 		t.Fatalf("app start = %+v", start)
 	}
 	if rec, _ := newSession(map[string]any{"target": "firefox"}); rec.Code != http.StatusBadRequest {

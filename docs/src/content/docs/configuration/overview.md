@@ -220,11 +220,11 @@ var driver = RemoteWebDriver.builder()
 
 `holtdroid:options.target` says what the test drives:
 
-| `target`           | What starts                                                                                                                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chrome` (default) | A Chromium build; the test drives the browser                                                                                                                                                                                               |
-| `webview`          | [Holtdroid WebView](/tools/webview/) opens `url` with a `preset` and `webviewSettings` (the settings of its [adb control](/tools/webview/#control-from-adb)); the test drives that WebView. `webview` picks the WebView build, as at launch |
-| `app`              | Any app given by `source` and `artifact`; the test drives its WebView, and `process` names the process when it isn't the main one                                                                                                           |
+| `target`           | What starts                                                                                                                                                                                                                                                 |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chrome` (default) | A Chromium build; the test drives the browser                                                                                                                                                                                                               |
+| `webview`          | [Holtdroid WebView](/tools/webview/) opens `url` with a `preset` and `webviewSettings` (the settings of its [adb control](/tools/webview/#control-from-adb)); the test drives that WebView. `webview` picks the WebView build, as at launch                 |
+| `app`              | Any app given by `source` and `artifact`; the test drives its WebView, and `process` names the process when it isn't the main one. The app must show a WebView page within a minute; `url` opens a deep link in it for apps that start with a native screen |
 
 For `chrome`, `holtdroid:options` takes `build` (a milestone such as `158`, a channel tag
 such as `stable` or `beta`, or `latest`; `stable` by default), or a
