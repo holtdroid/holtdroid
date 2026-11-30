@@ -177,7 +177,7 @@ export class PixelPerfect {
   setActive(active: boolean) {
     if (active === this.#active) return
     this.#active = active
-    if (active) this.#start()
+    if (active && !this.#state.paused) this.#start()
     else this.#stop()
   }
 
