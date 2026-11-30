@@ -63,7 +63,9 @@ export function UsersPage() {
   const selected = useSearch({ from: "/_portal/users" }).user
   const navigate = useNavigate({ from: "/users" })
   const setSelected = (user?: string) => void navigate({ search: user ? { user } : {} })
-  const pending = list.data?.items.filter((u) => u.role === "").length ?? 0
+  const people = list.data?.items.filter((u) => u.kind !== "technical") ?? []
+  const technical = list.data?.items.filter((u) => u.kind === "technical") ?? []
+  const pending = people.filter((u) => u.role === "").length
 
   return (
     <div className="h-full overflow-y-auto pb-(--dock-space)">
@@ -74,8 +76,7 @@ export function UsersPage() {
           description={
             <>
               People sign up with an invite link, or you create their account and send them a link to register a
-              passkey. They sign in with passkeys. Technical accounts never sign in: CI suites and WebDriver runs use
-              the access tokens you issue for them.
+              passkey. They sign in with passkeys.
               {list.data && list.data.allowedDomains.length > 0 && (
                 <> Only addresses at {list.data.allowedDomains.join(", ")} may sign up.</>
               )}
@@ -85,8 +86,12 @@ export function UsersPage() {
           <TabsList>
             <TabsTrigger value="users">
               Users
-              {list.data && <Count n={list.data.items.length} />}
+              {list.data && <Count n={people.length} />}
               {pending > 0 && <Badge variant="warning">{pending} waiting</Badge>}
+            </TabsTrigger>
+            <TabsTrigger value="technical">
+              Technical accounts
+              {list.data && <Count n={technical.length} />}
             </TabsTrigger>
             <TabsTrigger value="invites">
               Invite links
@@ -104,16 +109,33 @@ export function UsersPage() {
             <p className="text-muted-foreground text-sm">
               A new user gets a single-use link to register their first passkey.
             </p>
-            <div className="flex gap-2">
-              <NewTechnical onOpen={setSelected} />
-              <NewUser onOpen={setSelected} />
-            </div>
+            <NewUser onOpen={setSelected} />
           </div>
           {list.isPending ? (
             <Skeleton className="h-60 rounded-2xl" />
           ) : (
             <ListPanel>
-              {list.data?.items.map((u) => (
+              {people.map((u) => (
+                <UserRow key={u.id} user={u} now={now} onOpen={() => setSelected(u.id)} />
+              ))}
+            </ListPanel>
+          )}
+        </TabsContent>
+        <TabsContent value="technical" className="grid gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-muted-foreground text-sm">
+              For CI suites and WebDriver runs: they never sign in and work only through the access tokens you issue on
+              their page.
+            </p>
+            <NewTechnical onOpen={setSelected} />
+          </div>
+          {list.isPending ? (
+            <Skeleton className="h-32 rounded-2xl" />
+          ) : technical.length === 0 ? (
+            <EmptyPanel>No technical accounts yet.</EmptyPanel>
+          ) : (
+            <ListPanel>
+              {technical.map((u) => (
                 <UserRow key={u.id} user={u} now={now} onOpen={() => setSelected(u.id)} />
               ))}
             </ListPanel>
@@ -140,6 +162,12 @@ function RoleBadge({ role }: { role: Role }) {
       {roleLabel[role]}
     </Badge>
   )
+}
+
+const roleHint: Record<Role, string> = {
+  user: "Launches devices.",
+  admin: "Also manages users, inventory and the audit log.",
+  "": "Signed in, but can't use the portal until approved.",
 }
 
 function TechnicalBadge() {
@@ -298,7 +326,7 @@ function UserEditor({
   }
 
   return (
-    <div className="grid gap-6 p-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 p-4">
       <SheetHeader className="p-0">
         <SheetTitle className="flex items-center gap-2">
           {user.name}
@@ -315,7 +343,7 @@ function UserEditor({
         </SheetDescription>
       </SheetHeader>
 
-      <form onSubmit={save} className="grid gap-4">
+      <form onSubmit={save} className="grid min-w-0 gap-4">
         <div className="grid gap-2">
           <Label htmlFor="user-name">Name</Label>
           <Input id="user-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
@@ -334,10 +362,11 @@ function UserEditor({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="user">User</SelectItem>
-              <SelectItem value="admin">Admin: manages users, inventory and the audit log</SelectItem>
-              {!technical && <SelectItem value={PENDING}>Waiting for approval: can&apos;t use the portal</SelectItem>}
+              <SelectItem value="admin">Admin</SelectItem>
+              {!technical && <SelectItem value={PENDING}>Waiting for approval</SelectItem>}
             </SelectContent>
           </Select>
+          <p className="text-muted-foreground text-xs">{roleHint[role]}</p>
         </div>
         <div className="grid gap-2">
           <SectionLabel>Limits</SectionLabel>

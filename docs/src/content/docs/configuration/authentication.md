@@ -171,7 +171,7 @@ first passkey and signs them in. It is a recovery link, so a lost one is
 replaced from the user's page.
 
 **Technical accounts.** For CI suites and WebDriver runs, an admin creates a
-technical account with **Technical account** on the Users page: a name, the
+technical account on the **Technical accounts** tab of the Users page: a name, the
 `user` or `admin` role and optionally how many devices it may run at once.
 It has no email and no passkey and never signs in: no invite, recovery link,
 SSO or `holtdroid users session` reaches it. It works only through
