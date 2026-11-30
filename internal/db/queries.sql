@@ -137,3 +137,22 @@ ON CONFLICT (owner) DO UPDATE SET sealed = excluded.sealed, handle = excluded.ha
 
 -- name: DeleteFigmaToken :exec
 DELETE FROM figma_tokens WHERE owner = ?;
+
+-- name: CreateAccessToken :exec
+INSERT INTO access_tokens (id, user_id, token_hash, name, scopes, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: ListAccessTokens :many
+SELECT * FROM access_tokens WHERE user_id = ? ORDER BY created_at DESC, rowid DESC;
+
+-- name: GetAccessTokenByHash :one
+SELECT * FROM access_tokens WHERE token_hash = ?;
+
+-- name: TouchAccessToken :exec
+UPDATE access_tokens SET last_used_at = ? WHERE id = ?;
+
+-- name: DeleteAccessToken :execrows
+DELETE FROM access_tokens WHERE id = ? AND user_id = ?;
+
+-- name: CountAccessTokens :one
+SELECT COUNT(*) FROM access_tokens WHERE user_id = ?;

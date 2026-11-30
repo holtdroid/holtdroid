@@ -58,12 +58,12 @@ image, except the session image, which adds adb, frida-server and
 scrcpy-server to an agent built with Frida, and Android itself, which runs
 from the `holtdroid-redroid` image (own repository, decision #82).
 
-| Service | Responsibility | Talks to |
-|---------|----------------|----------|
-| `api` | UI REST API and static web UI, artifact sources (list, watch, uploads), APK cache, provider registry, session proxy `/s/{provider}/{id}/*` (HTTP + WebSocket), activity tracking, idle/TTL reaper, auth | source stores, providers, agents |
-| `provider-emulator` | Owns emulator sessions: slot accounting, creates/deletes session Pods and their per-session Secrets (rendered sing-box config), reports capabilities | Kubernetes API |
-| `node-info` | DaemonSet on session nodes: CPU, memory, load and temperature sensors of its node from `/proc` and `/sys`, for the Inventory page (Node API) | nothing; the emulator provider asks it |
-| `agent` | Runs inside a session: boots the device, installs and launches the APK under Frida, serves the screen, DevTools proxy, clipboard, network control, status events | ADB, Frida, sing-box clash API |
+| Service             | Responsibility                                                                                                                                                                                          | Talks to                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `api`               | UI REST API and static web UI, artifact sources (list, watch, uploads), APK cache, provider registry, session proxy `/s/{provider}/{id}/*` (HTTP + WebSocket), activity tracking, idle/TTL reaper, auth | source stores, providers, agents       |
+| `provider-emulator` | Owns emulator sessions: slot accounting, creates/deletes session Pods and their per-session Secrets (rendered sing-box config), reports capabilities                                                    | Kubernetes API                         |
+| `node-info`         | DaemonSet on session nodes: CPU, memory, load and temperature sensors of its node from `/proc` and `/sys`, for the Inventory page (Node API)                                                            | nothing; the emulator provider asks it |
+| `agent`             | Runs inside a session: boots the device, installs and launches the APK under Frida, serves the screen, DevTools proxy, clipboard, network control, status events                                        | ADB, Frida, sing-box clash API         |
 
 The **api is stateless**. Providers are the source of truth for sessions; the
 emulator provider stores everything in Pod labels/annotations. Identities live
@@ -224,11 +224,11 @@ Nothing is cached; the page polls every 10 s.
 
 Session Pod (rendered by `provider-emulator`, golden-tested; decision #82):
 
-| Container | Image | Notes |
-|-----------|-------|-------|
+| Container | Image                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `android` | `holtdroid-redroid:<version>` | not privileged (decision #173): all capabilities dropped but the 22 Android's init files ask for, seccomp: Docker's default for those capabilities plus `userfaultfd`, set by the plugin (the Pod asks for `RuntimeDefault`), AppArmor unconfined, devices from the `session-devices` NRI plugin (Pod annotation `holtdroid/devices`); `redroid.privileged` brings back `privileged: true`. `runAsUser`/`runAsGroup` 0 (Pod `supplementalGroupsPolicy: Strict`), `emptyDir` on `/data`, 0.5 CPU requested / 1.5–3 GiB. Boot arguments: GPU render node, the launch's screen (size, density), fps, memfd. The image is the launch's Android version (decision #83) |
-| `agent` | `holtdroid-session` | not privileged, all capabilities dropped but `NET_ADMIN` with a VPN (network conditions on the tun); the node's `/sys/fs/cgroup` mounted read-only at `/host/cgroup` and the Pod uid in the environment, so the device card shows the `android` container's cgroup, and `HOLTDROID_DATALIMIT` (bytes of `redroid.dataSize`) as the device's storage. Runs `holtdroid agent`, which enables the screen's cutout overlay and relays users' ADB under `redroid.shell` |
-| `vpn` | upstream `sing-box` | `NET_ADMIN`, `/dev/net/tun`. Config from the per-session Secret |
+| `agent`   | `holtdroid-session`           | not privileged, all capabilities dropped but `NET_ADMIN` with a VPN (network conditions on the tun); the node's `/sys/fs/cgroup` mounted read-only at `/host/cgroup` and the Pod uid in the environment, so the device card shows the `android` container's cgroup, and `HOLTDROID_DATALIMIT` (bytes of `redroid.dataSize`) as the device's storage. Runs `holtdroid agent`, which enables the screen's cutout overlay and relays users' ADB under `redroid.shell`                                                                                                                                                                                                |
+| `vpn`     | upstream `sing-box`           | `NET_ADMIN`, `/dev/net/tun`. Config from the per-session Secret                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 `holtdroid session-devices` (a DaemonSet on the session nodes, root
 without capabilities, the runtime's NRI socket mounted) is an NRI plugin:
@@ -284,7 +284,7 @@ The agent (`internal/agent/redroid`):
      `CHECK`; their own DevTools socket doesn't need it;
    - lets `NetworkSecurityPolicy.isCleartextTrafficPermitted(host)` return
      `true` for `localhost`, `127.0.0.1` and `::1` (decision #45).
-   Only the app's main process is instrumented.
+     Only the app's main process is instrumented.
 4. Polls the process list every second: when the device starts the app by
    itself (the launcher, a broadcast) the agent attaches to its main process
    and loads the same script. Frida's spawn gating is never used on redroid:
@@ -725,13 +725,13 @@ command; the dock's laptop button counts connected computers.
 
 ### The gateway is not a shell server
 
-| SSH request | Behaviour |
-|-------------|-----------|
-| login | Only certificates from the api's CA whose principal is the requested `user-…` name; a plain key, another CA, an expired certificate or a session slug as the user name fail. |
-| `session` channel | Only the control subsystem. `shell` and `exec` print a one-line hint and exit with status 1; other subsystems (sftp) are refused. Nothing is ever executed. |
-| `direct-tcpip` | Only `{session}:5555` of the user's own ready sessions with `allowADB`. Every other destination is refused — the gateway must never become a proxy into the cluster. |
-| `tcpip-forward` / `cancel-tcpip-forward` | Allowed when `allowReverse` is on and the port is inside `reversePorts` (default `1-65535`). The bind address is ignored; the port is published on the devices' loopback. |
-| agent forwarding, X11, `streamlocal` | Refused. |
+| SSH request                              | Behaviour                                                                                                                                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| login                                    | Only certificates from the api's CA whose principal is the requested `user-…` name; a plain key, another CA, an expired certificate or a session slug as the user name fail. |
+| `session` channel                        | Only the control subsystem. `shell` and `exec` print a one-line hint and exit with status 1; other subsystems (sftp) are refused. Nothing is ever executed.                  |
+| `direct-tcpip`                           | Only `{session}:5555` of the user's own ready sessions with `allowADB`. Every other destination is refused — the gateway must never become a proxy into the cluster.         |
+| `tcpip-forward` / `cancel-tcpip-forward` | Allowed when `allowReverse` is on and the port is inside `reversePorts` (default `1-65535`). The bind address is ignored; the port is published on the devices' loopback.    |
+| agent forwarding, X11, `streamlocal`     | Refused.                                                                                                                                                                     |
 
 The version string is OpenSSH's; only an accepted certificate gets the banner
 with the logo, login and hostname (decision #47). The gateway sends
@@ -782,33 +782,33 @@ computer, or the connect command when none is connected.
 ```yaml
 # ssh-gateway
 listen: ":2222"
-httpListen: ":8080"                            # internal API for the api, /v1/health
-hostKey: file:/run/secrets/ssh/host_ed25519   # PEM; stable across restarts and replicas; empty = temporary
+httpListen: ":8080" # internal API for the api, /v1/health
+hostKey: file:/run/secrets/ssh/host_ed25519 # PEM; stable across restarts and replicas; empty = temporary
 apiURL: http://holtdroid-api-internal:8081
 allowADB: true
 allowReverse: true
-reversePorts: "1-65535"                        # ports and ranges, comma-separated
+reversePorts: "1-65535" # ports and ranges, comma-separated
 maxTunnelsPerConnection: 32
 activityInterval: 30s
 refreshInterval: 5s
-keepaliveInterval: 15s                         # a client that misses two in a row is disconnected
+keepaliveInterval: 15s # a client that misses two in a row is disconnected
 ```
 
 ```yaml
 # api
 ssh:
   enabled: true
-  gatewayURL: http://holtdroid-ssh-gateway-headless:8080  # every A record is asked
-  publicHost: android.example.com                          # where clients connect; default: publicURL's host
+  gatewayURL: http://holtdroid-ssh-gateway-headless:8080 # every A record is asked
+  publicHost: android.example.com # where clients connect; default: publicURL's host
   publicPort: 2222
   allowADB: true
   allowReverse: true
   maxTunnelsPerConnection: 32
-  caKey: env:SSH_CA_KEY                                    # PEM; empty = temporary
+  caKey: env:SSH_CA_KEY # PEM; empty = temporary
   codeTTL: 10m
   certificateTTL: 15m
   refreshTTL: 720h
-  clientDir: /usr/share/holtdroid/connect                  # holtdroid-{os}-{arch} served to tunnel.sh
+  clientDir: /usr/share/holtdroid/connect # holtdroid-{os}-{arch} served to tunnel.sh
 ```
 
 `holtdroid dev` runs the whole gateway in-process (`--ssh :2222`, internal
@@ -980,7 +980,11 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
   deleting a user or changing a role takes effect at once, and a user with
   an empty role (waiting for approval) gets 403 everywhere but
   `/api/v1/auth*`. Passkey ceremonies keep their challenge in a short-lived
-  signed cookie, not in the database. OIDC is an optional second sign-in
+  signed cookie, not in the database. Access tokens (decision #197) are
+  `hd_…` secrets kept as SHA-256 hashes next to the user, with scopes
+  (`api`, `webdriver`) and an expiry; `tokenIdentity` looks them up and
+  then the user, and `tokenScopes` keeps them off account settings,
+  enrollment codes and the browser ADB socket. OIDC is an optional second sign-in
   that maps the provider's email to a directory user. Per-user limits
   (devices at once, session TTL, recordings quota, app data save size,
   Pixel perfect references) are
@@ -1059,17 +1063,17 @@ the Pod (its root reaches the node, see "Security model" above). A
 phone is not, and anyone with `adb shell` runs as the `shell` uid, which can
 do a lot without root:
 
-| Threat | How, from ADB or the screen |
-|--------|-----------------------------|
-| Lock screen PIN/password | `locksettings set-pin`, or Settings on the screen |
-| Google account, then FRP after a reset | Settings → Accounts on the screen |
-| Factory reset | Settings, or `reboot:recovery` and the recovery menu |
-| Bootloader unlock / flashing | `reboot:bootloader`, `fastboot flashing unlock` if OEM unlocking is on |
-| Cut off our own access | `settings put global adb_enabled 0`, `svc usb setFunctions …`, Developer options off |
-| Persistence across sessions | Device admin or accessibility apps, input methods, extra users or a work profile, a second device owner |
-| Broken base system | `pm uninstall --user 0` / `pm disable-user` of system apps, `settings put` in global/secure/system, Wi-Fi/airplane/time |
-| Root for the user | `su` from the shell uid, or a client talking to frida-server (root) through a forwarded port |
-| Network ADB | `tcpip:5555` exposes adbd on the phone's network |
+| Threat                                 | How, from ADB or the screen                                                                                             |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Lock screen PIN/password               | `locksettings set-pin`, or Settings on the screen                                                                       |
+| Google account, then FRP after a reset | Settings → Accounts on the screen                                                                                       |
+| Factory reset                          | Settings, or `reboot:recovery` and the recovery menu                                                                    |
+| Bootloader unlock / flashing           | `reboot:bootloader`, `fastboot flashing unlock` if OEM unlocking is on                                                  |
+| Cut off our own access                 | `settings put global adb_enabled 0`, `svc usb setFunctions …`, Developer options off                                    |
+| Persistence across sessions            | Device admin or accessibility apps, input methods, extra users or a work profile, a second device owner                 |
+| Broken base system                     | `pm uninstall --user 0` / `pm disable-user` of system apps, `settings put` in global/secure/system, Wi-Fi/airplane/time |
+| Root for the user                      | `su` from the shell uid, or a client talking to frida-server (root) through a forwarded port                            |
+| Network ADB                            | `tcpip:5555` exposes adbd on the phone's network                                                                        |
 
 ### Mitigations, in layers
 
@@ -1137,14 +1141,14 @@ Kubernetes is not required by the design, only by the first provider. A
 `provider-docker` service would implement the same Provider contract against
 the Docker Engine API on one host:
 
-| Concern | Kubernetes (`provider-emulator`) | Docker (`provider-docker`) |
-|---------|-----------------------------------|----------------------------|
-| Session state | Pod labels/annotations | Container labels (`holtdroid.session=…`) |
-| Slots | `slotsPerNode` on matching nodes | Fixed `slots` per host (CPU/RAM budget) |
-| VPN | `vpn` container in the Pod | sing-box container, redroid and the agent join it with `network_mode: container:<vpn>` |
-| Per-session secret | Secret with ownerReference | Config written to a per-session volume, removed with the session |
-| Agent reachability | Pod IP | Container IP on a dedicated bridge network the api is attached to |
-| Cleanup | Owner references | Delete everything carrying the session label |
+| Concern            | Kubernetes (`provider-emulator`) | Docker (`provider-docker`)                                                             |
+| ------------------ | -------------------------------- | -------------------------------------------------------------------------------------- |
+| Session state      | Pod labels/annotations           | Container labels (`holtdroid.session=…`)                                               |
+| Slots              | `slotsPerNode` on matching nodes | Fixed `slots` per host (CPU/RAM budget)                                                |
+| VPN                | `vpn` container in the Pod       | sing-box container, redroid and the agent join it with `network_mode: container:<vpn>` |
+| Per-session secret | Secret with ownerReference       | Config written to a per-session volume, removed with the session                       |
+| Agent reachability | Pod IP                           | Container IP on a dedicated bridge network the api is attached to                      |
+| Cleanup            | Owner references                 | Delete everything carrying the session label                                           |
 
 The session image, the agent and everything above the Provider contract stay
 the same. To keep the two providers from drifting, the session's container

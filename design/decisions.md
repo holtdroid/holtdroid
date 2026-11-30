@@ -685,9 +685,9 @@ some of the keys in such a bucket matter.
 holtdroid-s3-sync
 (decision #30; now the `s3` job of holtdroid-sync, #43), has two modes.
 
-- *Copy* mirrors the matching APKs into a folder or S3 source, with
+- _Copy_ mirrors the matching APKs into a folder or S3 source, with
   sidecars and icons.
-- *Broker* serves temporary credentials in the ECS container credentials
+- _Broker_ serves temporary credentials in the ECS container credentials
   format.
 
 The job signs in with the OAuth device authorization flow. It posts the
@@ -1557,9 +1557,9 @@ fragile and would leave out Windows.
   (mode, chosen ports) live on the client; the portal changes them through
   the api and the gateway replica that holds the connection, and can't
   change them while the computer is offline.
-- **Port modes.** *Manual*: the ports picked in the TUI or the portal, out of
+- **Port modes.** _Manual_: the ports picked in the TUI or the portal, out of
   the ones the client sees listening, are published on every ready device.
-  *Automatic*: the agent logs SYNs to loopback ports nothing listens on in the
+  _Automatic_: the agent logs SYNs to loopback ports nothing listens on in the
   device (iptables `LOG`, read from the kernel log) and asks for the port;
   the client publishes it only if something listens on it locally and the
   port isn't on its deny list (22, 2375, 2376 and others by default). The
@@ -1588,9 +1588,9 @@ requests). The client already sees which ports listen on the computer and
 which process owns each.
 
 **Decision.** The client has three publish modes, saved per portal on the
-computer and switched in the TUI or with `--publish-mode`: *manual* (only
-pinned ports), *dev* (also every listener whose process looks like a dev
-server, the same list as the Ports grouping) and *all* (also every other
+computer and switched in the TUI or with `--publish-mode`: _manual_ (only
+pinned ports), _dev_ (also every listener whose process looks like a dev
+server, the same list as the Ports grouping) and _all_ (also every other
 loopback listener). Pinned ports stay published in every mode. The
 automatic modes skip the adb server (5037) and processes named `adb*`,
 `qemu-system*`, `emulator*` and `holtdroid*`: publishing them would hand a
@@ -1618,7 +1618,7 @@ the whole portal.
 
 **Decision.** Every recording draws a scene on its own canvas
 (`web/src/lib/composer.ts`): a phone frame around the scrcpy canvas that
-follows rotation, and in the *Screen and details* mode the logo, app and
+follows rotation, and in the _Screen and details_ mode the logo, app and
 device blocks and the tool panel. The panel comes from `getDisplayMedia`
 of the current tab narrowed to the tool tabs' container with
 `RestrictionTarget` (or `CropTarget`), so DevTools and Logcat are shown as
@@ -1860,7 +1860,7 @@ the phone was first cleaned.
 Supersedes the scene layout of #66; the encoding and the OPFS file stay.
 Superseded by #96: sessions are recorded on the server.
 
-**Context.** The *Screen and details* scene rebuilt a dashboard on the
+**Context.** The _Screen and details_ scene rebuilt a dashboard on the
 canvas and cut the tool panel out of the tab with `RestrictionTarget`. It
 only worked in Chromium, needed a share prompt anyway, and the panel was
 squeezed next to the phone. The phone frame drew a camera, buttons and
@@ -2058,6 +2058,7 @@ export/restore and the system language run as root through an su-wrapping
 device/exec, so the emulator's code works unchanged.
 
 Root mode adds, all reversed on cleanup:
+
 - **Hide root**: the app under test is added to the Magisk DenyList
   (retried each poll, since it is installed after boot).
 - **Calls lockdown**: mobile data off, the dialer and emergency apps
@@ -3031,6 +3032,7 @@ shade's slider is on Android's HLG gamma curve (10% showed as about 40%);
 app-op) and on Android 11 (`cmd location` has no providers command).
 
 **Decision.**
+
 - Lock: `cmd overlay fabricate` an overlay on `android` that turns
   `config_disableLockscreenByDefault` off (Android 12+, root may fabricate),
   enabled at boot: enabled with the first lock, its configuration change put
@@ -3129,6 +3131,7 @@ per-user limits, and optional email-domain rules. The other modes either have
 no accounts (anonymous, password) or take them from outside (oidc, header).
 
 **Decision.**
+
 - A new `auth.mode: users`, opt-in like every mode; `anonymous` stays the
   default. `internal/users` holds the directory in the api's database
   (`users`, `passkeys`, `invites`) and implements `auth.Directory`, the one
@@ -3193,6 +3196,7 @@ saw only their own access point, couldn't join or delete each other's,
 and the node was left with no radios after they were deleted.
 
 **Decision.**
+
 - Session nodes load `mac80211_hwsim` with `radios=0` (the default adds two
   radios to the host).
 - holtdroid-redroid copies the Wi-Fi HAL, `libwifi-hal.so`, wpa_supplicant
@@ -3514,11 +3518,11 @@ Service workers and other non-page targets are not followed.
 
 ## 113. Dev servers are published by default
 
-**Context.** Decision #65 made *manual* the default publish mode, so a new
+**Context.** Decision #65 made _manual_ the default publish mode, so a new
 computer published nothing until the user picked ports or switched modes.
 The point of the client is that the dev servers are there on the device.
 
-**Decision.** A computer with no saved mode starts in *dev*. A computer that
+**Decision.** A computer with no saved mode starts in _dev_. A computer that
 already saved a mode keeps it; `--publish-mode manual` or the TUI's Mode line
 switches back. This supersedes the default in #65.
 
@@ -3823,6 +3827,7 @@ The session wallpaper is off on redroid (#82), so the default AOSP wallpaper
 showed.
 
 **Decision.**
+
 - holtdroid-redroid builds two more static overlays: one on `android`
   replaces `drawable/default_wallpaper` with the logo on a dark background
   (`build/wallpaper.svg`), which the home and lock screens use while no
@@ -3942,8 +3947,7 @@ to sleep a few seconds after the session became ready, so every session
 opened on a dark, locked device.
 
 **Decision.** On a fresh session (not a resume) the agent runs the device
-control `unlock` (wake and `wm dismiss-keyguard`, the PIN script on Android
-11) right before it starts the app. The overlay stays enabled at boot, since
+control `unlock` (wake and `wm dismiss-keyguard`, the PIN script on Android 11) right before it starts the app. The overlay stays enabled at boot, since
 enabling it later is what put the screen to sleep with the first lock.
 
 **Consequences.** A resumed agent leaves the screen as it was. Phones run the
@@ -3999,6 +4003,7 @@ user can see; Android in redroid also used DNS over TLS to `vpn.dns`
 (Private DNS is opportunistic by default), which no hijack sees.
 
 **Decision.**
+
 - sing-box no longer answers DNS: a route rule sends sniffed DNS unchanged
   (`override_address` 127.0.0.1:10053) through a `direct` outbound bound to
   `lo` to the agent, and a `direct` inbound on 127.0.0.1:10054 with
@@ -4303,6 +4308,7 @@ unconditionally in `default_dns_over_https_config_source.cc`. WebView never
 configures DoH (only `//chrome` calls `ConfigureStubHostResolver`).
 
 **Decision.**
+
 - The agent's `chrome-command-line` (decision #130) also carries
   `--policy='{"DnsOverHttpsMode":"off"}'`; Chrome's tokenizer keeps the
   quoted JSON. The command-line policy provider exists on debuggable
@@ -4552,6 +4558,7 @@ network (decision #112) covers only WebViews, the DNS log (decision #133)
 only names, and the route measurement (decision #134) only fixed probes.
 
 **Decision.**
+
 - The agent asks the VPN sidecar's clash API for its open connections
   every second (`internal/agent/conns`) and drops the agent's own (the
   `agent` and `dns-upstream` inbounds) and the DNS forwarding (the
@@ -4746,7 +4753,6 @@ nothing when it is closed; on 13 and 14 the idle HAL keeps about 16 MB. Android 
 Holtdroid camera. The browser's camera costs 3–7 Mbit/s up at 15 frames a
 second.
 
-
 ## 156. Images and SVG tabs: pages report what they draw, the browser measures
 
 Superseded by #183.
@@ -4807,6 +4813,7 @@ is registered. A tester in Lithuania saw a Cloudflare address in Canada
 that answered in 8 ms.
 
 **Decision.**
+
 - `cdn.txt` marks each provider's section (`# section: cloudflare`), and
   `IPInfo.cdn` names the provider instead of a yes or no. The tab shows
   **anycast**, the provider and, when known, the site, never the
@@ -4835,7 +4842,6 @@ The probe is one request per host and location through the location,
 visible in the host's Cloudflare analytics. The site table is refreshed by
 hand like `cdn.txt`. A site the table doesn't know shows its code.
 
-
 ## 158. Every frame's images are scanned, and on screen means the phone's screen
 
 Superseded by #183.
@@ -4861,7 +4867,6 @@ A target without known contexts is scanned as before.
 **Consequences.** An image is reported on screen a second after it gets
 there, once the observer has called back. A page with many iframes costs
 one evaluation per frame per second.
-
 
 ## 159. The image scan is a launch option, off by default, and can be turned on live
 
@@ -4892,7 +4897,6 @@ loading more than 1.5 s before the first image line.
 **Consequences.** A scan turned on live doesn't see how the page loaded
 until it is reloaded. An agent restart forgets a scan turned on live; one
 from the launch option comes back with it.
-
 
 ## 160. Classic 16:9 is the default screen
 
@@ -5781,3 +5785,70 @@ default) and optional, and Prometheus needs a Grafana nobody has to run.
   trail keeps the stable account id, a rename shows up everywhere, and a
   deleted account falls back to its id. The Users page keeps the opened
   user in `?user=`, so the audit log and the Usage page link to it.
+
+## 196. A WebDriver gateway in the api, chromedriver in the agent
+
+**Context.** The first team using Holtdroid runs its UI tests with Selenide
+on `RemoteWebDriver` against Moon (desktop Chrome, mobile emulation) and
+BrowserStack (real phones through Appium). They want the same tests on
+Holtdroid devices, in Chrome and in WebViews, with Selenium DevTools working
+and with what Holtdroid adds: VPN locations, emulated networks, DNS queries
+and the device's connections. Appium would bring Node, an extra server and
+a protocol we don't need for web pages; writing WebDriver over CDP would be
+a browser automation framework of our own.
+
+**Decision.** The api serves a W3C WebDriver endpoint at `/wd/hub` and runs
+chromedriver inside the agent, which already has a local adb. A WebDriver
+session is a Holtdroid session: `POST /wd/hub/session` launches a device the
+way `POST /api/v1/sessions` does, `DELETE` stops it, and the WebDriver
+session id encodes provider, session and chromedriver's id so the api stays
+stateless. `holtdroid:options.target` picks Chrome (Chromium builds),
+Holtdroid WebView or the WebView of any app. chromedriver matches the major
+version of the browser or WebView provider and comes from Chrome for Testing
+through an api-side cache (`webdriver.chromedriverURL` overrides the source).
+Network, DNS, connections and device settings are reached through
+`/wd/hub/session/{sid}/holtdroid/…`, thin proxies to the Agent API, plus two
+JSON snapshots (`/v1/dns/log`, `/v1/connections/log`) so tests poll instead
+of reading SSE. Selenium DevTools gets a signed `se:cdp` URL to a
+browser-level CDP endpoint in the agent, with a shim for WebViews that have
+no browser target. Lifecycle mirrors BrowserStack: a device per WebDriver
+session, nothing kept after `quit`, the network a UI launch without choices
+gets. Off by default (`webdriver.enabled`). The design is in
+design/webdriver.md.
+
+**Consequences.** Test suites switch with a URL and a capabilities builder.
+Every test that opens a driver pays for a device start, so slots and the CI
+account's device limit must cover the suite's parallelism; a warm pool is
+left for later. Appium-only features (native contexts) are out of scope.
+Physical phones need chromedriver against the host adb server and come
+later.
+
+## 197. Access tokens for clients without a browser
+
+**Context.** WebDriver clients, CI jobs and later MCP clients call the api
+without a session cookie. The connect client's bearer tokens belong to an
+enrolled computer and live minutes. Phase 4.8 planned stateless signed
+tokens, but a stateless token can't be revoked one by one, and the list a
+user sees in the UI needs storage anyway.
+
+**Decision.** Access tokens are part of the `users` mode, next to passkeys,
+whose database is persistent by definition (#103). A token is
+`hd_` + 32 random bytes in base32; the database keeps only its SHA-256, a
+name, its scopes, creation, expiry (30, 90 or 365 days, or none) and when it
+was last used (written at most hourly). It is shown once. Each request
+looks the token up and then the user (`Directory.Lookup`), so revoking the
+token, deleting the user or taking their role away cuts it off at once. The
+api accepts it as `Authorization: Bearer` and as the password of HTTP Basic
+(Selenium sends hub URL credentials that way). Scopes: `api` (the portal API
+and the session proxy as the user) and `webdriver` (`/wd/…`). Whatever the
+scope, a token never reaches `/api/v1/account` (tokens, passkeys), the
+connect enrollment codes or the browser ADB socket, so a leaked token can't
+mint itself a longer life or a shell. Issuing and revoking are audited
+(`token.create`, `token.revoke`). A user keeps at most 50. This supersedes
+the stateless-token plan of Phase 4.8.
+
+**Consequences.** Other auth modes have no access tokens; header mode can
+pass tokens through its proxy only if that proxy lets `Authorization` reach
+the api, and anonymous or password identities are random names a token
+can't sensibly bind to. A lost database loses the tokens, which is safe:
+they stop working. MCP's scopes extend the same table when it lands.

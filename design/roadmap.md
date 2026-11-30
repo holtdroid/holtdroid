@@ -186,7 +186,8 @@ use DevTools and publish ports. Off by default (`mcp.enabled`); when off,
 nothing is mounted and the UI shows nothing. Needs a decision entry first.
 
 - [ ] Decide the shape (decisions.md). Proposal: a remote MCP endpoint in the api (`/mcp`, Streamable HTTP, official `modelcontextprotocol/go-sdk`) for platform tools, plus a local `holtdroid mcp` stdio command for things that need the user's machine (adb/port tunnels via the SSH gateway)
-- [ ] Auth for non-browser clients: personal access tokens (signed, scoped, expiring, stateless like the cookie — decision #17), issued and revoked from the UI; MCP OAuth flow against the existing OIDC mode as a follow-up
+- [x] Auth for non-browser clients: access tokens in the users mode, issued and revoked on the Account page (decision #197, supersedes the stateless plan)
+- [ ] MCP scopes on access tokens and the MCP OAuth flow against the existing OIDC mode
 - [ ] Platform tools: `artifacts_list`, `session_launch` (artifact, location, proxy on/off), `sessions_list`, `session_status`, `session_stop`, `session_extend`, `location_set`, `clipboard_get/set`, `proxy_toggle`, `proxy_flows`; all through the existing UI API rules (limits, ownership, admin)
 - [ ] Device tools via [mobile-mcp](https://github.com/mobile-next/mobile-mcp): either run it next to the agent in the session image and proxy its MCP through `/s/{provider}/{id}/mcp/mobile`, or have `holtdroid mcp` spawn it locally against `adb` tunnelled through the SSH gateway (Phase 4.5). Pick one in the decision (in-session avoids local Node/adb on the user's machine)
 - [ ] DevTools tools via [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) pointed at the agent's CDP proxy (`--browserUrl`), one per selected WebView target; same in-session vs local choice
@@ -195,6 +196,23 @@ nothing is mounted and the UI shows nothing. Needs a decision entry first.
 - [ ] UI: "Connect your AI agent" page with tokens and copyable client configs
 - [ ] Tests: MCP round-trip with the go-sdk client against `holtdroid dev` (fake provider), token scopes and expiry
 - [ ] Docs page "AI agents (MCP)"
+
+## Phase 4.14 — WebDriver gateway (decision #196)
+
+Selenium/Selenide suites drive Chrome, Holtdroid WebView or an app's WebView
+on Holtdroid devices through `/wd/hub`, with Selenium DevTools, VPN
+locations, emulated networks, DNS and connections. Off by default
+(`webdriver.enabled`). Design: [webdriver.md](webdriver.md).
+
+- [x] Decisions #196 and #197; access tokens with the `api` and `webdriver` scopes, Bearer and Basic
+- [ ] Agent: chromedriver by major from `/internal/chromedriver/{major}` (Chrome for Testing, cached in storage), `POST`/`DELETE /v1/webdriver`, `/webdriver/*` proxy, `target: chrome`
+- [ ] api: `/wd/hub/status`, `/wd/hub/session` (launch, wait for `ready`, `startTimeout`, queue), command proxy with the encoded session id, activity, stop on `DELETE`, `webdriver` scope check; fake agent WebDriver; tests in `api_test.go`
+- [ ] Manual check: Selenium Java against a Chromium build on the cluster
+- [ ] `se:cdp`: browser-level CDP in the agent (`/json/version`, `/json/list`, `/devtools/{socket}/browser`), browser shim for WebViews without a browser target, signed `/wd/cdp/{token}`
+- [ ] `target: webview` (Holtdroid WebView presets and settings through `am start`) and `target: app` (`androidUseRunningApp`, processes); checked on Holtdroid WebView and an app under Frida
+- [ ] Extensions under `/wd/hub/session/{sid}/holtdroid/`: network, location, conditions, DNS, connections, device, screenshot, ui, clipboard, markers; agent `GET /v1/dns/log` and `/v1/connections/log`; launch-time `network`, `region`, `dns`, `device`, `name`
+- [ ] Docs page "WebDriver (Selenium)" in three languages with a Java example; contracts.md, architecture.md
+- [ ] Integration in the first consumer's suite
 
 ## Phase 4.9 — Audit log and telemetry
 

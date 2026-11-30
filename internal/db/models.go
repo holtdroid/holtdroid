@@ -8,6 +8,17 @@ import (
 	"time"
 )
 
+type AccessToken struct {
+	ID         string
+	UserID     string
+	TokenHash  []byte
+	Name       string
+	Scopes     string
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
+}
+
 type DnsPreset struct {
 	ID        string
 	Owner     string

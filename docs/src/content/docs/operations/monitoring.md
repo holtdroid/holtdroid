@@ -177,6 +177,8 @@ while their regular logs go to stderr. Every audit line has
 | `invite.delete`            | `invite`                                                      | An admin revoked an invite link                                                                                           |
 | `passkey.add`              | `user`                                                        | A user added a passkey                                                                                                    |
 | `passkey.delete`           | `user`                                                        | A user or an admin removed a passkey                                                                                      |
+| `token.create`             | `token`, `name`, `scopes`, `expires`                          | A user created an access token                                                                                            |
+| `token.revoke`             | `token`, `name`, `scopes`, `expires`                          | A user revoked an access token                                                                                            |
 
 Session actions are also kept in the api's
 [database](/configuration/database/).

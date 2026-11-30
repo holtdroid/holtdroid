@@ -40,7 +40,19 @@ type Identity struct {
 	Groups  []string `json:"groups"`
 	Admin   bool     `json:"admin"`
 	Pending bool     `json:"pending,omitempty" doc:"Signed up in the users mode and waiting for an admin to give them a role"`
+	Scopes  []string `json:"-"`
 }
+
+// TokenPrefix starts every access token, so secret scanners and the
+// dispatcher can tell them from other bearer tokens.
+const TokenPrefix = "hd_"
+
+const (
+	ScopeAPI       = "api"
+	ScopeWebDriver = "webdriver"
+)
+
+var Scopes = []string{ScopeAPI, ScopeWebDriver}
 
 // Directory resolves users of the users mode, whose role and existence live
 // in the api's database rather than in the session cookie.
@@ -135,20 +147,39 @@ type Authenticator struct {
 
 	OnSignIn  func(ctx context.Context, method string, id Identity, err error)
 	Directory Directory
-	// Bearer resolves an Authorization: Bearer token, for clients that
-	// don't hold a session cookie (the holtdroid client). Nil turns
-	// bearer tokens off.
-	Bearer func(token string) (Identity, error)
+	// Bearer resolves a token from Authorization: Bearer, or an access token
+	// sent as the password of HTTP Basic, for clients that don't hold a
+	// session cookie. Nil turns tokens off.
+	Bearer func(ctx context.Context, token string) (Identity, error)
+}
+
+func requestToken(r *http.Request) (string, bool) {
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return strings.TrimSpace(token), true
+	}
+	if _, password, ok := r.BasicAuth(); ok && strings.HasPrefix(password, TokenPrefix) {
+		return password, true
+	}
+	return "", false
 }
 
 func (a *Authenticator) bearer(r *http.Request) (Identity, bool, error) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token, ok := requestToken(r)
 	if !ok || a.Bearer == nil {
 		return Identity{}, false, nil
 	}
-	id, err := a.Bearer(strings.TrimSpace(token))
+	id, err := a.Bearer(r.Context(), token)
+	if errors.Is(err, ErrForbidden) {
+		return Identity{User: id.User}, true, err
+	}
 	if err != nil {
 		return Identity{}, true, ErrUnauthenticated
+	}
+	if a.cfg.Mode == ModeUsers {
+		if id.Groups == nil {
+			id.Groups = []string{}
+		}
+		return id, true, nil
 	}
 	id, err = a.authorize(id)
 	return id, true, err

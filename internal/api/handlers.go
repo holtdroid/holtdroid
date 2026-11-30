@@ -244,6 +244,7 @@ func (s *Server) register(api huma.API) {
 	s.registerAudit(api)
 	s.registerStats(api)
 	s.registerUsers(api)
+	s.registerTokens(api)
 	s.registerAppData(api)
 	s.registerRecordings(api)
 	s.registerReferences(api)

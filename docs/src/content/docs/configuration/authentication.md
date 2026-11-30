@@ -193,8 +193,9 @@ hd users create --email bot@example.com --name "CI bot" --max-sessions 0
 hd users session --email bot@example.com        # a session cookie value
 ```
 
-`create` adds a user without a passkey, such as a bot or an AI agent, which
-then calls the API with a cookie from `session`:
+`create` adds a user without a passkey, such as a bot or an AI agent. It can
+call the API with a cookie from `session`, though an
+[access token](#access-tokens) is easier to rotate:
 
 ```sh
 curl -b "holtdroid_session=$(hd users session --email bot@example.com)" \
@@ -211,6 +212,34 @@ when the user is in one of `auth.adminGroups`. `allowedDomains` applies to
 SSO sign-ups too. After that the role comes from the Users page, not from the
 provider's groups.
 
+### Access tokens
+
+Test runs, CI jobs and scripts call Holtdroid without a browser. Under
+**Account and passkeys → Access tokens** a user creates a token with a name,
+scopes and an expiry (30, 90 or 365 days, or never). The token (`hd_…`) is
+shown once; Holtdroid keeps only its hash.
+
+| Scope       | What the token reaches                                          |
+| ----------- | --------------------------------------------------------------- |
+| `api`       | The portal API (`/api/`) and live sessions (`/s/`), as the user |
+| `webdriver` | The WebDriver endpoint (`/wd/`) for Selenium and Selenide tests |
+
+Send it as a bearer token, or as the password of HTTP Basic with any user
+name, which is how Selenium sends credentials written into the hub URL:
+
+```sh
+curl -H "Authorization: Bearer $HOLTDROID_TOKEN" https://android.example.com/api/v1/sessions
+curl -u "ci:$HOLTDROID_TOKEN" https://android.example.com/api/v1/sessions
+```
+
+A token acts with the user's current role, so taking the role away or
+deleting the user stops it at once, and so does revoking it. Whatever its
+scopes, a token can't open account settings (passkeys, other tokens),
+create enrollment codes for computers, or open the ADB shell in the browser.
+A user keeps at most 50 tokens. Creating and revoking one are
+[audit events](/operations/monitoring/#audit-log). Other sign-in modes
+have no access tokens.
+
 ### Limits
 
 Every user has five limits. An admin can set them per user on the Users page;
@@ -226,7 +255,8 @@ without one uses the server-wide setting.
 | `referencesQuota` | `pixelPerfect.quota`  | Storage for the user's Pixel perfect references; 0 for no limit |
 | `mediaQuota`      | `media.quota`         | Storage for the user's media library; 0 for no limit            |
 
-Deleting a user signs them out at once and removes their passkeys. Devices
+Deleting a user signs them out at once and removes their passkeys and access
+tokens. Devices
 they run keep going until stopped or reaped, and their recordings, app data
 and references stay until they expire; their media library stays until an
 admin deletes it from the storage.

@@ -223,7 +223,9 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 		if s.ca, err = newConnectCA(ctx, s); err != nil {
 			return nil, err
 		}
-		s.auth.Bearer = s.bearerIdentity
+	}
+	if s.ca != nil || s.users != nil {
+		s.auth.Bearer = s.tokenIdentity
 	}
 	s.auth.OnSignIn = s.signedIn
 	s.activity = newActivity(s.now)
@@ -365,7 +367,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/shared/{token}/export", s.serveRecordingExport)
 	mux.Handle("/", s.uiHandler())
 
-	protected := s.auth.Middleware(mux)
+	protected := s.auth.Middleware(tokenScopes(mux))
 	optional := s.auth.Optional(mux)
 	return audit.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path

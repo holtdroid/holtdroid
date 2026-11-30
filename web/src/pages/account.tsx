@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useReferences } from "@/api/queries"
+import { AccessTokensSection } from "@/components/access-tokens"
 import { FigmaTokenSection } from "@/components/figma-token"
 import { ListPanel, PageHeader, Panel, SectionLabel } from "@/components/page"
 import { UserAvatar } from "@/components/user-avatar"
@@ -44,7 +45,10 @@ export function AccountPage() {
   return (
     <div className="h-full overflow-y-auto pb-(--dock-space)">
       <div className="mx-auto grid max-w-3xl content-start gap-6 p-4 lg:px-8 lg:py-7">
-        <PageHeader title="Account" description="Your profile, the passkeys you sign in with and your Figma token." />
+        <PageHeader
+          title="Account"
+          description="Your profile, the passkeys you sign in with, access tokens for tests and your Figma token."
+        />
         {account.isError && (
           <Alert variant="destructive">
             <AlertDescription>Could not load your account: {account.error.message}</AlertDescription>
@@ -91,6 +95,7 @@ export function AccountPage() {
                 doesn&apos;t lock you out. If it does, an admin can send you a recovery link.
               </p>
             </section>
+            <AccessTokensSection now={now} />
             {references.data?.enabled && (
               <section className="grid gap-3">
                 <div className="grid gap-1">

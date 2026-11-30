@@ -73,6 +73,8 @@ const (
 	InviteDelete      Action = "invite.delete"
 	PasskeyAdd        Action = "passkey.add"
 	PasskeyDelete     Action = "passkey.delete"
+	TokenCreate       Action = "token.create"
+	TokenRevoke       Action = "token.revoke"
 	AppUpdate         Action = "app.update"
 	FrontendDelete    Action = "devtools.frontend.delete"
 )
@@ -81,7 +83,7 @@ var Actions = []Action{
 	SignIn, SignOut, SessionLaunch, SessionStop, SessionReap, SessionExtend, SessionInstall, SessionLocation,
 	SessionClipboard, ArtifactUpload, ArtifactUpdate, ArtifactDelete, ArtifactDownload, SSHEnroll, SSHConnect, SSHDisconnect, SSHTunnel,
 	ADBConnect, ADBDisconnect, AuditExport, Maintenance, UserSignUp, UserCreate, UserUpdate, UserDelete, UserRecovery, InviteCreate, InviteDelete,
-	PasskeyAdd, PasskeyDelete, AppUpdate,
+	PasskeyAdd, PasskeyDelete, TokenCreate, TokenRevoke, AppUpdate,
 }
 
 type Result string

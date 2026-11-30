@@ -7,7 +7,7 @@ sidebar:
 
 The api keeps a small SQL database: session events and, in the
 [`users` auth mode](/configuration/authentication/#users-and-passkeys),
-users, passkeys and invite links, everyone's saved
+users, passkeys, access tokens and invite links, everyone's saved
 [DNS rewrite sets](/session-tools/dns/#saved-sets) and backends for
 [network regions](/configuration/emulator/#regions), and the last
 [route measured](/configuration/emulator/#the-sessions-route)

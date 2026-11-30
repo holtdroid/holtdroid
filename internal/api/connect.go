@@ -301,6 +301,9 @@ func (s *Server) issueCredentials(ctx context.Context, claims connectClaims, key
 // bearerIdentity lets a connect client use the API as its user with the
 // access token from its last refresh.
 func (s *Server) bearerIdentity(token string) (auth.Identity, error) {
+	if s.ca == nil {
+		return auth.Identity{}, auth.ErrUnauthenticated
+	}
 	claims, err := s.ca.parse(token, audienceAccess, s.now())
 	if err != nil {
 		return auth.Identity{}, err

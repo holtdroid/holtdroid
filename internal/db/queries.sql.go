@@ -66,6 +66,17 @@ func (q *Queries) AddSessionEvent(ctx context.Context, arg AddSessionEventParams
 	return err
 }
 
+const countAccessTokens = `-- name: CountAccessTokens :one
+SELECT COUNT(*) FROM access_tokens WHERE user_id = ?
+`
+
+func (q *Queries) CountAccessTokens(ctx context.Context, userID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAccessTokens, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countAdmins = `-- name: CountAdmins :one
 SELECT COUNT(*) FROM users WHERE role = 'admin'
 `
@@ -97,6 +108,34 @@ func (q *Queries) CountPasskeys(ctx context.Context, userID string) (int64, erro
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createAccessToken = `-- name: CreateAccessToken :exec
+INSERT INTO access_tokens (id, user_id, token_hash, name, scopes, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type CreateAccessTokenParams struct {
+	ID        string
+	UserID    string
+	TokenHash []byte
+	Name      string
+	Scopes    string
+	CreatedAt time.Time
+	ExpiresAt *time.Time
+}
+
+func (q *Queries) CreateAccessToken(ctx context.Context, arg CreateAccessTokenParams) error {
+	_, err := q.db.ExecContext(ctx, createAccessToken,
+		arg.ID,
+		arg.UserID,
+		arg.TokenHash,
+		arg.Name,
+		arg.Scopes,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
 }
 
 const createDNSPreset = `-- name: CreateDNSPreset :exec
@@ -189,6 +228,23 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 	return err
 }
 
+const deleteAccessToken = `-- name: DeleteAccessToken :execrows
+DELETE FROM access_tokens WHERE id = ? AND user_id = ?
+`
+
+type DeleteAccessTokenParams struct {
+	ID     string
+	UserID string
+}
+
+func (q *Queries) DeleteAccessToken(ctx context.Context, arg DeleteAccessTokenParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAccessToken, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteBootstrapInvites = `-- name: DeleteBootstrapInvites :exec
 DELETE FROM invites WHERE kind = 'bootstrap'
 `
@@ -272,6 +328,26 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getAccessTokenByHash = `-- name: GetAccessTokenByHash :one
+SELECT id, user_id, token_hash, name, scopes, created_at, expires_at, last_used_at FROM access_tokens WHERE token_hash = ?
+`
+
+func (q *Queries) GetAccessTokenByHash(ctx context.Context, tokenHash []byte) (AccessToken, error) {
+	row := q.db.QueryRowContext(ctx, getAccessTokenByHash, tokenHash)
+	var i AccessToken
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.TokenHash,
+		&i.Name,
+		&i.Scopes,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+	)
+	return i, err
 }
 
 const getDNSPreset = `-- name: GetDNSPreset :one
@@ -468,6 +544,42 @@ func (q *Queries) GetUserByHandle(ctx context.Context, handle []byte) (User, err
 		&i.MediaQuota,
 	)
 	return i, err
+}
+
+const listAccessTokens = `-- name: ListAccessTokens :many
+SELECT id, user_id, token_hash, name, scopes, created_at, expires_at, last_used_at FROM access_tokens WHERE user_id = ? ORDER BY created_at DESC, rowid DESC
+`
+
+func (q *Queries) ListAccessTokens(ctx context.Context, userID string) ([]AccessToken, error) {
+	rows, err := q.db.QueryContext(ctx, listAccessTokens, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccessToken
+	for rows.Next() {
+		var i AccessToken
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.TokenHash,
+			&i.Name,
+			&i.Scopes,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDNSPresets = `-- name: ListDNSPresets :many
@@ -825,6 +937,20 @@ type RenameUserParams struct {
 
 func (q *Queries) RenameUser(ctx context.Context, arg RenameUserParams) error {
 	_, err := q.db.ExecContext(ctx, renameUser, arg.Name, arg.ID)
+	return err
+}
+
+const touchAccessToken = `-- name: TouchAccessToken :exec
+UPDATE access_tokens SET last_used_at = ? WHERE id = ?
+`
+
+type TouchAccessTokenParams struct {
+	LastUsedAt *time.Time
+	ID         string
+}
+
+func (q *Queries) TouchAccessToken(ctx context.Context, arg TouchAccessTokenParams) error {
+	_, err := q.db.ExecContext(ctx, touchAccessToken, arg.LastUsedAt, arg.ID)
 	return err
 }
 

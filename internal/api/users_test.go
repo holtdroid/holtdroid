@@ -214,3 +214,77 @@ func TestUsersMode(t *testing.T) {
 	newBob.expect(newBob.do(http.MethodGet, "/api/v1/admin/users", nil), http.StatusUnauthorized)
 	carol.expect(carol.do(http.MethodGet, "/api/v1/admin/users", nil), http.StatusForbidden)
 }
+
+func TestAccessTokens(t *testing.T) {
+	h := newUsersHarness(t)
+	link, _, err := h.srv.users.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := h.browser()
+	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
+		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+
+	ada.expect(ada.do(http.MethodPost, tokensPath, map[string]any{"name": "CI", "scopes": []string{"nope"}, "expiresInDays": 30}), http.StatusUnprocessableEntity)
+	full := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{"name": "CI", "scopes": []string{"webdriver", "api"}, "expiresInDays": 30}))
+	if !strings.HasPrefix(full.Secret, auth.TokenPrefix) || strings.Join(full.Token.Scopes, ",") != "api,webdriver" ||
+		full.Token.ExpiresAt == nil || full.Token.ExpiresAt.Sub(h.clock.Now()) != 30*24*time.Hour {
+		t.Fatalf("created = %+v", full)
+	}
+	wd := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{"name": "Selenium", "scopes": []string{"webdriver"}, "expiresInDays": 0}))
+	if wd.Token.ExpiresAt != nil {
+		t.Fatalf("never-expiring token has expiresAt %v", wd.Token.ExpiresAt)
+	}
+
+	call := func(method, path, authz string) int {
+		r := httptest.NewRequest(method, path, nil)
+		if authz != "" {
+			r.Header.Set("Authorization", authz)
+		}
+		rec := httptest.NewRecorder()
+		h.handler.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	basic := func(secret string) string {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.SetBasicAuth("ci", secret)
+		return r.Header.Get("Authorization")
+	}
+	for _, c := range []struct {
+		name, method, path, authz string
+		want                      int
+	}{
+		{"bearer", http.MethodGet, "/api/v1/sessions", "Bearer " + full.Secret, http.StatusOK},
+		{"basic", http.MethodGet, "/api/v1/sessions", basic(full.Secret), http.StatusOK},
+		{"admin role from the directory", http.MethodGet, "/api/v1/admin/users", "Bearer " + full.Secret, http.StatusOK},
+		{"basic without the prefix is not a token", http.MethodGet, "/api/v1/sessions", basic("password"), http.StatusUnauthorized},
+		{"unknown token", http.MethodGet, "/api/v1/sessions", "Bearer " + auth.TokenPrefix + "nope", http.StatusUnauthorized},
+		{"account is cookie only", http.MethodGet, "/api/v1/account", "Bearer " + full.Secret, http.StatusForbidden},
+		{"tokens are cookie only", http.MethodPost, tokensPath, "Bearer " + full.Secret, http.StatusForbidden},
+		{"enrollment codes are cookie only", http.MethodPost, "/api/v1/connect/codes", "Bearer " + full.Secret, http.StatusForbidden},
+		{"no browser ADB", http.MethodGet, "/s/fake/abc/adb", "Bearer " + full.Secret, http.StatusForbidden},
+		{"webdriver scope has no API", http.MethodGet, "/api/v1/sessions", "Bearer " + wd.Secret, http.StatusForbidden},
+		{"webdriver scope has no session proxy", http.MethodGet, "/s/fake/abc/v1/state", "Bearer " + wd.Secret, http.StatusForbidden},
+	} {
+		if got := call(c.method, c.path, c.authz); got != c.want {
+			t.Errorf("%s: %s %s = %d, want %d", c.name, c.method, c.path, got, c.want)
+		}
+	}
+
+	list := decode[AccessTokens](t, ada.do(http.MethodGet, tokensPath, nil))
+	if len(list.Items) != 2 || list.Items[0].ID != wd.Token.ID || list.Items[1].LastUsedAt == nil {
+		t.Fatalf("tokens = %+v", list.Items)
+	}
+
+	h.clock.Advance(31 * 24 * time.Hour)
+	if got := call(http.MethodGet, "/api/v1/sessions", "Bearer "+full.Secret); got != http.StatusUnauthorized {
+		t.Fatalf("expired token: %d", got)
+	}
+	ada.expect(ada.do(http.MethodDelete, tokensPath+"/"+full.Token.ID, nil), http.StatusNoContent)
+	ada.expect(ada.do(http.MethodDelete, tokensPath+"/"+full.Token.ID, nil), http.StatusNotFound)
+
+	events := decode[AuditPage](t, ada.do(http.MethodGet, "/api/v1/admin/audit/events?action=token.revoke", nil))
+	if len(events.Items) != 1 || events.Items[0].Details["token"] != full.Token.ID {
+		t.Fatalf("revoke events = %+v", events.Items)
+	}
+}

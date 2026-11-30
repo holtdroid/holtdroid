@@ -70,6 +70,41 @@ export interface paths {
         patch: operations["renamePasskey"];
         trace?: never;
     };
+    "/api/v1/account/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's access tokens in the users mode, newest first. Not reachable with an access token. */
+        get: operations["listAccessTokens"];
+        put?: never;
+        /** @description Issues an access token for clients without a browser (WebDriver, CI). It acts as the caller within its scopes: `api` for the portal API and the session proxy, `webdriver` for `/wd/`. 422 past 50 tokens. */
+        post: operations["createAccessToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Revokes one of the caller's access tokens; it stops working at once. */
+        delete: operations["revokeAccessToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/adb": {
         parameters: {
             query?: never;
@@ -1529,6 +1564,31 @@ export interface components {
             since: string;
             user: string;
         };
+        AccessToken: {
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description absent for a token that never expires
+             */
+            expiresAt?: string;
+            id: string;
+            /**
+             * Format: date-time
+             * @description updated at most hourly
+             */
+            lastUsedAt?: string;
+            name: string;
+            scopes: ("api" | "webdriver")[];
+        };
+        AccessTokenCreated: {
+            /** @description the token itself, shown only in this response */
+            secret: string;
+            token: components["schemas"]["AccessToken"];
+        };
+        AccessTokens: {
+            items: components["schemas"]["AccessToken"][];
+        };
         Account: {
             passkeys: components["schemas"]["Passkey"][];
             user: components["schemas"]["UserView"];
@@ -1872,6 +1932,16 @@ export interface components {
             Secure: boolean;
             Unparsed: string[];
             Value: string;
+        };
+        CreateAccessTokenRequest: {
+            /**
+             * Format: int64
+             * @description 0 never expires
+             * @enum {integer}
+             */
+            expiresInDays: 0 | 30 | 90 | 365;
+            name: string;
+            scopes: ("api" | "webdriver")[];
         };
         CreateInviteRequest: {
             domains?: string[];
@@ -4330,6 +4400,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Account"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listAccessTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessTokens"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccessTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessTokenCreated"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

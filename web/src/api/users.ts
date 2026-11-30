@@ -18,12 +18,16 @@ export type EffectiveLimits = Schemas["EffectiveLimits"]
 export type Invite = Schemas["Invite"]
 export type InviteInfo = Schemas["InviteInfo"]
 export type Passkey = Schemas["Passkey"]
+export type AccessToken = Schemas["AccessToken"]
+export type AccessTokenScope = AccessToken["scopes"][number]
+export type NewAccessToken = Schemas["CreateAccessTokenRequest"]
 export type Role = UserView["role"]
 
 export const roleLabel: Record<Role, string> = { admin: "Admin", user: "User", "": "Waiting for approval" }
 
 const userKeys = {
   account: ["account"] as const,
+  tokens: ["account", "tokens"] as const,
   users: ["admin", "users"] as const,
   user: (id: string) => ["admin", "users", id] as const,
   invites: ["admin", "invites"] as const,
@@ -122,6 +126,26 @@ export function useDeletePasskey() {
   return useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/passkeys/{id}", { params: { path: { id } } })),
     onSuccess: (account) => qc.setQueryData(userKeys.account, account),
+  })
+}
+
+export function useAccessTokens() {
+  return useQuery({ queryKey: userKeys.tokens, queryFn: () => unwrap(api.GET("/api/v1/account/tokens")) })
+}
+
+export function useCreateAccessToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: NewAccessToken) => unwrap(api.POST("/api/v1/account/tokens", { body })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: userKeys.tokens }),
+  })
+}
+
+export function useRevokeAccessToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/tokens/{id}", { params: { path: { id } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: userKeys.tokens }),
   })
 }
 
