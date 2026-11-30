@@ -7,7 +7,7 @@ sidebar:
 
 To the right of a session's screen is the tools card with a row of
 underlined tabs. Each one looks at the device or the app from another side.
-DevTools, MITM, Logcat, DNS, Routes, Files, Terminal and Pixel perfect are in
+DevTools, MITM, Logcat, DNS, Routes, Files, Terminal, Deep link and Pixel perfect are in
 the row; WebSockets and Cache are under **More** at its end, and the one picked
 from there joins the row while it is open. Tabs stay open in the background
 while you look at another one, so DevTools keeps its state and the terminal
@@ -29,8 +29,9 @@ the **Network** row of the Device panel on the left opens them in a picker.
 | [**Logcat**](/session-tools/logcat/)               | the device's log, with the app's lines and crashes                                  | when the session has ADB                                                      |
 | [**Files**](/session-tools/files/)                 | the app's private data and the shared storage                                       | when the session has ADB                                                      |
 | [**Terminal**](/session-tools/terminal/)           | a shell on the device                                                               | when the session has ADB and the device a shell                               |
+| **Deep link**                                      | open custom-scheme and `https://` links on the device, with browser history         | when the session has ADB                                                      |
 
-Logcat, Files and Terminal talk to the device over ADB straight from your
+Logcat, Files, Terminal and Deep link talk to the device over ADB straight from your
 browser (see [ADB tools](/concepts/adb/)). The connection opens
 when you first open one of them; if it drops, the tab offers **Reconnect**.
 

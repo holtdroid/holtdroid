@@ -145,7 +145,7 @@ export const bento: Tile[] = [
   },
   {
     title: "One-click launch, deep links",
-    text: "⚡ repeats your last launch. In a session, the App row opens deep links, grants permissions and clears data.",
+    text: "⚡ repeats your last launch. In a session, the Deep link tab opens links and the App row grants permissions and clears data.",
     href: "/guides/first-steps/quick-launch/",
     size: "s",
     vignette: "quick",

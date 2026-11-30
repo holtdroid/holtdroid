@@ -24,7 +24,16 @@ export type Panel =
 
 export type DeviceTab = "environment" | "media" | "app"
 
-export type Tab = "devtools" | "pixel-perfect" | "mitm" | "dns" | "routes" | "logcat" | "files" | "terminal"
+export type Tab =
+  | "devtools"
+  | "pixel-perfect"
+  | "mitm"
+  | "dns"
+  | "routes"
+  | "logcat"
+  | "files"
+  | "terminal"
+  | "deep-link"
 
 export type StartState =
   | "provisioning"

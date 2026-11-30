@@ -13,6 +13,7 @@ import {
   ArrowUpIcon,
   ChevronRightIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FileIcon,
   FileTextIcon,
   FolderIcon,
@@ -27,6 +28,7 @@ import {
 import type { CSSProperties, ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import type { PortalState, Tab } from "../types"
 import { frames, locationOf, logLines, networkProfiles, requests } from "./data"
@@ -47,6 +49,7 @@ const tabs: [Tab, string, LucideIcon][] = [
   ["logcat", "Logcat", SquareTerminalIcon],
   ["files", "Files", FolderIcon],
   ["terminal", "Terminal", TerminalIcon],
+  ["deep-link", "Deep link", ExternalLinkIcon],
 ]
 
 export function ToolTabs({ s }: { s: PortalState }) {
@@ -77,6 +80,7 @@ export function ToolTabs({ s }: { s: PortalState }) {
         {s.tab === "logcat" && <Logcat s={s} />}
         {s.tab === "files" && <Files s={s} />}
         {s.tab === "terminal" && <Terminal />}
+        {s.tab === "deep-link" && <DeepLink s={s} />}
         {s.tab === "pixel-perfect" && <PixelPerfect s={s} />}
         {s.tab === "dns" && <Dns s={s} />}
         {s.tab === "routes" && <Routes s={s} />}
@@ -427,6 +431,48 @@ function Terminal() {
       <div>package:com.example.pinecone</div>
       <div>
         <span className="text-emerald-400">redroid:/ $</span> <span className="animate-pulse">▋</span>
+      </div>
+    </div>
+  )
+}
+
+function DeepLink({ s }: { s: PortalState }) {
+  return (
+    <div className="bg-background flex h-full flex-col">
+      <div className="flex shrink-0 flex-col gap-2.5 border-b p-3">
+        <div className="flex items-center gap-2">
+          <div
+            data-g="deeplink"
+            className={cn(
+              "border-input bg-muted flex h-8 min-w-0 flex-1 items-center rounded-[10px] border px-3 font-mono text-xs",
+              !s.deeplink && "text-muted-foreground",
+            )}
+          >
+            <span className="truncate">{s.deeplink || "myapp://checkout?id=42 or https://…"}</span>
+          </div>
+          <Button data-g="deeplink-open">
+            <ExternalLinkIcon />
+            Open
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <Switch checked size="sm" />
+          <span className="text-foreground font-medium">Only in this app</span>
+          <span className="text-muted-foreground">Sends the link to com.example.pinecone</span>
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3">
+        <section className="grid gap-1.5">
+          <h4 className="text-muted-foreground text-xs font-medium">Recent</h4>
+          <ul className="divide-y rounded-lg border text-sm">
+            {["pinecone://product/cedar-cone", "pinecone://cart", "https://shop.example.com/deals"].map((h) => (
+              <li key={h} className="flex items-center gap-2 px-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs">{h}</span>
+                <ExternalLinkIcon className="text-muted-foreground size-3.5 shrink-0" />
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </div>
   )

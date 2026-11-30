@@ -8,16 +8,14 @@ import {
   MemoryStickIcon,
   DatabaseIcon,
   EraserIcon,
-  ExternalLinkIcon,
   MoonStarIcon,
   OctagonXIcon,
   PackageIcon,
   PlayIcon,
   RotateCcwIcon,
   ShieldIcon,
-  XIcon,
 } from "lucide-react"
-import { type ReactNode, useMemo, useState } from "react"
+import { type ReactNode, useMemo } from "react"
 import { toast } from "sonner"
 import { agentClient, type Metrics, type SessionView, unwrap } from "@/api/client"
 import { useAppData, useSaveAppData } from "@/api/queries"
@@ -40,17 +38,6 @@ import { run, shq } from "@/lib/adb"
 import { bucketNames, parsePackage, permissionLabel, standbyBuckets } from "@/lib/android"
 import { formatBytes } from "@/lib/format"
 import { level } from "@/lib/thermal"
-
-const historyKey = "holtdroid.deepLinks"
-
-function loadHistory(): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(historyKey) ?? "[]")
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []
-  } catch {
-    return []
-  }
-}
 
 function errorText(e: unknown) {
   return e instanceof Error ? e.message : String(e)
@@ -307,8 +294,6 @@ function AppDetails({ adb, pkg }: { adb: Adb; pkg: string }) {
         />
       </section>
 
-      <DeepLinks adb={adb} pkg={pkg} />
-
       <Section title="Permissions">
         {i?.permissions.length === 0 && (
           <p className="rounded-md bg-muted px-4 py-2.5 text-xs text-muted-foreground">
@@ -357,94 +342,6 @@ function AppDetails({ adb, pkg }: { adb: Adb; pkg: string }) {
         </Note>
       </section>
     </>
-  )
-}
-
-function DeepLinks({ adb, pkg }: { adb: Adb; pkg: string }) {
-  const [url, setUrl] = useState("")
-  const [inApp, setInApp] = useState(true)
-  const [history, setHistory] = useState(loadHistory)
-  const [result, setResult] = useState<string | null>(null)
-
-  const remember = (next: string[]) => {
-    setHistory(next)
-    try {
-      localStorage.setItem(historyKey, JSON.stringify(next))
-    } catch {
-      return
-    }
-  }
-
-  const open = useMutation({
-    mutationFn: (link: string) =>
-      run(adb, `am start -W -a android.intent.action.VIEW -d ${shq(link)}${inApp ? ` ${shq(pkg)}` : ""}`),
-    onSuccess: (out, link) => {
-      setResult(out.trim())
-      remember([link, ...history.filter((h) => h !== link)].slice(0, 8))
-    },
-    onError: (e) => setResult(errorText(e)),
-  })
-
-  return (
-    <section className="grid gap-2">
-      <h4 className="px-1 text-xs font-medium text-muted-foreground">Deep link</h4>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (url.trim()) open.mutate(url.trim())
-        }}
-      >
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="myapp://checkout?id=42 or https://…"
-          aria-label="Link to open"
-          className="h-10 min-w-0 flex-1 rounded-full bg-muted px-4 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-        />
-        <ShadeButton primary type="submit" disabled={open.isPending || !url.trim()}>
-          <ExternalLinkIcon />
-          Open
-        </ShadeButton>
-      </form>
-      <Tile
-        icon={AppWindowIcon}
-        label="Only in this app"
-        status={inApp ? "The link goes to this app" : "Android picks the app, as a tap would"}
-        on={inApp}
-        wide
-        onClick={() => setInApp(!inApp)}
-      />
-      {history.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {history.map((h) => (
-            <span key={h} className="inline-flex max-w-full items-center rounded-full bg-muted text-xs">
-              <button
-                type="button"
-                className="truncate py-1.5 pl-3 font-mono text-foreground hover:text-foreground"
-                onClick={() => setUrl(h)}
-                title={h}
-              >
-                {h}
-              </button>
-              <button
-                type="button"
-                aria-label={`Forget ${h}`}
-                className="px-2 text-muted-foreground hover:text-foreground"
-                onClick={() => remember(history.filter((x) => x !== h))}
-              >
-                <XIcon className="size-3" />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-      {result && (
-        <pre className="overflow-x-auto rounded-2xl bg-muted p-3 text-xs whitespace-pre-wrap text-muted-foreground">
-          {result}
-        </pre>
-      )}
-    </section>
   )
 }
 

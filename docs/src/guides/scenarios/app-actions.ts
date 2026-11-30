@@ -4,13 +4,13 @@ export default {
   initial: { page: "session", sessions: 1, deviceTab: "app" },
   steps: [
     {
-      target: "w-app",
+      target: "tab-deep-link",
       action: "click",
-      set: { panel: "app" },
+      set: { tab: "deep-link" },
       text: {
-        en: "Open the App row on the App tab of the Device panel. Everything you'd normally do with adb commands is here as buttons.",
-        ru: "Раскройте строку App на вкладке App панели Device. Всё, что обычно делают командами adb, здесь собрано в кнопки.",
-        uk: "Розгорніть рядок App на вкладці App панелі Device. Усе, що зазвичай роблять командами adb, тут зібрано в кнопки.",
+        en: "Open the Deep link tab on the right to send links straight to the app, no adb commands needed.",
+        ru: "Откройте вкладку Deep link справа, чтобы отправлять ссылки прямо в приложение, без команд adb.",
+        uk: "Відкрийте вкладку Deep link праворуч, щоб надсилати посилання просто в застосунок, без команд adb.",
       },
     },
     {
@@ -28,6 +28,16 @@ export default {
         en: "Open sends it to the device, as if the user tapped the link. Links you opened are remembered in your browser for next time.",
         ru: "Open отправляет ссылку на устройство, как будто пользователь по ней нажал. Открытые ссылки запоминаются в вашем браузере на следующий раз.",
         uk: "Open надсилає посилання на пристрій, ніби користувач на нього натиснув. Відкриті посилання запам'ятовуються у вашому браузері на наступний раз.",
+      },
+    },
+    {
+      target: "w-app",
+      action: "click",
+      set: { panel: "app" },
+      text: {
+        en: "Open the App row on the App tab of the Device panel for permissions and app actions.",
+        ru: "Раскройте строку App на вкладке App панели Device — там разрешения и действия с приложением.",
+        uk: "Розгорніть рядок App на вкладці App панелі Device — там дозволи та дії із застосунком.",
       },
     },
     {

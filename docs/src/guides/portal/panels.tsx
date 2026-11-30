@@ -7,7 +7,6 @@ import {
   CameraIcon,
   ClipboardPasteIcon,
   CopyIcon,
-  ExternalLinkIcon,
   FileArchiveIcon,
   GlobeIcon,
   LanguagesIcon,
@@ -323,26 +322,6 @@ function AppPanel({ s }: { s: PortalState }) {
           </ShadeButton>
         </G>
       </div>
-      <section className="grid gap-1.5">
-        <h4 className="px-1 text-xs font-medium text-neutral-400">Deep link</h4>
-        <div className="flex gap-2">
-          <div
-            data-g="deeplink"
-            className={cn(
-              "flex h-10 min-w-0 flex-1 items-center rounded-full bg-neutral-800 px-4 font-mono text-xs",
-              !s.deeplink && "text-neutral-500",
-            )}
-          >
-            <span className="truncate">{s.deeplink || "myapp://checkout?id=42 or https://…"}</span>
-          </div>
-          <G id="deeplink-open">
-            <ShadeButton primary>
-              <ExternalLinkIcon />
-              Open
-            </ShadeButton>
-          </G>
-        </div>
-      </section>
       <Section title="Permissions">
         <Permission id="perm-camera" icon={CameraIcon} name="Camera" granted={s.cameraGranted} />
         <Permission id="perm-notifications" icon={BellIcon} name="Notifications" granted={s.notificationsGranted} />

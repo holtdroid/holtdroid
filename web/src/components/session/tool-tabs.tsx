@@ -5,6 +5,7 @@ import { useReferences } from "@/api/queries"
 import { AdbGate } from "@/components/session/adb-gate"
 import type { AdbSession } from "@/components/session/adb-session"
 import { CachePanel } from "@/components/session/cache-panel"
+import { DeepLinkPanel } from "@/components/session/deep-link-panel"
 import { DNSPanel } from "@/components/session/dns-panel"
 import { FilesPanel } from "@/components/session/files-panel"
 import { LogcatPanel } from "@/components/session/logcat-panel"
@@ -39,6 +40,7 @@ const primary: Tool[] = [
   { value: "routes", label: "Routes" },
   { value: "files", label: "Files" },
   { value: "terminal", label: "Terminal" },
+  { value: "deep-link", label: "Deep link" },
   { value: "pixel-perfect", label: "Pixel perfect" },
 ]
 
@@ -90,6 +92,7 @@ export function ToolTabs({
     logcat: !!adb,
     files: !!adb,
     terminal: !!adb && shell,
+    "deep-link": !!adb,
     mitm,
     dns,
     routes,
@@ -110,6 +113,8 @@ export function ToolTabs({
           <LogcatPanel store={adbSession.logcat} />
         ) : value === "files" ? (
           <FilesPanel adb={a} pkg={session.package} shell={shell} />
+        ) : value === "deep-link" ? (
+          <DeepLinkPanel adb={a} pkg={session.package} />
         ) : (
           <TerminalPanel adb={a} />
         )
@@ -160,7 +165,7 @@ export function ToolTabs({
           {children}
         </TabsContent>
         {adb &&
-          ["logcat", "files", "terminal"].map((value) =>
+          ["logcat", "files", "terminal", "deep-link"].map((value) =>
             mounted(value) ? (
               <TabsContent key={value} value={value} forceMount className={content}>
                 {adbPanel(value, adb)}

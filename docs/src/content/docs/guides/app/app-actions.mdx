@@ -1,6 +1,6 @@
 ---
 title: Deep links, permissions and a clean slate
-description: Open a deep link, grant or revoke a permission, force-stop the app or wipe its data from the App row.
+description: Open a deep link from the Deep link tab, or grant permissions, force-stop the app and wipe its data from the App row.
 sidebar:
   order: 2
 tableOfContents: false
@@ -16,15 +16,16 @@ and onboarding should run again after a reset. Each of these is one click here, 
 
 ## What happens
 
-Open the <Hint to="w-app" step={1}>App row</Hint> on the App tab of the Device panel: it holds the app's actions.
-
-1. **Deep link.** A deep link is an address that opens a specific screen inside the app, like
-   `myapp://checkout?id=42` or an `https://` link the app claims. Type it into the <Hint to="deeplink" step={2}>Deep link</Hint>
-   field and press <Hint to="deeplink-open" step={3}>Open</Hint>. **Only in this app** sends it to your app directly; without it Android picks the app, as a tap would.
-2. **Permissions.** Click <Hint to="perm-camera" step={4}>a permission</Hint> to grant it, click <Hint to="perm-notifications" step={5}>again</Hint>
-   to revoke it.
-3. **Force stop** <Hint to="app-stop" step={6}>kills the app</Hint>; **Restart app** <Hint to="app-restart" step={7}>starts it cold</Hint>.
-4. **Clear data** <Hint to="app-clear" step={8}>wipes everything the app stored</Hint> and starts it again: it's back to the <Hint to="phone" step={9}>welcome screen</Hint>, as after a fresh install.
+1. **Deep link.** Open the <Hint to="tab-deep-link" step={1}>Deep link</Hint> tab on the right. A deep link is an
+   address that opens a specific screen inside the app, like `myapp://checkout?id=42` or an `https://` link the app
+   claims. Type it into the <Hint to="deeplink" step={2}>Deep link</Hint> field and press
+   <Hint to="deeplink-open" step={3}>Open</Hint>. **Only in this app** sends it to your app directly; without it
+   Android picks the app, as a tap would.
+2. **Permissions.** Open the <Hint to="w-app" step={4}>App row</Hint> on the App tab of the Device panel, then click
+   <Hint to="perm-camera" step={5}>a permission</Hint> to grant it and
+   <Hint to="perm-notifications" step={6}>again</Hint> to revoke it.
+3. **Force stop** <Hint to="app-stop" step={7}>kills the app</Hint>; **Restart app** <Hint to="app-restart" step={8}>starts it cold</Hint>.
+4. **Clear data** <Hint to="app-clear" step={9}>wipes everything the app stored</Hint> and starts it again: it's back to the <Hint to="phone" step={10}>welcome screen</Hint>, as after a fresh install.
 
 ## Good to know
 

@@ -26,15 +26,16 @@ DevTools:
   editing). On emulators it only appears when the provider allows arbitrary
   commands (`redroid.shell: full`); by default it is off, because that shell
   is root on the node running the session.
+- **Deep link** opens `myapp://…` and `https://…` links on the device
+  (optionally only in your app), shows the `am start` output and keeps a
+  history in your browser.
 
 The **App** and **Device** rows of the Device panel use the same connection:
 
 - **App** restarts or reinstalls the app and saves its data (these work
-  without ADB), and over ADB shows the installed version, opens deep links
-  (`myapp://…` or `https://…`, optionally only in your app, with a history
-  kept in the browser), grants and revokes runtime permissions, force-stops
-  the app, clears its data, puts the device into deep doze and moves the app
-  between standby buckets.
+  without ADB), and over ADB shows the installed version, grants and revokes
+  runtime permissions, force-stops the app, clears its data, puts the device
+  into deep doze and moves the app between standby buckets.
 - **Device** shows the model, Android version, ABIs and build, switches the
   WebView provider when the image has more than one (restart the app
   afterwards), and builds bug reports: **Bundle** is a zip with a screenshot,
@@ -72,7 +73,7 @@ commands with `adb.shell`.
 
 On emulators the same `redroid.shell` policy applies to the browser and the
 `holtdroid` client: `allowlist` (the default) runs only the commands behind
-the Logcat tab and the App and Device rows, plus file transfer, so Files
+the Logcat and Deep link tabs and the App and Device rows, plus file transfer, so Files
 browses, downloads and uploads, without its Delete and New folder buttons;
 `full` runs anything and shows the Terminal tab and those buttons; `off` refuses every shell command. See
 [Emulator provider](/configuration/emulator/#users-adb-inside-android).
