@@ -91,8 +91,14 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 		} `json:"value"`
 	}
 	body := map[string]any{"capabilities": map[string]any{"alwaysMatch": caps, "firstMatch": []any{map[string]any{}}}}
-	if err := w.call(ctx, http.MethodPost, "/session", body, &resp); err != nil {
-		return contract.WebDriverSession{}, err
+	for attempt := range 3 {
+		if err := w.call(ctx, http.MethodPost, "/session", body, &resp); err != nil {
+			return contract.WebDriverSession{}, err
+		}
+		if resp.Value.SessionID != "" || !strings.Contains(resp.Value.Message, "chrome not reachable") {
+			break
+		}
+		w.log.Info("webdriver: chrome not reachable, trying again", "attempt", attempt+1)
 	}
 	if resp.Value.SessionID == "" {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: chromedriver: %s", contract.ErrInvalid, strings.ReplaceAll(resp.Value.Message[:min(len(resp.Value.Message), 600)], "\n", " "))
