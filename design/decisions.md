@@ -6010,7 +6010,11 @@ its servers are. go-mitmproxy keeps every WebSocket message and SSE event
 of a connection in a list until it closes; the agent empties those lists in
 its message hooks, under the library's unexported mutex reached through
 reflection (a test fails if a library update renames it), so a socket that
-lives for hours costs nothing. The launch dialog turns decryption on by
+lives for hours costs nothing. Bodies in HTML, CSS, JavaScript, JSON and
+XML are shown in a read-only CodeMirror (the scripts editor's theme, in
+`web/src/lib/code-theme.ts`), which draws only the lines in view; **Pretty**
+unminifies them with js-beautify, loaded on first use (a fraction of
+Prettier with its HTML, CSS and Babel plugins). The launch dialog turns decryption on by
 default (an info icon names what it breaks); the API and WebDriver keep it
 off unless asked. Rewrite rules, breakpoints and replay are not built yet.
 

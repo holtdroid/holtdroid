@@ -70,6 +70,9 @@ status, method, URL, size and duration; **Headers**, **Payload**,
 **Response** and **Timing** for the one you pick, and **cURL** or **fetch**
 to copy it. The list shows requests without bodies; picking one loads its
 bodies from the agent. Times count from the first request the tab received.
+HTML, CSS, JavaScript, JSON and XML bodies are highlighted; **Pretty**
+unminifies them (one tag, rule or statement a line) and **Raw** shows them as
+they came. Header values and query parameters are highlighted too.
 
 What a proxy can't know that DevTools does: requests served from the
 WebView's memory or disk cache or by a service worker never reach the

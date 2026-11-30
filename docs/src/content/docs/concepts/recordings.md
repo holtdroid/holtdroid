@@ -270,7 +270,8 @@ is marked **bin**, and one that holds UTF-8 text shows that text (and parses
 it) rather than base64. Forms are name
 and value pairs, binary payloads a hex dump. **Pretty** and **Raw** switch
 between the parsed view and the text as it was sent, and the copy button
-copies it.
+copies it. HTML, CSS, JavaScript and XML are highlighted, and **Pretty**
+unminifies them.
 
 Values that look like a point in time get two chips: the first (a clock
 with an arrow back) says how far they were from the **device clock when the

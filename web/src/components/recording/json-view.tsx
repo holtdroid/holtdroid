@@ -1,7 +1,9 @@
 import { ChevronRightIcon, ClockIcon, CopyIcon, HistoryIcon, type LucideIcon } from "lucide-react"
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
+import { type CodeLang, codeLanguage, tokenize, unminify, type ValueToken } from "@/lib/code-format"
 import { formatBytes } from "@/lib/format"
 import { decodeBase64, hexDump, type Packet, type ParsedBody, parseBody, parseJSON, textOf } from "@/lib/recording/body"
 import { detectStamp, formatSpan, relative, type Stamp, stampFormats, unitNames } from "@/lib/recording/timestamps"
@@ -287,6 +289,29 @@ export function InlineValue({ value, name }: { value: string; name?: string }) {
   return stamp ? <TimeHint stamp={stamp}>{value}</TimeHint> : <>{value}</>
 }
 
+function PairValue({ value, name }: { value: string; name: string }) {
+  const stamp = useStamp(value, name)
+  if (stamp) return <TimeHint stamp={stamp}>{value}</TimeHint>
+  return (
+    <>
+      {tokenize(value).map((t, i) => (
+        <span key={`${i}:${t.text.length}`} className={tokenClass[t.kind]}>
+          {t.text}
+        </span>
+      ))}
+    </>
+  )
+}
+
+const tokenClass: Record<ValueToken["kind"], string> = {
+  text: "",
+  string: "text-success",
+  url: "text-primary",
+  number: "text-info",
+  name: "text-violet",
+  punct: "text-muted-foreground",
+}
+
 export function Pairs({ pairs, empty = "None" }: { pairs: [string, string][]; empty?: string }) {
   if (pairs.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>
   return (
@@ -297,7 +322,7 @@ export function Pairs({ pairs, empty = "None" }: { pairs: [string, string][]; em
             {k}
           </dt>
           <dd className="break-all text-foreground">
-            <InlineValue value={v} name={k} />
+            <PairValue value={v} name={k} />
           </dd>
         </div>
       ))}
@@ -385,6 +410,7 @@ export function BodyView({
   const text = base64 && parsed.kind !== "binary" ? (textOf(decodeBase64(body)) ?? body) : body
   const raw = parsed.kind === "binary" ? body : text.trim()
   const structured = parsed.kind === "json" || parsed.kind === "packets" || parsed.kind === "form"
+  const lang = parsed.kind === "text" || parsed.kind === "json" ? codeLanguage(mime, raw) : undefined
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -403,7 +429,7 @@ export function BodyView({
         {size !== undefined && <span>{formatBytes(size)}</span>}
         {truncated && <span className="text-warning">cut at the recording limit</span>}
         <span className="ml-auto flex items-center gap-1">
-          {structured && <Toggle value={pretty} onChange={setPretty} />}
+          {(structured || lang) && <Toggle value={pretty} onChange={setPretty} />}
           <button
             type="button"
             title={parsed.kind === "binary" ? "Copy as base64" : "Copy"}
@@ -427,6 +453,8 @@ export function BodyView({
         </div>
       ) : parsed.kind === "form" && pretty ? (
         <Pairs pairs={parsed.pairs} />
+      ) : lang && (parsed.kind === "text" || parsed.kind === "json") ? (
+        <CodeBody text={raw} lang={parsed.kind === "json" ? "json" : lang} pretty={pretty && parsed.kind === "text"} />
       ) : parsed.kind === "binary" ? (
         <pre className="overflow-x-auto font-mono text-[12px] leading-[1.5] text-muted-foreground">
           {hexDump(parsed.bytes)}
@@ -438,5 +466,37 @@ export function BodyView({
         </pre>
       )}
     </div>
+  )
+}
+
+const CodeView = lazy(() => import("@/components/code-view"))
+
+function hash(s: string) {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return `${s.length}:${(h >>> 0).toString(36)}`
+}
+
+/** A body in a language CodeMirror knows: highlighted, and unminified while Pretty is on. */
+function CodeBody({ text, lang, pretty }: { text: string; lang: CodeLang; pretty: boolean }) {
+  const key = useMemo(() => hash(text), [text])
+  const formatted = useQuery({
+    queryKey: ["unminify", lang, key],
+    queryFn: () => unminify(lang, text),
+    enabled: pretty,
+    staleTime: Infinity,
+    gcTime: 60_000,
+  })
+  const shown = pretty && formatted.data !== undefined ? formatted.data : text
+  return (
+    <Suspense
+      fallback={
+        <pre className="font-mono text-[12.5px] leading-[1.55] break-all whitespace-pre-wrap text-foreground">
+          {text.slice(0, 4000)}
+        </pre>
+      }
+    >
+      <CodeView text={shown} lang={lang} wrap={!pretty} />
+    </Suspense>
   )
 }
