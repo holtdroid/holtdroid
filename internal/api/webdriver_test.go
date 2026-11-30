@@ -29,6 +29,7 @@ func newWebDriverHarness(t *testing.T, index string) *harness {
 		for _, b := range []struct{ file, milestone, channel, abis string }{
 			{"chromium-157.apk", "157", "", "x86_64"},
 			{"chromium-158.apk", "158", "stable", "x86_64"},
+			{"chromium-158-arm64.apk", "158", "stable", "arm64-v8a"},
 			{"chromium-159.apk", "159", "beta", "x86_64"},
 			{"chromium-160-riscv.apk", "160", "", "riscv64"},
 		} {

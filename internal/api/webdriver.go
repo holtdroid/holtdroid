@@ -273,8 +273,23 @@ func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOpti
 		return "", "", wdErr(http.StatusInternalServerError, "session not created", "%s: %v", name, err)
 	}
 	build := strings.ToLower(cmp.Or(opts.Build, "stable"))
+	var deviceABIs []string
+	for _, n := range names {
+		if caps, err := s.providers[n].Capabilities(ctx); err == nil {
+			deviceABIs = append(deviceABIs, caps.ABIs...)
+		}
+	}
+	rank := func(abis string) int {
+		best := len(deviceABIs)
+		for abi := range strings.SplitSeq(abis, ",") {
+			if i := slices.Index(deviceABIs, strings.TrimSpace(abi)); i >= 0 && i < best {
+				best = i
+			}
+		}
+		return best
+	}
 	var best *source.Artifact
-	bestMilestone := 0
+	bestMilestone, bestRank := 0, 0
 	for i, a := range all {
 		tags := a.Meta.Tags
 		m, _ := strconv.Atoi(tags["milestone"])
@@ -289,11 +304,16 @@ func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOpti
 		case tags["channel"] != build:
 			continue
 		}
-		if abis := tags["abis"]; abis != "" && len(s.running(ctx, names, strings.Split(abis, ","))) == 0 {
-			continue
+		r := 0
+		if abis := tags["abis"]; abis != "" {
+			if r = rank(abis); r == len(deviceABIs) {
+				continue
+			}
 		}
-		if best == nil || m > bestMilestone || (m == bestMilestone && a.UploadedAt().After(best.UploadedAt())) {
-			best, bestMilestone = &all[i], m
+		better := best == nil || m > bestMilestone ||
+			(m == bestMilestone && (r < bestRank || (r == bestRank && a.UploadedAt().After(best.UploadedAt()))))
+		if better {
+			best, bestMilestone, bestRank = &all[i], m, r
 		}
 	}
 	if best == nil {
