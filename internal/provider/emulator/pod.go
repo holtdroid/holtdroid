@@ -204,6 +204,9 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 			if req.InspectHTTPS {
 				env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__INSPECT", Value: "true"})
 			}
+			if p.cfg.VPN.MITMCertTTL > 0 {
+				env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__CERTTTL", Value: p.cfg.VPN.MITMCertTTL.String()})
+			}
 		}
 		env = append(env, geoEnv(p.cfg.VPN)...)
 		if r, err := json.Marshal(req.Route); req.Route != nil && err == nil {

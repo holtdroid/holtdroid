@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/secrets"
@@ -54,9 +55,10 @@ type Config struct {
 	Direct      bool
 	// MITM routes the device's TCP 80 and 443 through the agent's traffic
 	// proxy and blocks QUIC (decision #199).
-	MITM      bool
-	Default   string
-	Locations []Location
+	MITM        bool
+	MITMCertTTL time.Duration
+	Default     string
+	Locations   []Location
 }
 
 // Location is one egress choice. Outbound is a sing-box outbound or endpoint
@@ -162,6 +164,9 @@ func (c Config) Validate() error {
 	}
 	if c.Default != "" && !slices.ContainsFunc(c.Offered(), func(l contract.Location) bool { return l.ID == c.Default }) {
 		errs = append(errs, fmt.Errorf("vpn.default: unknown location %q", c.Default))
+	}
+	if c.MITMCertTTL < 0 {
+		errs = append(errs, errors.New("vpn.mitmCertTTL must not be negative"))
 	}
 	return errors.Join(errs...)
 }

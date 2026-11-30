@@ -5968,8 +5968,9 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   `/data/misc/user/*/cacerts-added`: Chrome on Android checks servers
   against its own root store and ignores system CAs it doesn't know, but
   trusts user-added ones (checked live: without them Chrome showed "Your
-  connection is not private"). Leaf certificates are valid for 8 days
-  (`-24h` to `+7d`): Android treats system-store CAs as known roots, so
+  connection is not private"). Leaf certificates are valid for 60 days by
+  default (`vpn.mitmCertTTL` / `HOLTDROID_MITM__CERTTTL`, `1440h`, backdated
+  by up to 24 h): Android treats system-store CAs as known roots, so
   Chromium/WebView rejects longer leaves with `ERR_CERT_VALIDITY_TOO_LONG`
   (`-213`, 200 days since March 2026 and tightening further). Turning it off stops
   decrypting new connections; the CA stays trusted until the session ends.

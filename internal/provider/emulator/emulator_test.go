@@ -429,6 +429,29 @@ func TestNoVPN(t *testing.T) {
 	}
 }
 
+func TestMITMCertTTL(t *testing.T) {
+	p := newProvider(t, cluster(), func(c *Config) { c.VPN.MITMCertTTL = 720 * time.Hour })
+	s, err := p.Create(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod, err := p.kube.CoreV1().Pods("holtdroid").Get(t.Context(), podName(s.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range pod.Spec.Containers {
+		if c.Name != containerAgent {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == "HOLTDROID_MITM__CERTTTL" && e.Value == "720h0m0s" {
+				return
+			}
+		}
+	}
+	t.Fatal("HOLTDROID_MITM__CERTTTL not set on agent container")
+}
+
 func TestAgentStatus(t *testing.T) {
 	var status atomic.Value
 	agent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

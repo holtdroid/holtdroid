@@ -227,7 +227,7 @@ deployment"):
   per-user reference images (SVG, PNG, JPEG, WebP; small thumbnails for the list) in storage (1 GiB, deleted after 30 days
   unused). It shows a screenshot about once a second (Pause keeps one) with the reference fitted over it inside a
   padding that starts as the status and navigation bars (`GET /v1/device/insets`, `dumpsys window`), opacity and
-  difference/invert blends, a loupe, hand-drawn marked areas and a large PNG export. While recording, Save to
+  difference/invert blends, a loupe, hand-drawn marked areas and a large JPEG export. While recording, Save to
   recording keeps the comparison with the recording, whose player lists such frames on its Pixel perfect tab.
   Figma imports and tokens, the overlay over the device, the work area, automatic differences and comparisons at
   the playhead were removed. Covered by api, agent (the `dumpsys window` parser against a redroid dump) and web unit

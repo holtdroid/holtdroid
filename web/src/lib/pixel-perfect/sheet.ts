@@ -83,7 +83,7 @@ function frameBorder(ctx: Ctx, x: number, y: number, w: number, h: number) {
 }
 
 /**
- * A large PNG for a report: the device, the reference and their difference,
+ * A large JPEG for a report: the device, the reference and their difference,
  * the reference over the device at 25, 50 and 75%, and every marked area
  * magnified with its pixels outlined, under the project's logo.
  */
@@ -211,5 +211,5 @@ export async function renderSheet(input: SheetInput): Promise<Blob> {
     }
   }
 
-  return canvas.convertToBlob({ type: "image/png" })
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 })
 }

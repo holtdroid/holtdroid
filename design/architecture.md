@@ -933,7 +933,7 @@ browser ─POST/PUT/DELETE /api/v1/pixel-perfect─▶ api ──▶ storage: pi
         ─GET /s/…/v1/device/screenshot (about once a second while the tab is shown and not paused)─▶ agent
         ─GET /s/…/v1/device/insets─▶ agent ─dumpsys window─▶ status and navigation bars: the default padding
 browser: the screenshot with the reference laid out over it (fitted inside the padding, never stretched),
-         opacity and blend on a canvas, the padding hatched, marked areas, a loupe; Export draws one PNG
+         opacity and blend on a canvas, the padding hatched, marked areas, a loupe; Export draws one JPEG
         ─POST /api/v1/sessions/{p}/{id}/recording/pixel-perfect (screen.png, reference.png, frame JSON)─▶ api
              ─GET /v1/recording─▶ agent (which recording, its time)
              ──▶ recordings: files/<user>/<rec>/pixel-<id>-screen.png|-reference.png, meta/<user>/<rec>.pixel.json

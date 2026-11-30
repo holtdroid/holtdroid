@@ -72,7 +72,7 @@ export function stamp() {
 }
 
 export function fileName(name: string) {
-  return `${name.replace(/[^\w.-]+/g, "-")}-pixel-perfect-${stamp()}.png`
+  return `${name.replace(/[^\w.-]+/g, "-")}-pixel-perfect-${stamp()}.jpg`
 }
 
 export function PixelPerfectPanel({

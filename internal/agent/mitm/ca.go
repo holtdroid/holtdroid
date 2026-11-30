@@ -17,17 +17,26 @@ import (
 	"time"
 )
 
+// DefaultLeafTTL is how long a minted leaf certificate is valid (60 days):
+// well under Chromium's 200-day limit for system-store CAs (ERR_CERT_VALIDITY_TOO_LONG).
+const DefaultLeafTTL = 60 * 24 * time.Hour
+
 // CA is a session's own certificate authority: made at start, kept in
 // memory, and minting a leaf for every name the device connects to.
 type CA struct {
-	key  *ecdsa.PrivateKey
-	cert *x509.Certificate
+	key     *ecdsa.PrivateKey
+	cert    *x509.Certificate
+	leafTTL time.Duration
 
 	mu     sync.Mutex
 	leaves map[string]*tls.Certificate
 }
 
-func NewCA(name string) (*CA, error) {
+func NewCA(name string, leafTTL ...time.Duration) (*CA, error) {
+	ttl := DefaultLeafTTL
+	if len(leafTTL) > 0 && leafTTL[0] > 0 {
+		ttl = leafTTL[0]
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -37,7 +46,7 @@ func NewCA(name string) (*CA, error) {
 		SerialNumber:          serial(),
 		Subject:               pkix.Name{CommonName: name, Organization: []string{"Holtdroid"}},
 		NotBefore:             now.Add(-48 * time.Hour),
-		NotAfter:              now.Add(2 * 365 * 24 * time.Hour),
+		NotAfter:              now.Add(max(2*365*24*time.Hour, ttl+48*time.Hour)),
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 		MaxPathLenZero:        true,
@@ -51,7 +60,7 @@ func NewCA(name string) (*CA, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &CA{key: key, cert: cert, leaves: map[string]*tls.Certificate{}}, nil
+	return &CA{key: key, cert: cert, leafTTL: ttl, leaves: map[string]*tls.Certificate{}}, nil
 }
 
 func serial() *big.Int {
@@ -85,11 +94,12 @@ func (c *CA) GetCert(name string) (*tls.Certificate, error) {
 		return nil, err
 	}
 	now := time.Now()
+	back := min(24*time.Hour, c.leafTTL/2)
 	tmpl := &x509.Certificate{
 		SerialNumber: serial(),
 		Subject:      pkix.Name{CommonName: name, Organization: []string{"Holtdroid"}},
-		NotBefore:    now.Add(-24 * time.Hour),
-		NotAfter:     now.Add(7 * 24 * time.Hour),
+		NotBefore:    now.Add(-back),
+		NotAfter:     now.Add(c.leafTTL - back),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}

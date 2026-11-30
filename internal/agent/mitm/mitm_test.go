@@ -491,8 +491,22 @@ func TestAndroidName(t *testing.T) {
 	if _, err := cert.Verify(x509.VerifyOptions{DNSName: "example.com", Roots: roots}); err != nil {
 		t.Fatal(err)
 	}
-	if d := cert.NotAfter.Sub(cert.NotBefore); d > 30*24*time.Hour {
-		t.Fatalf("leaf validity %v exceeds Chromium's limit", d)
+	if d := cert.NotAfter.Sub(cert.NotBefore); d != DefaultLeafTTL {
+		t.Fatalf("default leaf validity = %v, want %v", d, DefaultLeafTTL)
+	}
+	for _, want := range []time.Duration{30 * 24 * time.Hour, 12 * time.Hour} {
+		custom, err := NewCA("Holtdroid custom", want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := custom.GetCert("example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := x509.ParseCertificate(l.Certificate[0])
+		if d := c.NotAfter.Sub(c.NotBefore); d != want {
+			t.Fatalf("custom leaf validity = %v, want %v", d, want)
+		}
 	}
 }
 

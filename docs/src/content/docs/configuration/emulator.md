@@ -463,6 +463,7 @@ vpn:
   resolver: 10.43.0.10 # cluster DNS; needed for *.cluster.local names
   direct: true
   mitm: true
+  mitmCertTTL: 1440h # leaf certificate validity (60 days)
   default: direct
   locations:
     - id: de
@@ -488,6 +489,7 @@ vpn:
 | `vpn.resolver`    | Resolver (IP) for host names inside outbounds. Empty uses the Pod's `/etc/resolv.conf`, but sing-box sends `*.local` names to mDNS, so set your cluster DNS here when outbounds use `*.cluster.local`                                                                                                                   |
 | `vpn.direct`      | Offer a `direct` location (no VPN). Default `true`; set `false` so every session always goes out through a VPN location. Apps then have no network at all while the tunnel is down, instead of falling back to the Pod's own address                                                                                    |
 | `vpn.mitm`        | Send the device's TCP 80 and 443 through the agent's traffic proxy and block QUIC, for the [MITM](/session-tools/mitm/) tab. Default `true`; HTTPS is decrypted only in sessions where the user turns it on. `false` sends traffic straight to the location and brings back the WebViews-only WebSockets and Cache tabs |
+| `vpn.mitmCertTTL` | Validity of the leaf certificates the session CA mints when HTTPS decryption is on (Go duration, default `1440h` / 60 days — well below Chromium's limit for system-store CAs)                                                                                                                                          |
 | `vpn.default`     | Location a session starts in when the user picks none. Default: `direct`, or the first location                                                                                                                                                                                                                         |
 | `vpn.locations`   | `id` (lowercase letters, digits, `-`; quote ids YAML reads as booleans, such as `"no"` for Norway), `label`, `outbound`, and optionally `defaultFor`                                                                                                                                                                    |
 | `…[].defaultFor`  | Package names whose sessions start in this location instead of `vpn.default`, e.g. `[com.example.app]`. A package may be listed under one location only                                                                                                                                                                 |

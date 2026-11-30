@@ -309,7 +309,7 @@ Lay design mockups over the screen and find where the app differs (decision #106
 - [x] Figma frames always as PNG, no format to choose (decision #148)
 - [x] Figma frames as PNG 4× by default, up to 20 components rendered on their own and redrawn in the browser without the hidden ones, which the comparison skips (decision #145)
 - [x] Figma tokens saved with the account, encrypted with a key derived from `auth.sessionKey` (browser storage with an in-memory database); guide on the account and Pixel perfect pages; the Pixel perfect page for references, quota and the tab's defaults (decision #141)
-- [x] Simplified (decision #201): pictures of the screen about once a second with pause, the reference fitted inside a padding that starts as the system bars (`GET /v1/device/insets`), opacity and blends, a loupe, marked areas, one large PNG export; comparisons saved into the recording and shown on its Pixel perfect tab. Figma, the overlay, the work area, automatic differences and comparisons at the playhead removed
+- [x] Simplified (decision #201): pictures of the screen about once a second with pause, the reference fitted inside a padding that starts as the system bars (`GET /v1/device/insets`), opacity and blends, a loupe, marked areas, one large JPEG export; comparisons saved into the recording and shown on its Pixel perfect tab. Figma, the overlay, the work area, automatic differences and comparisons at the playhead removed
 - [ ] Try it on a redroid session with an app over a video
 
 ## Phase 5 — Packaging and docs

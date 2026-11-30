@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/holtdroid/holtdroid/internal/agent/mitm"
 	"github.com/holtdroid/holtdroid/internal/contract"
@@ -20,6 +21,7 @@ import (
 type MITMConfig struct {
 	Listen  string
 	Inspect bool
+	CertTTL time.Duration
 }
 
 const (
@@ -47,7 +49,7 @@ type traffic struct {
 }
 
 func newTraffic(cfg MITMConfig, watch *devtoolsWatch, dev Device, version string, log *slog.Logger) (*traffic, error) {
-	ca, err := mitm.NewCA("Holtdroid session CA")
+	ca, err := mitm.NewCA("Holtdroid session CA", cfg.CertTTL)
 	if err != nil {
 		return nil, err
 	}
