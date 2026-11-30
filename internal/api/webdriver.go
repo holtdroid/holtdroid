@@ -183,7 +183,12 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.WebDriver.StartTimeout)
 	defer cancel()
 	who, _ := auth.FromContext(ctx)
-	src, id, err := s.chromeBuild(ctx, who, opts)
+	providers := s.webDriverProviders(ctx, opts.Provider)
+	if len(providers) == 0 {
+		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "no provider runs WebDriver sessions"))
+		return
+	}
+	src, id, err := s.chromeBuild(ctx, who, opts, providers)
 	if err != nil {
 		writeWDError(w, err)
 		return
@@ -191,6 +196,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	v, err := s.createSession(ctx, who, launchRequest{
 		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android,
 		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver",
+		providers: providers,
 	})
 	if err != nil {
 		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "%s", err.Error()))
@@ -231,7 +237,22 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 // in the options, or the newest of ChromeSource matching build (a milestone,
 // a channel tag such as stable, or latest; stable by default) that a
 // provider can run.
-func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOptions) (string, string, error) {
+// webDriverProviders are the providers, in order, whose agents run
+// chromedriver; only the named one when given.
+func (s *Server) webDriverProviders(ctx context.Context, only string) []string {
+	var out []string
+	for _, name := range s.provOrder {
+		if only != "" && name != only {
+			continue
+		}
+		if caps, err := s.providers[name].Capabilities(ctx); err == nil && caps.WebDriver {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOptions, names []string) (string, string, error) {
 	if opts.Source != "" || opts.Artifact != "" {
 		if opts.Source == "" || opts.Artifact == "" {
 			return "", "", wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options needs both source and artifact")
@@ -252,10 +273,6 @@ func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOpti
 		return "", "", wdErr(http.StatusInternalServerError, "session not created", "%s: %v", name, err)
 	}
 	build := strings.ToLower(cmp.Or(opts.Build, "stable"))
-	names := s.provOrder
-	if opts.Provider != "" {
-		names = []string{opts.Provider}
-	}
 	var best *source.Artifact
 	bestMilestone := 0
 	for i, a := range all {

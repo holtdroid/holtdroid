@@ -79,6 +79,7 @@ func New(cfg Config, opts ...Option) *Provider {
 func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) {
 	return contract.Capabilities{
 		Kind:            "fake",
+		WebDriver:       true,
 		Display:         contract.DisplayScrcpy,
 		DevTools:        true,
 		Clipboard:       true,

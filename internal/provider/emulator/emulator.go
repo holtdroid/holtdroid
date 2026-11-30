@@ -321,6 +321,7 @@ func New(cfg Config, kube kubernetes.Interface, sec vpn.Secrets, opts ...Option)
 func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) {
 	return contract.Capabilities{
 		Kind:            "emulator",
+		WebDriver:       true,
 		Display:         contract.DisplayScrcpy,
 		DevTools:        true,
 		Clipboard:       true,

@@ -3,6 +3,7 @@ package agent
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -94,7 +95,7 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 		return contract.WebDriverSession{}, err
 	}
 	if resp.Value.SessionID == "" {
-		return contract.WebDriverSession{}, fmt.Errorf("%w: chromedriver: %s: %s", contract.ErrInvalid, resp.Value.Error, firstLine(resp.Value.Message))
+		return contract.WebDriverSession{}, fmt.Errorf("%w: chromedriver: %s", contract.ErrInvalid, strings.ReplaceAll(resp.Value.Message[:min(len(resp.Value.Message), 600)], "\n", " "))
 	}
 	w.session = resp.Value.SessionID
 	w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
@@ -159,9 +160,15 @@ func (w *WebDriver) ensure(ctx context.Context, major, source string) error {
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, "--port="+strconv.Itoa(port))
+	logPath := filepath.Join(w.dir, "chromedriver.log")
+	logFile, err := os.Create(logPath)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, "--port="+strconv.Itoa(port), "--adb-port="+cmp.Or(os.Getenv("ANDROID_ADB_SERVER_PORT"), "5037"))
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(w.adbPath())+string(os.PathListSeparator)+os.Getenv("PATH"))
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -178,7 +185,8 @@ func (w *WebDriver) ensure(ctx context.Context, major, source string) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return errors.New("chromedriver did not start")
+			out, _ := os.ReadFile(logPath)
+			return fmt.Errorf("chromedriver did not start: %s", bytes.TrimSpace(out[max(0, len(out)-500):]))
 		}
 		select {
 		case <-ctx.Done():
@@ -275,9 +283,4 @@ func (w *WebDriver) call(ctx context.Context, method, p string, in, out any) err
 		return nil
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
-}
-
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line
 }

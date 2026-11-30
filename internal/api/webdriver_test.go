@@ -52,12 +52,12 @@ func TestWebDriverBuild(t *testing.T) {
 	h := newWebDriverHarness(t, "")
 	ctx := context.Background()
 	for build, want := range map[string]string{"": "chromium-158.apk", "beta": "chromium-159.apk", "157": "chromium-157.apk", "latest": "chromium-159.apk"} {
-		_, got, err := h.srv.chromeBuild(ctx, auth.Identity{User: "ada"}, wdOptions{Build: build})
+		_, got, err := h.srv.chromeBuild(ctx, auth.Identity{User: "ada"}, wdOptions{Build: build}, []string{"fake"})
 		if err != nil || got != want {
 			t.Errorf("build %q = %q, %v; want %q", build, got, err, want)
 		}
 	}
-	if _, _, err := h.srv.chromeBuild(ctx, auth.Identity{User: "ada"}, wdOptions{Build: "160"}); err == nil {
+	if _, _, err := h.srv.chromeBuild(ctx, auth.Identity{User: "ada"}, wdOptions{Build: "160"}, []string{"fake"}); err == nil {
 		t.Error("a build no device runs was picked")
 	}
 }

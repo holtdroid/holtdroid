@@ -159,6 +159,9 @@ session link.
   starts, so the first page load already goes through them.
 - `name` labels the session in the portal and its recording (a new
   `SessionView.label`, phase 4).
+- Only providers whose capabilities say `webdriver` take WebDriver
+  sessions (emulator, not phones yet). chromedriver uses the agent's adb
+  server (`ANDROID_ADB_SERVER_PORT`).
 - Phase 1 has `target: chrome` only; the session image carries
   chromedriver's libraries (`libnss3`, `libglib2.0-0t64`, `libxcb1`).
 

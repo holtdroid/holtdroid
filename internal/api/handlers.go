@@ -438,6 +438,7 @@ type launchRequest struct {
 	queue, saveAppData                                                     bool
 	record, darkMode                                                       *bool
 	client                                                                 string
+	providers                                                              []string
 }
 
 type launchTarget struct {
@@ -454,6 +455,12 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 			return SessionView{}, err
 		}
 		candidates = []string{req.provider}
+	}
+	if req.providers != nil {
+		candidates = slices.DeleteFunc(slices.Clone(candidates), func(n string) bool { return !slices.Contains(req.providers, n) })
+		if len(candidates) == 0 {
+			return SessionView{}, fmt.Errorf("%w: no provider runs WebDriver sessions", contract.ErrInvalid)
+		}
 	}
 	src, err := s.source(req.source)
 	if err != nil {
