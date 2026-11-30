@@ -150,6 +150,9 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 	if req.Frontend != "" {
 		env = append(env, corev1.EnvVar{Name: "HOLTDROID_FRONTEND", Value: req.Frontend})
 	}
+	if req.Scripts != "" {
+		env = append(env, corev1.EnvVar{Name: "HOLTDROID_SCRIPTS", Value: req.Scripts})
+	}
 	if req.DarkMode != nil {
 		env = append(env, corev1.EnvVar{Name: "HOLTDROID_DARKMODE", Value: strconv.FormatBool(*req.DarkMode)})
 	}

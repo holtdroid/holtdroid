@@ -101,6 +101,12 @@ config:
   # Valhalla server for GPS routes along roads; empty draws straight lines.
   # routing:
   #   url: https://valhalla1.openstreetmap.de
+  # Frida scripts users keep and load into apps at launch (docs: Concepts →
+  # Frida scripts). Without a storage of their own they sit on the api's
+  # storage, a cache volume by default.
+  # scripts:
+  #   enabled: true
+  #   storage: { type: s3, s3: { endpoint: …, bucket: …, prefix: scripts, … } }
   # W3C WebDriver endpoint /wd/hub for Selenium tests on Chromium builds,
   # authenticated with access tokens of the users mode (docs: Configuration →
   # Overview → WebDriver).

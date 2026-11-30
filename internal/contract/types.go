@@ -41,6 +41,7 @@ type Capabilities struct {
 	Versions        []string    `json:"versions,omitempty" doc:"Android versions a session can be launched with (virtual devices), newest first"`
 	WebView         bool        `json:"webview,omitempty" doc:"a session can start with a WebView build from the portal's catalog instead of the built-in one"`
 	WebDriver       bool        `json:"webdriver,omitempty" doc:"the agent runs chromedriver for WebDriver sessions (decision #196)"`
+	Scripts         bool        `json:"scripts,omitempty" doc:"the agent loads users' Frida scripts into the app (decision #198)"`
 	WebViewPackages []string    `json:"webviewPackages,omitempty" doc:"the WebView packages the catalog builds must be, e.g. com.google.android.webview for phones, whose Android takes only Google-signed WebViews; empty means any"`
 }
 
@@ -167,6 +168,7 @@ type CreateSession struct {
 	Android     string           `json:"android,omitempty" doc:"one of the provider's Android versions; empty takes the newest"`
 	AppData     *AppDataRestore  `json:"appData,omitempty" doc:"app data to put back after installing the app and before it first starts"`
 	SaveAppData bool             `json:"saveAppData,omitempty" doc:"save the app's data when the session is stopped or reaped"`
+	Scripts     string           `json:"scripts,omitempty" format:"uri" doc:"api-internal URL of the []UserScript the agent loads into the app at every start; needs Capabilities.Scripts (decision #198)"`
 	WebView     *WebViewInstall  `json:"webview,omitempty" doc:"a WebView build to install over the built-in one before the app; needs the provider's webview capability"`
 	Frontend    string           `json:"frontend,omitempty" pattern:"^[0-9a-f]{40}$" doc:"the Chromium commit whose DevTools frontend fits the app itself, from the build's frontend tag; for Chromium builds that report none of their own"`
 	Recording   *RecordingTarget `json:"recording,omitempty" doc:"record the session from the moment it is first ready"`
@@ -744,4 +746,12 @@ type HostInfo struct {
 	Kubelet         string        `json:"kubelet,omitempty"`
 	Conditions      []string      `json:"conditions" doc:"problems the node reports: NotReady, MemoryPressure, DiskPressure, PIDPressure, Unschedulable, …"`
 	Thermal         []Temperature `json:"thermal" doc:"thermal zones and hwmon sensors"`
+}
+
+// UserScript is a Frida script with its parameter values, resolved by the
+// api for one launch (decision #198).
+type UserScript struct {
+	Name   string         `json:"name"`
+	Source string         `json:"source"`
+	Params map[string]any `json:"params"`
 }

@@ -129,3 +129,12 @@ func (p *Provider) LastWebDriverStart(id string) (contract.WebDriverStart, bool)
 	defer d.wd.mu.Unlock()
 	return d.wd.last, d.wd.n > 0
 }
+
+// ScriptsURL is the script list a session was launched with.
+func (p *Provider) ScriptsURL(id string) string {
+	d, err := p.device(id)
+	if err != nil {
+		return ""
+	}
+	return d.scripts
+}

@@ -5853,6 +5853,52 @@ the api, and anonymous or password identities are random names a token
 can't sensibly bind to. A lost database loses the tokens, which is safe:
 they stop working. MCP's scopes extend the same table when it lands.
 
+## 198. Frida scripts: a library with parameters, loaded at every app start
+
+**Context.** Testers patch apps with their own Frida snippets
+(`frida -U -f <package> -l game_url.js`): point a WebView at a test host,
+switch a feature flag, log a call. They want the snippets kept in the
+portal, personal or shared with everyone, with the values that change per
+run (a URL, a flag) filled in at launch, and the same from tests that
+launch devices through the API or WebDriver. Frida 17 no longer puts the
+`Java` bridge into scripts, so a snippet written for the `frida` CLI fails
+when loaded through the API as it is.
+
+**Decision.**
+
+- A script is a JSON object in the api's storage (`scripts/global/<id>.json`
+  for everyone, `scripts/users/<user hash>/<id>.json` for one person): name,
+  description, JavaScript source and its parameters (name, label, type
+  `string`, `number` or `boolean`, default, required). Anyone signed in keeps
+  personal scripts; only admins write global ones; everyone can run both.
+  `scripts.enabled` turns the library and the launch option off.
+- Code reads its parameters from a frozen global `params`
+  (`params.MY_URL`); the editor declares them and offers completion. No
+  text templating: the source stays valid JavaScript to edit and lint.
+- A launch (`POST /api/v1/sessions`, the launch dialog, WebDriver's
+  `holtdroid:options.scripts`) lists scripts by id or as inline `source`,
+  each with its parameter values. The api checks them (required, types,
+  unknown names), writes the resolved list to `scripts/launch/<random>.json`
+  and passes its internal URL as `CreateSession.Scripts`, so providers carry
+  a URL, not code. Bundles older than a week are removed by the reaper.
+- The agent downloads the list once and loads every script into the app's
+  process each time it instruments a start, after Holtdroid's own script
+  and before the process resumes, like `frida -f … -l … --no-pause`. Each
+  runs in its own Frida script built from `frida/user.ts`, which brings
+  `frida-java-bridge` as the global `Java` and evaluates the source with
+  `params` set. `console.*` also goes to logcat with the tag
+  `frida:<script name>`, so output shows in the Logcat tab and recordings.
+  A script that throws is logged and the app keeps running.
+- Providers say `Capabilities.Scripts` when their agents instrument apps
+  with Frida: the emulator provider. A launch with scripts skips the others.
+
+**Consequences.** Snippets from the `frida` CLI run unchanged once their
+constants become `params`. Scripts run only where Holtdroid already uses
+Frida, inside the app's own process and uid. Phones (root mode also uses
+Frida) need their sessions to remember the URL across provider restarts
+and come later. Editing a script doesn't touch running sessions; a script
+is applied again at the next app start of a new session.
+
 ## 200. Technical accounts: users without sign-in, with admin-issued tokens
 
 **Context.** Access tokens (#197) belong to the person who made them, so a

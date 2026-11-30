@@ -88,6 +88,7 @@ type createSessionInput struct {
 		Record      *bool          `json:"record,omitempty" doc:"record the session from its start; empty follows the server's recordings.auto"`
 		DarkMode    *bool          `json:"darkMode,omitempty" doc:"turn the device's dark theme on or off before the app first starts; empty leaves the device's own"`
 		SaveAppData bool           `json:"saveAppData,omitempty" doc:"save the app's data when the session is stopped or reaped; it can always be saved by hand"`
+		Scripts     []ScriptChoice `json:"scripts,omitempty" maxItems:"20" doc:"Frida scripts loaded into the app at every start, saved ones by id or inline code, with their parameter values; only providers with the scripts capability take them (decision #198)"`
 	}
 }
 
@@ -145,7 +146,7 @@ func (s *Server) register(api huma.API) {
 		v, err := s.createSession(ctx, id, launchRequest{
 			source: in.Body.Source, artifactID: in.Body.ArtifactID, provider: in.Body.Provider, slot: in.Body.Slot,
 			screen: in.Body.Screen, android: in.Body.Android, location: in.Body.Location, appData: in.Body.AppData, webview: in.Body.WebView, queue: in.Body.Queue,
-			record: in.Body.Record, darkMode: in.Body.DarkMode, saveAppData: in.Body.SaveAppData,
+			record: in.Body.Record, darkMode: in.Body.DarkMode, saveAppData: in.Body.SaveAppData, scripts: in.Body.Scripts,
 		})
 		result, _ := outcome(err)
 		launchesTotal.WithLabelValues(cmp.Or(v.Provider, in.Body.Provider, "any"), string(result)).Inc()
@@ -228,6 +229,7 @@ func (s *Server) register(api huma.API) {
 	s.registerStats(api)
 	s.registerUsers(api)
 	s.registerTokens(api)
+	s.registerScripts(api)
 	s.registerAppData(api)
 	s.registerRecordings(api)
 	s.registerReferences(api)
@@ -439,6 +441,7 @@ type launchRequest struct {
 	record, darkMode                                                       *bool
 	client, name                                                           string
 	providers                                                              []string
+	scripts                                                                []ScriptChoice
 }
 
 type launchTarget struct {
@@ -479,6 +482,19 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	}
 	if err := s.checkSessionLimit(ctx, who.User); err != nil {
 		return SessionView{}, err
+	}
+	scriptsURL, scriptNames, err := s.resolveScripts(ctx, who, req.scripts)
+	if err != nil {
+		return SessionView{}, err
+	}
+	if scriptsURL != "" {
+		candidates = slices.DeleteFunc(slices.Clone(candidates), func(n string) bool {
+			caps, err := s.providers[n].Capabilities(ctx)
+			return err != nil || !caps.Scripts
+		})
+		if len(candidates) == 0 {
+			return SessionView{}, fmt.Errorf("%w: no provider loads Frida scripts", contract.ErrInvalid)
+		}
 	}
 	if req.location != "" {
 		if candidates = s.offering(ctx, candidates, req.location); len(candidates) == 0 {
@@ -540,6 +556,7 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 			Recording:   recTarget,
 			Route:       s.cachedRoute(ctx, target.provider, req.location),
 			DarkMode:    req.darkMode,
+			Scripts:     scriptsURL,
 		})
 		return err
 	})
@@ -556,6 +573,9 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	}
 	if req.name != "" {
 		details["name"] = req.name
+	}
+	if len(scriptNames) > 0 {
+		details["scripts"] = strings.Join(scriptNames, ", ")
 	}
 	if restore != nil {
 		s.markAppDataUsed(ctx, snapshot)

@@ -171,6 +171,7 @@ type Config struct {
 	Map            MapConfig
 	Routing        RoutingConfig
 	WebDriver      WebDriverConfig
+	Scripts        ScriptsConfig
 	GeoIP          geoip.Config
 	Sources        []source.Config
 	Providers      []Endpoint
@@ -214,6 +215,7 @@ func DefaultConfig() Config {
 		Map:       MapConfig{URL: "https://tiles.openfreemap.org", Style: "styles/liberty", DarkStyle: "styles/dark"},
 		Routing:   RoutingConfig{URL: "https://valhalla1.openstreetmap.de"},
 		WebDriver: defaultWebDriverConfig(),
+		Scripts:   ScriptsConfig{Enabled: true},
 		GeoIP: geoip.Config{
 			Country: "/usr/share/holtdroid/geoip/dbip-country-lite.mmdb",
 			ASN:     "/usr/share/holtdroid/geoip/dbip-asn-lite.mmdb",

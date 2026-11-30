@@ -179,6 +179,9 @@ while their regular logs go to stderr. Every audit line has
 | `passkey.delete`           | `user`                                                        | A user or an admin removed a passkey                                                                                      |
 | `token.create`             | `token`, `name`, `scopes`, `expires`                          | A user created an access token                                                                                            |
 | `token.revoke`             | `token`, `name`, `scopes`, `expires`                          | A user revoked an access token                                                                                            |
+| `script.create`            | `script`, `name`, `scope`                                     | A user created a Frida script                                                                                             |
+| `script.update`            | `script`, `name`, `scope`                                     | A user changed a Frida script                                                                                             |
+| `script.delete`            | `script`, `name`, `scope`                                     | A user deleted a Frida script                                                                                             |
 
 Session actions are also kept in the api's
 [database](/configuration/database/).

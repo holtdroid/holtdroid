@@ -54,6 +54,7 @@ type device struct {
 	recTarget *contract.RecordingTarget
 	recID     string
 	wd        webDriver
+	scripts   string
 	recAt     time.Time
 	mic       contract.Microphone
 	cam       contract.Camera
@@ -62,7 +63,7 @@ type device struct {
 func newDevice(s contract.Session, step time.Duration, offers func(string) bool, req contract.CreateSession) *device {
 	d := &device{
 		s: s, settings: defaultSettings(), screen: contract.Screen{On: true}, subs: map[chan struct{}]struct{}{}, done: make(chan struct{}),
-		offers: offers, appData: req.AppData, recTarget: req.Recording,
+		offers: offers, appData: req.AppData, recTarget: req.Recording, scripts: req.Scripts,
 	}
 	if req.DarkMode != nil {
 		d.settings.DarkMode = *req.DarkMode

@@ -355,7 +355,8 @@ deployment"):
    cleanup, then the layer-3 root hardening.
 4. The conformance suite (`internal/contract/conformance`) for Provider and
    Agent — the last open item of Phases 1 and 3.
-5. Phase 4.14, the WebDriver gateway (decision #196, design/webdriver.md):
+5. Phase 4.15, Frida scripts (decision #198), is built: check it live
+   with a WebView app, then phones in root mode. Phase 4.14, the WebDriver gateway (decision #196, design/webdriver.md):
    access tokens (#197) and `/wd/hub` with `target: chrome` are built and
    live (`webdriver.enabled` on the maintainer's deployment, checked
    end to end on 2026-11-30), `se:cdp`, `target: webview` and `target: app`

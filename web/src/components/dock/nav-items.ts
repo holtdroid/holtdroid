@@ -3,6 +3,7 @@ import {
   ChartColumnIcon,
   ClapperboardIcon,
   DatabaseIcon,
+  FileCode2Icon,
   FrameIcon,
   LaptopIcon,
   LayoutGridIcon,
@@ -12,6 +13,7 @@ import {
   UsersIcon,
 } from "lucide-react"
 import { useAppData, useAuth, useRecordings, useReferences } from "@/api/queries"
+import { useScripts } from "@/api/scripts"
 import { useComputers, useSSHInfo } from "@/api/ssh"
 
 export type NavItem = {
@@ -28,6 +30,7 @@ export function useNavItems() {
   const appData = useAppData()
   const references = useReferences()
   const recordings = useRecordings()
+  const scripts = useScripts()
   const sshInfo = useSSHInfo()
   const computers = useComputers()
   const online = computers.data?.computers.length ?? 0
@@ -46,6 +49,14 @@ export function useNavItems() {
     })
   if (recordings.data?.enabled)
     sections.push({ id: "recordings", to: "/recordings", label: "Recordings", icon: ClapperboardIcon })
+  if (scripts.isSuccess)
+    sections.push({
+      id: "scripts",
+      to: "/scripts",
+      label: "Scripts",
+      tip: "Scripts: Frida hooks loaded into apps at launch",
+      icon: FileCode2Icon,
+    })
   if (sshInfo.data?.enabled)
     sections.push({
       id: "computers",

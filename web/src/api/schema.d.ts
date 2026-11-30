@@ -1224,6 +1224,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scripts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's personal Frida scripts and the global ones (decision #198). */
+        get: operations["listScripts"];
+        put?: never;
+        /** @description Saves a new script: personal for the caller, or global (admins only). */
+        post: operations["createScript"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scripts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getScript"];
+        /** @description Replaces a script's name, description, code and parameters; its scope stays. Sessions already running keep the old code. */
+        put: operations["updateScript"];
+        post?: never;
+        delete: operations["deleteScript"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -1867,6 +1902,8 @@ export interface components {
             locations: components["schemas"]["Location"][];
             /** @description screens a session can be launched with (virtual devices); the first is the default */
             screens?: components["schemas"]["Display"][];
+            /** @description the agent loads users' Frida scripts into the app (decision #198) */
+            scripts?: boolean;
             /** @description Android versions a session can be launched with (virtual devices), newest first */
             versions?: string[];
             /** @description the agent runs chromedriver for WebDriver sessions (decision #196) */
@@ -2009,6 +2046,8 @@ export interface components {
             saveAppData?: boolean;
             /** @description a screen of the provider (virtual devices); empty takes its first */
             screen?: string;
+            /** @description Frida scripts loaded into the app at every start, saved ones by id or inline code, with their parameter values; only providers with the scripts capability take them (decision #198) */
+            scripts?: components["schemas"]["ScriptChoice"][];
             /** @description a device of the provider; empty picks any free one */
             slot?: string;
             source: string;
@@ -3959,6 +3998,59 @@ export interface components {
             locked: boolean;
             /** @description the display is awake; false while it is off or dozing */
             on: boolean;
+        };
+        Script: {
+            canEdit: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            description?: string;
+            id: string;
+            name: string;
+            params: components["schemas"]["ScriptParam"][];
+            /** @enum {string} */
+            scope: "personal" | "global";
+            source: string;
+            /** Format: date-time */
+            updatedAt: string;
+            updatedBy: string;
+            updatedByName?: string;
+        };
+        ScriptChoice: {
+            /** @description a saved script: the caller's own or a global one */
+            id?: string;
+            /** @description inline code's name, its logcat tag; inline-<n> when empty */
+            name?: string;
+            /** @description values by parameter name; read in the code as params.<name> */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description inline JavaScript instead of a saved script */
+            source?: string;
+        };
+        ScriptInput: {
+            description?: string;
+            name: string;
+            params?: components["schemas"]["ScriptParam"][];
+            /** @enum {string} */
+            scope: "personal" | "global";
+            source: string;
+        };
+        ScriptList: {
+            /** @description the caller is an admin and may create and edit global scripts */
+            canWriteGlobal: boolean;
+            items: components["schemas"]["Script"][];
+        };
+        ScriptParam: {
+            /** @description used when a launch gives no value; as text, true/false for booleans */
+            default?: string;
+            description?: string;
+            label?: string;
+            /** @description read in the code as params.<name> */
+            name: string;
+            /** @description a launch must give a value when there is no default */
+            required?: boolean;
+            /** @enum {string} */
+            type: "string" | "number" | "boolean";
         };
         SessionMarker: {
             marker: components["schemas"]["RecordingMarker"];
@@ -7264,6 +7356,163 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RecordingView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listScripts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Script"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Script"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Script"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

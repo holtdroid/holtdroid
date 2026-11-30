@@ -1,3 +1,4 @@
+import type { ScriptChoice } from "./scripts"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTheme } from "next-themes"
 import { useEventSource } from "@/hooks/use-event-source"
@@ -287,6 +288,7 @@ export type LaunchInput = {
   location?: string
   webview?: string
   appData?: AppDataChoice
+  scripts?: ScriptChoice[]
   queue?: boolean
 }
 

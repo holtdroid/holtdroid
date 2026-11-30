@@ -1,3 +1,4 @@
+import type { ScriptChoice } from "@/api/scripts"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useMemo } from "react"
 import type { AppDataChoice, AppDataList, ArtifactView, ProviderView, WebViewView } from "@/api/client"
@@ -116,7 +117,15 @@ export function useStartSession() {
   const linked = useSearch({ strict: false }).launch !== undefined
   return (
     artifact: ArtifactView,
-    target: { provider: string; slot?: string; location?: string; screen?: string; android?: string; webview?: string },
+    target: {
+      provider: string
+      slot?: string
+      location?: string
+      screen?: string
+      android?: string
+      webview?: string
+      scripts?: ScriptChoice[]
+    },
     appData?: AppDataChoice,
   ) => {
     rememberLaunch(target.provider, target.location, target.screen, target.android, target.webview)
@@ -133,6 +142,7 @@ export function useStartSession() {
         location: target.location,
         data: appData?.id,
         cache: appData?.cache || undefined,
+        scripts: target.scripts,
       },
       replace: linked,
     })

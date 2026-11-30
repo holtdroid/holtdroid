@@ -101,6 +101,7 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 | `dns`                              | Підміни DNS від самого старту, як на [вкладці DNS](/session-tools/dns/): `{"ttlMode": "keep", "rewrites": [{"pattern": "*.example.com", "kind": "address", "addresses": ["10.0.0.5"], "ttl": 60, "enabled": true}]}` |
 | `darkMode`, `record`               | Як у діалозі запуску; `record: true` просить запис там, де записи необов'язкові                                                                                                                                      |
 | `name`                             | Підпис прогону: пишеться в журнал аудиту й ставиться першим маркером запису                                                                                                                                          |
+| `scripts`                          | [Frida-скрипти](/concepts/frida-scripts/), які завантажуються в застосунок від самого старту: `[{"id": "…", "params": {"MY_URL": "…"}}]` або код рядком `{"source": "…"}`                                            |
 | `queue`                            | `true` типово: чекати вільний пристрій у межах `webdriver.startTimeout`, а не падати                                                                                                                                 |
 
 Решта capabilities (аргументи `goog:chromeOptions`, таймаути, …) іде в

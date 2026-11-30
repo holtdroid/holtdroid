@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react"
 import type { ArtifactView, ProviderView, WebViewView } from "@/api/client"
+import type { ScriptChoice } from "@/api/scripts"
 import { useArtifact, useLaunch, useProviders, useWebViews } from "@/api/queries"
 import { artifactTitle } from "@/components/artifact-list"
 import { type StartInfo, StartProgress } from "@/components/session/start-progress"
@@ -19,6 +20,7 @@ export type LaunchSearch = {
   webview?: string
   data?: string
   cache?: boolean
+  scripts?: ScriptChoice[]
 }
 
 const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined)
@@ -35,7 +37,19 @@ export function validateLaunchSearch(search: Record<string, unknown>): LaunchSea
     webview: str(search.webview),
     data: str(search.data),
     cache: search.cache === true || search.cache === "true" || undefined,
+    scripts: scriptsOf(search.scripts),
   }
+}
+
+function scriptsOf(v: unknown): ScriptChoice[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out = v.flatMap((c: unknown) => {
+    if (typeof c !== "object" || c === null) return []
+    const { id, params } = c as { id?: unknown; params?: unknown }
+    if (typeof id !== "string" || id === "") return []
+    return [{ id, params: typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {} }]
+  })
+  return out.length > 0 ? out : undefined
 }
 
 export function launchInfo(
@@ -73,6 +87,7 @@ export function launchInfo(
         : []),
       ...(search.provider ? [["Provider", search.provider] as [string, ReactNode]] : []),
       ["App data", appData],
+      ...(search.scripts?.length ? [["Scripts", `${search.scripts.length}`] as [string, ReactNode]] : []),
     ],
   }
 }
@@ -88,6 +103,7 @@ export function LaunchPage({
   webview,
   data,
   cache,
+  scripts,
 }: LaunchSearch) {
   const launch = useLaunch()
   const navigate = useNavigate()
@@ -107,6 +123,7 @@ export function LaunchPage({
         location,
         webview,
         appData: data ? { id: data, cache: !!cache } : undefined,
+        scripts,
         queue: true,
       },
       signal,
@@ -163,7 +180,7 @@ export function LaunchPage({
       webview={catalog.data?.items.find((w) => w.id === webview)?.version}
       queued={wasQueued}
       info={launchInfo(
-        { source, artifact, provider, slot, screen, android, location, webview, data, cache },
+        { source, artifact, provider, slot, screen, android, location, webview, data, cache, scripts },
         build.data,
         pool,
         catalog.data?.items ?? [],

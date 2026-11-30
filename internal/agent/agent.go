@@ -41,13 +41,16 @@ type Config struct {
 	Recording    contract.RecordingTarget
 	DarkMode     *bool
 	Frontend     string
-	Package      string
-	Location     string
-	ADB          string
-	Serial       string
-	Script       string
-	ToolsDex     string
-	FFmpeg       string
+	// Scripts is the api-internal URL of the users' Frida scripts to load
+	// into every app start (decision #198).
+	Scripts  string
+	Package  string
+	Location string
+	ADB      string
+	Serial   string
+	Script   string
+	ToolsDex string
+	FFmpeg   string
 	// CameraFeed is where holtdroid-redroid's camera HAL asks for frames;
 	// CameraFont draws the test card's clock.
 	CameraFeed string
@@ -415,6 +418,9 @@ func (a *Agent) run(ctx context.Context) error {
 		}
 	}
 	a.followLocationGeo(ctx, a.cfg.Location)
+	if a.cfg.Scripts != "" {
+		a.loadScripts(ctx)
+	}
 	if err := a.inst.Watch(ctx, a.cfg.Package, a.launched); err != nil {
 		a.log.Warn("app launches from the device won't be instrumented", "err", err)
 	}
@@ -1134,4 +1140,46 @@ func (a *Agent) learnBackends(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// loadScripts hands the users' scripts to the instrumenter; without them the
+// app still starts, and the agent's log says why.
+func (a *Agent) loadScripts(ctx context.Context) {
+	inst, ok := a.inst.(interface{ SetScripts([]contract.UserScript) })
+	if !ok {
+		a.log.Warn("this device can't load Frida scripts; starting the app without them")
+		return
+	}
+	var scripts []contract.UserScript
+	err := getJSON(ctx, a.hc, a.cfg.Scripts, &scripts)
+	for attempt := 0; err != nil && attempt < 4; attempt++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+		err = getJSON(ctx, a.hc, a.cfg.Scripts, &scripts)
+	}
+	if err != nil {
+		a.log.Warn("download the Frida scripts; starting the app without them", "err", err)
+		return
+	}
+	inst.SetScripts(scripts)
+	a.log.Info("Frida scripts", "count", len(scripts))
+}
+
+func getJSON(ctx context.Context, hc *http.Client, url string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: %s", url, resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
 }

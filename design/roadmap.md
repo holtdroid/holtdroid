@@ -217,6 +217,15 @@ locations, emulated networks, DNS and connections. Off by default
 - [x] Docs page "WebDriver (Selenium)" (`tools/webdriver`) in three languages with a JUnit 5 and Selenide example; contracts.md, architecture.md
 - [ ] Integration in the first consumer's suite
 
+## Phase 4.15 — Frida scripts (decision #198)
+
+- [x] Library in the api's storage, personal and global (admins), typed parameters, `scripts.enabled` / `scripts.storage`, audit events
+- [x] Launch option on `POST /api/v1/sessions` and WebDriver `holtdroid:options.scripts`, saved or inline, parameters checked and resolved into a launch list served to agents
+- [x] Agent: `frida/user.ts` runner with the `Java` bridge, `params`, `console.*` to logcat; loaded into every app start before resume
+- [x] UI: Scripts page with a CodeMirror editor, parameter editor and a "From tests" snippet; Frida scripts section in the launch dialog
+- [ ] Phones in root mode (the provider must keep the URL across restarts)
+- [ ] Live check: a script with a parameter rewriting `loadUrl` in a WebView app
+
 ## Phase 4.9 — Audit log and telemetry
 
 Make Holtdroid easy to plug into monitoring and log aggregation (Loki,

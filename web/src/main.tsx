@@ -11,6 +11,7 @@ import { AuthGate } from "@/components/auth-gate"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { AccountPage } from "@/pages/account"
+import { ScriptsPage, validateScriptsSearch } from "@/pages/scripts"
 import { AppDataPage } from "@/pages/app-data"
 import { PixelPerfectPage } from "@/pages/pixel-perfect"
 import { AuditPage, validateAuditSearch } from "@/pages/audit"
@@ -168,6 +169,13 @@ const pixelPerfectRoute = createRoute({
   component: PixelPerfectPage,
 })
 
+const scriptsRoute = createRoute({
+  getParentRoute: () => portalRoute,
+  path: "/scripts",
+  validateSearch: validateScriptsSearch,
+  component: ScriptsPage,
+})
+
 const accountRoute = createRoute({ getParentRoute: () => portalRoute, path: "/account", component: AccountPage })
 
 const usersRoute = createRoute({
@@ -207,6 +215,7 @@ const router = createRouter({
       inventoryDevToolsRoute,
       appDataRoute,
       pixelPerfectRoute,
+      scriptsRoute,
       accountRoute,
       usersRoute,
       recordingsRoute,

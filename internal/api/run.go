@@ -33,6 +33,9 @@ func (s *Server) Run(ctx context.Context) {
 	if s.frontend != nil && s.webviews != nil {
 		go s.webviewFrontendLoop(ctx)
 	}
+	if s.scripts != nil {
+		go s.scriptsLoop(ctx)
+	}
 
 	for {
 		select {

@@ -80,6 +80,7 @@ func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) 
 	return contract.Capabilities{
 		Kind:            "fake",
 		WebDriver:       true,
+		Scripts:         true,
 		Display:         contract.DisplayScrcpy,
 		DevTools:        true,
 		Clipboard:       true,

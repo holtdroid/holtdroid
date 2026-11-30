@@ -107,7 +107,7 @@ COPY web/embed.go web/
 RUN mkdir -p web/dist && touch web/dist/.keep && \
     CGO_ENABLED=1 CGO_CFLAGS=-I/opt/frida CGO_LDFLAGS=-L/opt/frida go build -tags frida -o /usr/local/bin/holtdroid ./cmd/holtdroid
 COPY --from=script /opt/holtdroid/script /script
-RUN holtdroid agent compile-scripts /script && mkdir /out && cp /script/agent.js /script/system.js /out/
+RUN holtdroid agent compile-scripts /script && mkdir /out && cp /script/agent.js /script/system.js /script/user.js /out/
 
 # GO_SOURCE=prebuilt takes the Frida build and the bundled scripts the release
 # workflow made on the runner (with cached builds) instead of compiling here.
@@ -115,7 +115,7 @@ FROM scratch AS go-prebuilt
 COPY --chmod=755 prebuilt/holtdroid-frida-linux-amd64 /out/holtdroid
 
 FROM scratch AS bundle-prebuilt
-COPY prebuilt/agent.js prebuilt/system.js /out/
+COPY prebuilt/agent.js prebuilt/system.js prebuilt/user.js /out/
 
 FROM go-${GO_SOURCE} AS go
 FROM bundle-${GO_SOURCE} AS bundle

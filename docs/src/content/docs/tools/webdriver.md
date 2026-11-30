@@ -102,6 +102,7 @@ Every key is optional.
 | `dns`                              | DNS rewrites from the start, as on the [DNS tab](/session-tools/dns/): `{"ttlMode": "keep", "rewrites": [{"pattern": "*.example.com", "kind": "address", "addresses": ["10.0.0.5"], "ttl": 60, "enabled": true}]}` |
 | `darkMode`, `record`               | As in the launch dialog; `record: true` asks for a recording where recordings are optional                                                                                                                         |
 | `name`                             | A label for the run: written to the audit log and pinned as the recording's first marker                                                                                                                           |
+| `scripts`                          | [Frida scripts](/concepts/frida-scripts/) loaded into the app from its start: `[{"id": "…", "params": {"MY_URL": "…"}}]`, or inline `{"source": "…"}`                                                              |
 | `queue`                            | `true` by default: wait for a free device within `webdriver.startTimeout` instead of failing                                                                                                                       |
 
 The rest of the capabilities (`goog:chromeOptions` arguments, timeouts, …)

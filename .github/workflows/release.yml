@@ -66,7 +66,7 @@ jobs:
           (cd "$stage" && bun install --frozen-lockfile --production)
           cp frida/*.ts "$stage"/
           prebuilt/holtdroid-frida-linux-amd64 agent compile-scripts "$stage"
-          cp "$stage/agent.js" "$stage/system.js" prebuilt/
+          cp "$stage/agent.js" "$stage/system.js" "$stage/user.js" prebuilt/
       - name: Web UI
         run: |
           bun install --frozen-lockfile --ignore-scripts

@@ -124,6 +124,7 @@ type wdOptions struct {
 	Region   *contract.NetworkRegionSettings `json:"region"`
 	DNS      *contract.DNSSettings           `json:"dns"`
 	Device   *contract.DeviceSettings        `json:"device"`
+	Scripts  []ScriptChoice                  `json:"scripts"`
 }
 
 type wdID struct{ provider, id, driver string }
@@ -227,7 +228,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	v, err := s.createSession(ctx, who, launchRequest{
 		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android, webview: opts.WebView,
 		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver", name: opts.Name,
-		providers: providers,
+		providers: providers, scripts: opts.Scripts,
 	})
 	if err != nil {
 		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "%s", err.Error()))

@@ -40,6 +40,14 @@ import {
 import { Label } from "@/components/ui/label"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useLaunchTarget, useStartSession } from "@/hooks/use-launch-target"
+import { useScripts } from "@/api/scripts"
+import {
+  loadScriptPicks,
+  saveScriptPicks,
+  scriptChoices,
+  ScriptsChoice,
+  scriptsMissing,
+} from "@/components/launch/scripts-choice"
 import { bestVariant, groupVariants, variantsOf } from "@/lib/abi"
 import { apiLevels, needsAndroid, newestRunnable } from "@/lib/android"
 import { formatBytes, formatRelative } from "@/lib/format"
@@ -152,6 +160,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const [chosenWebView, setChosenWebView] = useState<string | null>(null)
   const [chosenData, setChosenData] = useState(FRESH)
   const [withCache, setWithCache] = useState(false)
+  const [scriptPicks, setScriptPicks] = useState(() => loadScriptPicks(artifact.app?.package))
 
   const fitting = usable.filter((p) => runsOn(p.capabilities.abis))
   const recommended = (fitting.find(isVirtual) ?? fitting[0] ?? usable[0])?.name
@@ -217,11 +226,16 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const title = artifactTitle(shown)
   const versionGroups = groupVariants(siblings).toSorted((a, b) => newestFirst(a[0]!, b[0]!))
   const latest = versionGroups[0]?.some((b) => variants.includes(b)) ?? false
+  const scriptsList = useScripts()
+  const scriptsShown = !!provider?.capabilities.scripts && scriptsList.isSuccess
+  const allScripts = scriptsList.data?.items ?? []
+  const chosenScripts = scriptsShown ? scriptChoices(scriptPicks, allScripts) : []
+  const scriptGaps = scriptsShown ? scriptsMissing(scriptPicks, allScripts) : []
   const recordable = !!recordings.data?.enabled && recordings.data.mode !== "always"
   const recording = record ?? recordings.data?.mode === "auto"
 
   const submit = () => {
-    if (usable.length === 0 || !build) return
+    if (usable.length === 0 || !build || scriptGaps.length > 0) return
     const choice = snapshot && { id: snapshot.id, cache: withCache && snapshot.cache }
     launch(
       build,
@@ -232,6 +246,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
         screen,
         android,
         webview: provider?.capabilities.webview ? webview : undefined,
+        scripts: chosenScripts.length > 0 ? chosenScripts : undefined,
       },
       choice,
     )
@@ -296,6 +311,14 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
       snapshot
         ? `Saved ${formatRelative(snapshot.createdAt)}${withCache && snapshot.cache ? ", with cache" : ""}`
         : "Fresh install",
+    ])
+  if (chosenScripts.length > 0)
+    rows.push([
+      "Scripts",
+      allScripts
+        .filter((s) => scriptPicks[s.id])
+        .map((s) => s.name)
+        .join(", "),
     ])
   if (recordings.data?.enabled && recordings.data.mode === "always")
     rows.push(["Recording", "Every session is recorded"])
@@ -546,6 +569,19 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                       </div>
                     </Section>
                   )}
+
+                  {scriptsShown && (
+                    <Section title="Frida scripts" hint="Hooks loaded into the app before it starts">
+                      <ScriptsChoice
+                        scripts={allScripts}
+                        picks={scriptPicks}
+                        onChange={(picks) => {
+                          setScriptPicks(picks)
+                          saveScriptPicks(artifact.app?.package, picks)
+                        }}
+                      />
+                    </Section>
+                  )}
                 </div>
               )}
 
@@ -626,7 +662,15 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
               </Label>
             </div>
           )}
-          <Button size="lg" className="w-full" onClick={submit} disabled={usable.length === 0 || !build}>
+          {scriptGaps.length > 0 && (
+            <p className="text-destructive text-xs">Fill in the parameters of {scriptGaps.join(", ")}.</p>
+          )}
+          <Button
+            size="lg"
+            className="w-full"
+            onClick={submit}
+            disabled={usable.length === 0 || !build || scriptGaps.length > 0}
+          >
             <PlayIcon />
             {free === 0 ? "Join the queue" : "Launch"}
           </Button>

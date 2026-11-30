@@ -60,6 +60,7 @@ type Server struct {
 	figmaHTTP      *http.Client
 	webdriverHTTP  *http.Client
 	drivers        chromedrivers
+	scripts        *scriptStore
 	ca             *connectCA
 	clients        connectClients
 	audit          *audit.Logger
@@ -217,6 +218,16 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 				return nil, fmt.Errorf("media.storage: %w", err)
 			}
 			s.media = &mediaStore{store: store}
+		}
+	}
+	if cfg.Scripts.Enabled {
+		s.scripts = &scriptStore{store: s.store, prefix: scriptsPrefix}
+		if cfg.Scripts.Storage.Type != "" {
+			store, err := storage.New(ctx, cfg.Scripts.Storage, s.secrets)
+			if err != nil {
+				return nil, fmt.Errorf("scripts.storage: %w", err)
+			}
+			s.scripts = &scriptStore{store: store}
 		}
 	}
 	if s.webviews, err = newWebViewCatalog(ctx, cfg.WebView, s); err != nil {
@@ -424,6 +435,7 @@ func (s *Server) InternalHandler() http.Handler {
 	})
 	mux.HandleFunc("GET /internal/app-data/{key...}", s.serveInternalAppData)
 	mux.HandleFunc("GET /internal/webview/{id}", s.serveInternalWebView)
+	mux.HandleFunc("GET "+internalScriptURL+"{id}", s.serveInternalScripts)
 	if s.cfg.WebDriver.Enabled {
 		mux.HandleFunc("GET "+chromedriverPath+"{major}", s.serveChromedriver)
 	}

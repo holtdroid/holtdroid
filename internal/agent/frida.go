@@ -15,10 +15,13 @@ import (
 	"time"
 
 	"github.com/frida/frida-go/frida"
+
+	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
 // Frida spawns apps through frida-server on the device with the bundles in
-// Dir: agent.js for the app, system.js for system_server (CompileScripts).
+// Dir: agent.js for the app, system.js for system_server, user.js to run
+// users' scripts (CompileScripts).
 type Frida struct {
 	FridaConfig
 	log *slog.Logger
@@ -27,6 +30,8 @@ type Frida struct {
 	dev     *frida.Device
 	bundle  string
 	system  string
+	user    string
+	scripts []contract.UserScript
 	tracked map[int]bool
 }
 
@@ -62,8 +67,19 @@ func (f *Frida) prepare() error {
 		}
 		dev = d
 	}
-	f.dev, f.bundle, f.system = dev, string(bundle), string(system)
+	user, err := os.ReadFile(filepath.Join(f.Dir, "user.js"))
+	if err != nil && len(f.scripts) > 0 {
+		return fmt.Errorf("frida user script runner: %w", err)
+	}
+	f.dev, f.bundle, f.system, f.user = dev, string(bundle), string(system), string(user)
 	return nil
+}
+
+// SetScripts sets the users' scripts loaded into every app start from now on.
+func (f *Frida) SetScripts(scripts []contract.UserScript) {
+	f.mu.Lock()
+	f.scripts = scripts
+	f.mu.Unlock()
 }
 
 // deviceGone matches the FError frida-server raises once the device handle is
@@ -103,14 +119,14 @@ func (f *Frida) withDevice(op func(dev *frida.Device) error) error {
 }
 
 // CompileScripts bundles agent.ts and system.ts in dir, with the node_modules
-// next to them, into agent.js and system.js.
+// next to them, into agent.js, system.js and user.js.
 func CompileScripts(dir string) error {
 	opts := frida.NewCompilerOptions()
 	opts.SetProjectRoot(dir)
 	opts.SetTypeCheckMode(frida.TypeCheckModeNone)
 	opts.SetSourceMaps(frida.SourceMapsOmitted)
 	compiler := frida.NewCompiler()
-	for _, name := range []string{"agent", "system"} {
+	for _, name := range []string{"agent", "system", "user"} {
 		bundle, err := compiler.Build(filepath.Join(dir, name+".ts"), opts)
 		if err != nil {
 			return fmt.Errorf("compile %s.ts: %w", name, err)
@@ -286,6 +302,7 @@ func (f *Frida) instrument(pid int, suspended bool) (App, error) {
 		_ = dev.Kill(pid)
 		return nil, fmt.Errorf("load script: %w", err)
 	}
+	f.loadUserScripts(sess, pid)
 	if suspended {
 		if err := dev.Resume(pid); err != nil {
 			_ = dev.Kill(pid)
@@ -294,6 +311,51 @@ func (f *Frida) instrument(pid int, suspended bool) (App, error) {
 	}
 	app.script = script
 	return app, nil
+}
+
+// loadUserScripts runs each user script in a script of its own, so one that
+// throws or hooks badly leaves Holtdroid's own script alone; a failure is
+// logged and the app starts anyway.
+func (f *Frida) loadUserScripts(sess *frida.Session, pid int) {
+	f.mu.Lock()
+	runner, scripts := f.user, f.scripts
+	f.mu.Unlock()
+	for _, us := range scripts {
+		log := f.log.With("script", us.Name, "pid", pid)
+		script, err := sess.CreateScript(runner)
+		if err != nil {
+			log.Warn("user script", "err", err)
+			continue
+		}
+		script.On("message", func(message string, _ []byte) {
+			var m struct {
+				Type        string `json:"type"`
+				Description string `json:"description"`
+				Payload     any    `json:"payload"`
+			}
+			if json.Unmarshal([]byte(message), &m) != nil {
+				return
+			}
+			switch m.Type {
+			case "error":
+				log.Warn("user script error", "description", m.Description)
+			case "log":
+				log.Info("user script", "message", m.Payload)
+			}
+		})
+		if err := script.Load(); err != nil {
+			log.Warn("user script", "err", err)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_, err = callScript(ctx, script, "run", us.Name, us.Source, us.Params)
+		cancel()
+		if err != nil {
+			log.Warn("user script", "err", err)
+			continue
+		}
+		log.Info("user script loaded")
+	}
 }
 
 type fridaApp struct {

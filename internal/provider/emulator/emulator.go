@@ -322,6 +322,7 @@ func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) 
 	return contract.Capabilities{
 		Kind:            "emulator",
 		WebDriver:       true,
+		Scripts:         true,
 		Display:         contract.DisplayScrcpy,
 		DevTools:        true,
 		Clipboard:       true,
