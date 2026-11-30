@@ -413,3 +413,70 @@ func TestWebDriverRecording(t *testing.T) {
 		t.Fatalf("long label = %q", l)
 	}
 }
+
+func TestWebDriverNative(t *testing.T) {
+	h := newWebDriverHarness(t, "")
+	wd := func(method, path string, body any) *httptest.ResponseRecorder {
+		return h.do(method, "/wd/hub"+path, "ada", "", body)
+	}
+
+	if rec := wd(http.MethodPost, "/session", map[string]any{"capabilities": map[string]any{
+		"alwaysMatch": map[string]any{"holtdroid:options": map[string]any{"target": "native"}},
+	}}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("native without artifact: %d %s", rec.Code, rec.Body)
+	}
+	if rec := wd(http.MethodPost, "/session", map[string]any{"capabilities": map[string]any{
+		"alwaysMatch": map[string]any{"browserName": "chrome", "holtdroid:options": map[string]any{"target": "native", "source": "local", "artifact": encodeID("hello.apk")}},
+	}}); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("native with browserName: %d %s", rec.Code, rec.Body)
+	}
+
+	// Auto-detect native from appium:automationName=UiAutomator2 without target.
+	rec := wd(http.MethodPost, "/session", map[string]any{"capabilities": map[string]any{
+		"alwaysMatch": map[string]any{
+			"platformName":          "Android",
+			"appium:automationName": "UiAutomator2",
+			"holtdroid:options":     map[string]any{"source": "local", "artifact": encodeID("hello.apk"), "url": "example://login"},
+		},
+	}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("native session: %d %s", rec.Code, rec.Body)
+	}
+	var created struct {
+		Value struct {
+			SessionID    string         `json:"sessionId"`
+			Capabilities map[string]any `json:"capabilities"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	sid := created.Value.SessionID
+	id, ok := parseWDID(sid)
+	if !ok || created.Value.Capabilities["automationName"] != "UiAutomator2" || created.Value.Capabilities["se:cdp"] != nil || created.Value.Capabilities["holtdroid:session"] == nil {
+		t.Fatalf("created = %+v", created.Value)
+	}
+	start, _ := h.provider.LastWebDriverStart(id.id)
+	if start.Target != contract.WebDriverNative || start.ChromedriverURL != "" || start.Link != "example://login" {
+		t.Fatalf("native start = %+v", start)
+	}
+
+	if rec := wd(http.MethodGet, "/session/"+sid+"/appium/device/current_activity", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), ".MainActivity") {
+		t.Fatalf("activity: %d %s", rec.Code, rec.Body)
+	}
+	if rec := wd(http.MethodPost, "/session/"+sid+"/element", map[string]string{"using": "id", "value": "login_btn"}); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "el-1") {
+		t.Fatalf("find: %d %s", rec.Code, rec.Body)
+	}
+	if rec := wd(http.MethodGet, "/session/"+sid+"/element/el-1/displayed", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "true") {
+		t.Fatalf("displayed: %d %s", rec.Code, rec.Body)
+	}
+	if rec := wd(http.MethodPost, "/session/"+sid+"/holtdroid/app/clear-data", nil); rec.Code != http.StatusOK {
+		t.Fatalf("clear-data: %d %s", rec.Code, rec.Body)
+	}
+	if rec := wd(http.MethodDelete, "/session/"+sid, nil); rec.Code != http.StatusOK {
+		t.Fatalf("quit: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := h.provider.Get(context.Background(), id.id); err == nil {
+		t.Fatal("device still exists after native quit")
+	}
+}

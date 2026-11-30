@@ -137,6 +137,28 @@ export const bento: Tile[] = [
     },
   },
   {
+    title: "MITM proxy and traffic rules",
+    text: "Decrypt HTTPS with a per-session CA to inspect native and WebView requests, cache headers and WebSockets — or block, mock, redirect and rewrite responses live.",
+    href: "/session-tools/mitm/",
+    size: "m",
+    scene: {
+      state: { ...ready, tab: "mitm" },
+      view: [603, 104, 566, 330],
+      label: "The MITM traffic proxy showing decrypted requests and WebSockets",
+    },
+  },
+  {
+    title: "Native UI Inspector",
+    text: "Capture snapshots with clickable view bounds, verify id, XPath and UiSelector locators live, copy ready Appium or Selenide code, and tap or type straight onto the device.",
+    href: "/session-tools/inspector/",
+    size: "m",
+    scene: {
+      state: { ...ready, tab: "inspector" },
+      view: [305, 104, 864, 540],
+      label: "The Inspector tab with highlighted bounds, hierarchy tree and selector tester",
+    },
+  },
+  {
     title: "App data saves",
     text: "Save the app's sign-in, settings and WebView storage, and start the next session already logged in.",
     href: "/concepts/app-data/",
@@ -162,7 +184,7 @@ export const bento: Tile[] = [
 export const kept: { text: string; tone: "ok" | "mu" | "in" | "er" | "wa" | "vi" }[] = [
   { text: "Screen and taps", tone: "ok" },
   { text: "Logcat of the whole device", tone: "mu" },
-  { text: "WebView network with bodies", tone: "in" },
+  { text: "Decrypted HTTPS & WebView traffic", tone: "in" },
   { text: "Console and exceptions", tone: "er" },
   { text: "WebSocket messages", tone: "in" },
   { text: "DNS and connections", tone: "in" },
@@ -225,6 +247,30 @@ export const more: { icon: IconName; title: string; text: string; href: string }
     text: "A WebView test browser with DevTools unlocked.",
     href: "/tools/webview/",
   },
+  {
+    icon: "zap",
+    title: "Frida scripts",
+    text: "Saved library with typed parameters, loaded at app start or run live.",
+    href: "/concepts/frida-scripts/",
+  },
+  {
+    icon: "shield",
+    title: "Live traffic mocks",
+    text: "Block, mock, redirect or rewrite HTTP bodies and SSE without a proxy app.",
+    href: "/session-tools/mitm/",
+  },
+  {
+    icon: "puzzle",
+    title: "WebDriver & Appium",
+    text: "Chrome, WebViews and native apps over /wd/hub with standard clients.",
+    href: "/tools/webdriver/",
+  },
+  {
+    icon: "key",
+    title: "CI accounts & tokens",
+    text: "Scoped access tokens for test suites with their own device limits.",
+    href: "/configuration/authentication/",
+  },
 ]
 
 export const compare: { topic: string; usual: string; here: string }[] = [
@@ -237,6 +283,16 @@ export const compare: { topic: string; usual: string; here: string }[] = [
     topic: "DevTools",
     usual: "A USB cable, developer options, chrome://inspect, and a build with WebView debugging on",
     here: "Switched on at runtime for every WebView; the APK is installed as shipped",
+  },
+  {
+    topic: "HTTPS traffic",
+    usual: "Charles or mitmproxy on your laptop, installing a CA by hand and patching Android 14+ stores",
+    here: "Per-session MITM proxy with one-click CA, live mocks, rewrites and HAR export",
+  },
+  {
+    topic: "Automated UI tests",
+    usual: "A separate Appium/Selenium farm, custom client wrappers and no network or log context on failures",
+    here: "/wd/hub for Chrome, WebViews and native UI with standard clients, VPN, MITM and recorded failure markers",
   },
   {
     topic: "A WebView version",
@@ -304,6 +360,22 @@ export const operateLinks = [
   { label: "Architecture", href: "/concepts/architecture/" },
 ]
 
+export const automationChips = [
+  "Selenium & Selenide",
+  "Appium AndroidDriver",
+  "Chrome & WebView + se:cdp",
+  "Native UiAutomator2",
+  "VPN & bad network mid-test",
+  "MITM rules & Frida scripts",
+  "Recordings & test markers",
+]
+
+export const automationLinks = [
+  { label: "WebDriver & Appium", href: "/tools/webdriver/", primary: true },
+  { label: "UI Inspector", href: "/session-tools/inspector/" },
+  { label: "Scripts & rules", href: "/concepts/frida-scripts/" },
+]
+
 export const developerLinks = [
   { label: "Connect your computer", href: "/guides/developers/connect-computer/", primary: true },
   { label: "How it works", href: "/concepts/ssh/" },
@@ -312,6 +384,11 @@ export const developerLinks = [
 export const ticker = [
   "scrcpy screen",
   "WebView DevTools",
+  "UI Inspector",
+  "MITM HTTPS proxy",
+  "Traffic rules",
+  "Frida scripts",
+  "WebDriver & Appium",
   "Clipboard sync",
   "VPN per device",
   "Network conditions",

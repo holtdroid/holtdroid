@@ -1935,6 +1935,129 @@ html.js .l-cmp-row.is-in .l-cmp-here mark {
   background-size: 100% 100%;
 }
 
+/* automation */
+
+.l-auto {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 48px;
+  align-items: center;
+}
+
+.l-auto .l-split-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.l-auto-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.l-auto-code {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  box-shadow: var(--hd-shadow);
+}
+
+.l-auto-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--hd-bd2);
+  background: var(--hd-sf2);
+  color: var(--hd-mu);
+  font-size: 12px;
+}
+
+.l-auto-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.l-auto-dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--hd-bd);
+}
+
+.l-auto-badge {
+  margin-left: auto;
+  padding: 2px 7px;
+  border: 1px solid var(--hd-bd);
+  border-radius: 6px;
+  background: var(--hd-sf);
+  color: var(--hd-fg);
+  font-size: 11px;
+}
+
+.l-auto-pre {
+  margin: 0;
+  padding: 16px 18px;
+  overflow-x: auto;
+  color: var(--hd-fg);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.l-auto-pre .c-k {
+  color: #a855f7;
+}
+
+.l-auto-pre .c-t {
+  color: #0284c7;
+}
+
+.l-auto-pre .c-s {
+  color: #16a34a;
+}
+
+.l-auto-pre .c-c {
+  color: var(--hd-mu);
+}
+
+:root[data-theme="dark"] .l-auto-pre .c-k {
+  color: #c084fc;
+}
+
+:root[data-theme="dark"] .l-auto-pre .c-t {
+  color: #38bdf8;
+}
+
+:root[data-theme="dark"] .l-auto-pre .c-s {
+  color: #4ade80;
+}
+
+.l-auto-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--hd-bd2);
+  background: var(--hd-sf2);
+  color: var(--hd-mu);
+  font-size: 11.5px;
+}
+
+.l-auto-foot span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.l-auto-foot .hd-i {
+  width: 13px;
+  height: 13px;
+  color: var(--hd-ok, #16a34a);
+}
+
 /* developers */
 
 .l-dev {
@@ -2291,6 +2414,7 @@ html.js .l-cmp-row.is-in .l-cmp-here mark {
 
   .l-rec,
   .l-sources,
+  .l-auto,
   .l-dev {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -6163,3 +6163,58 @@ in a live app stacks its effects (a second `Interceptor.attach`); restarting
 with it gives a clean start. Rules need decryption for HTTPS, so apps that
 pin certificates see their connections fail while rules are in force
 unless an unpinning Frida script runs with them.
+
+## 203. Native app automation over `/wd/hub` with `appium-uiautomator2-server` in the agent
+
+**Context.** Decision #196 left native Android apps (`NATIVE_APP`) out of
+scope so `/wd/hub` wouldn't pull Node.js and the full Appium server into
+session Pods. Tests for native apps (waiting for splash screens, checking
+auth state, signing in, driving views) still need standard clients such as
+`io.appium:java-client` (`AndroidDriver`) and `selenide-appium` inside
+Spring / JUnit suites without writing a custom client library.
+
+**Decision.** Add `holtdroid:options.target: "native"` (also picked
+automatically when `appium:automationName` is `UiAutomator2` and `target`
+is omitted). Instead of Node Appium, the session image bundles the two
+pinned `appium-uiautomator2-server` APKs (v11.6.3, Apache-2.0, ~4 MiB) in
+`/opt/holtdroid/uiautomator2-server{,-test}.apk`. When a native WebDriver
+session starts, the agent installs both APKs once, forwards device port
+`6790`, starts `am instrument -w -e disableAnalytics true
+io.appium.uiautomator2.server.test/androidx.test.runner.AndroidJUnitRunner`,
+opens a session, sets `waitForIdleTimeout: 0` and
+`waitForSelectorTimeout: 0` by default (so animated splash screens don't
+stall lookups; `appium:settings[…]` capabilities still override them), and
+translates the W3C / Appium layer that Node's `appium-uiautomator2-driver`
+normally owns: element locators (`using`/`value` → `strategy`/`selector`,
+child elements, Selenium 4 CSS-escaped `#id`/`.class`/`[name=…]` selectors),
+implicit wait retries (`/timeouts`), boolean element states (`displayed`,
+`enabled`, `selected`), `property/{name}`, `value` (`sendKeys`),
+`window/rect`, `contexts`, deep links (`POST /url`), `current_activity`,
+`current_package`, keyboard state, app lifecycle (`activate_app`,
+`terminate_app`, `app_state`, `app_installed`), and `execute/sync`
+`mobile:*` commands (gestures, `deepLink`, `replaceElementValue`, `type`,
+`pressKey`, app and device helpers). On `holtdroid/app/{action}` resets,
+the agent keeps the running instrumentation alive and resets the
+accessibility cache instead of stopping the server.
+
+To author those selectors without an external Appium Inspector, add an
+**Inspector** tab to the session tools card backed by `GET /v1/device/ui`
+(enriched with focused `package`/`activity` and node flags, using
+`uiautomator2-server`'s `/source` when open), `GET /v1/device/screenshot`
+and a new `POST /v1/device/input` (`tap`, `long-press`, `swipe`, `text`,
+`key`). The tab captures snapshots on demand, highlights hovered, selected
+and selector-matched bounds over the screenshot, evaluates `id`,
+`accessibility id`, `xpath` (browser XML `DOMParser` + `XPathEvaluator`),
+`class name`, `-android uiautomator` and `text` selectors live against the
+snapshot, copies ready Appium and Selenide snippets and emulates tap, long
+press, swipe, text and key actions directly on the device with optional
+auto-refresh.
+
+**Consequences.** Java/Spring/Selenide suites drive native apps with
+off-the-shelf `AndroidDriver` or `selenide-appium` against `/wd/hub` and
+keep every Holtdroid feature (recordings, markers, VPN, network profiles,
+DNS, MITM, Frida scripts, `clear-data`), with zero Node.js footprint in the
+session Pod. Exotic Appium plugins and `mobile:*` commands outside the
+supported set return `unsupported operation` until mapped. Context
+switching between `NATIVE_APP` and `WEBVIEW` in one session is left for
+later.

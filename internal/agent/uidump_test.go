@@ -28,7 +28,7 @@ func TestDumpUI(t *testing.T) {
 		{Parent: -1, Class: "android.widget.FrameLayout", Package: "com.example.shop", W: 2400, H: 1080},
 		{Parent: 0, Class: "android.view.ViewGroup", ResourceID: "com.example.shop:id/toolbar", Package: "com.example.shop", Y: 63, W: 2400, H: 147},
 		{Parent: 1, Class: "android.widget.TextView", Text: "Cart (2)", Package: "com.example.shop", X: 48, Y: 100, W: 352, H: 80},
-		{Parent: 0, Class: "android.widget.Button", ResourceID: "pay", Description: "Pay now", Package: "com.example.shop", Clickable: true, X: 1800, Y: 900, W: 552, H: 132},
+		{Parent: 0, Index: 1, Class: "android.widget.Button", ResourceID: "pay", Description: "Pay now", Package: "com.example.shop", Clickable: true, X: 1800, Y: 900, W: 552, H: 132},
 	}
 	if h.Rotation != 1 || len(h.Nodes) != len(want) {
 		t.Fatalf("got %+v", h)
@@ -56,5 +56,32 @@ func TestDumpUIFails(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+}
+
+func TestDeviceInput(t *testing.T) {
+	dev := &nativeTestDevice{}
+	a := &Agent{dev: dev}
+	for _, tc := range []struct {
+		in   contract.DeviceInput
+		want string
+	}{
+		{contract.DeviceInput{Kind: contract.InputTap, X: 100, Y: 250}, "input tap 100 250"},
+		{contract.DeviceInput{Kind: contract.InputLongPress, X: 10, Y: 20}, "input swipe 10 20 10 20 600"},
+		{contract.DeviceInput{Kind: contract.InputSwipe, X: 10, Y: 500, X2: 10, Y2: 100, DurationMS: 250}, "input swipe 10 500 10 100 250"},
+		{contract.DeviceInput{Kind: contract.InputText, Text: "hello world"}, "input text 'hello%sworld'"},
+		{contract.DeviceInput{Kind: contract.InputKey, Key: "enter"}, "input keyevent KEYCODE_ENTER"},
+		{contract.DeviceInput{Kind: contract.InputKey, Key: "66"}, "input keyevent 66"},
+	} {
+		dev.shells = nil
+		if err := a.DeviceInput(t.Context(), tc.in); err != nil {
+			t.Fatalf("%+v: %v", tc.in, err)
+		}
+		if len(dev.shells) != 1 || dev.shells[0] != tc.want {
+			t.Fatalf("%+v: got %v, want %q", tc.in, dev.shells, tc.want)
+		}
+	}
+	if err := a.DeviceInput(t.Context(), contract.DeviceInput{Kind: contract.InputKey, Key: "ENTER; rm -rf /"}); !errors.Is(err, contract.ErrInvalid) {
+		t.Fatalf("unsafe key = %v", err)
 	}
 }

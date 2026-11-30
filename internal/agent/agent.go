@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,14 +46,15 @@ type Config struct {
 	Frontend     string
 	// Scripts is the api-internal URL of the users' Frida scripts to load
 	// into every app start (decision #198).
-	Scripts  string
-	Package  string
-	Location string
-	ADB      string
-	Serial   string
-	Script   string
-	ToolsDex string
-	FFmpeg   string
+	Scripts         string
+	Package         string
+	Location        string
+	ADB             string
+	Serial          string
+	Script          string
+	ToolsDex        string
+	UIAutomator2Dir string
+	FFmpeg          string
 	// CameraFeed is where holtdroid-redroid's camera HAL asks for frames;
 	// CameraFont draws the test card's clock.
 	CameraFeed string
@@ -101,25 +104,26 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		Listen:       ":8080",
-		TunnelListen: ":8081",
-		ADBAddr:      "127.0.0.1:5555",
-		ADBShell:     ShellFull,
-		ADB:          "adb",
-		Serial:       "127.0.0.1:5555",
-		FridaHost:    "127.0.0.1:27042",
-		Script:       "/opt/holtdroid/script",
-		ToolsDex:     "/opt/holtdroid/tools.dex",
-		FFmpeg:       "ffmpeg",
-		CameraFeed:   "@holtdroid-camera",
-		CameraFont:   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-		Scrcpy:       DefaultScrcpyConfig(),
-		IPInfoURL:    "https://ipinfo.io/json",
-		ChromiumDash: "https://chromiumdash.appspot.com",
-		CacheDir:     filepath.Join(os.TempDir(), "holtdroid"),
-		Redroid:      redroid.DefaultConfig(),
-		Root:         true,
-		NoWallpaper:  true,
+		Listen:          ":8080",
+		TunnelListen:    ":8081",
+		ADBAddr:         "127.0.0.1:5555",
+		ADBShell:        ShellFull,
+		ADB:             "adb",
+		Serial:          "127.0.0.1:5555",
+		FridaHost:       "127.0.0.1:27042",
+		Script:          "/opt/holtdroid/script",
+		ToolsDex:        "/opt/holtdroid/tools.dex",
+		UIAutomator2Dir: "/opt/holtdroid",
+		FFmpeg:          "ffmpeg",
+		CameraFeed:      "@holtdroid-camera",
+		CameraFont:      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+		Scrcpy:          DefaultScrcpyConfig(),
+		IPInfoURL:       "https://ipinfo.io/json",
+		ChromiumDash:    "https://chromiumdash.appspot.com",
+		CacheDir:        filepath.Join(os.TempDir(), "holtdroid"),
+		Redroid:         redroid.DefaultConfig(),
+		Root:            true,
+		NoWallpaper:     true,
 	}
 }
 
@@ -237,7 +241,7 @@ func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Log
 		display:  NewScreenState(dev, log),
 		cam:      NewCamera(dev, cfg.FFmpeg, cfg.CameraFont, filepath.Join(cfg.CacheDir, "camera"), log),
 		mic:      NewMicrophone(dev, cfg.ToolsDex, cfg.FFmpeg, filepath.Join(cfg.CacheDir, "media"), cfg.Root && !cfg.RootShell, log),
-		webdrv:   NewWebDriver(dev, cfg.Package, cfg.Serial, cfg.ADB, cfg.CacheDir, &http.Client{Timeout: 5 * time.Minute}, log),
+		webdrv:   NewWebDriver(dev, cfg.Package, cfg.Serial, cfg.ADB, cfg.CacheDir, cfg.UIAutomator2Dir, &http.Client{Timeout: 5 * time.Minute}, log),
 		actions:  make(chan appRequest, 1),
 		launches: make(chan App),
 		status:   contract.StatusEvent{State: contract.StateProvisioning},
@@ -1079,6 +1083,54 @@ func (a *Agent) DeviceAction(ctx context.Context, action contract.DeviceAction) 
 	return err
 }
 
+var keyNameRe = regexp.MustCompile(`^[A-Z0-9_]+$`)
+
+func (a *Agent) DeviceInput(ctx context.Context, in contract.DeviceInput) error {
+	switch in.Kind {
+	case contract.InputTap:
+		_, err := a.dev.Shell(ctx, fmt.Sprintf("input tap %d %d", in.X, in.Y))
+		return err
+	case contract.InputLongPress:
+		dur := in.DurationMS
+		if dur <= 0 {
+			dur = 600
+		}
+		_, err := a.dev.Shell(ctx, fmt.Sprintf("input swipe %d %d %d %d %d", in.X, in.Y, in.X, in.Y, dur))
+		return err
+	case contract.InputSwipe:
+		dur := in.DurationMS
+		if dur <= 0 {
+			dur = 300
+		}
+		_, err := a.dev.Shell(ctx, fmt.Sprintf("input swipe %d %d %d %d %d", in.X, in.Y, in.X2, in.Y2, dur))
+		return err
+	case contract.InputText:
+		if in.Text == "" {
+			return nil
+		}
+		if a.clip != nil {
+			if err := a.SetClipboard(ctx, in.Text); err == nil {
+				_, err = a.dev.Shell(ctx, "input keyevent KEYCODE_PASTE")
+				return err
+			}
+		}
+		_, err := a.dev.Shell(ctx, "input text "+shellQuote(strings.ReplaceAll(in.Text, " ", "%s")))
+		return err
+	case contract.InputKey:
+		k := strings.ToUpper(strings.TrimSpace(in.Key))
+		if !keyNameRe.MatchString(k) {
+			return fmt.Errorf("%w: invalid key %q", contract.ErrInvalid, in.Key)
+		}
+		if _, err := strconv.Atoi(k); err != nil && !strings.HasPrefix(k, "KEYCODE_") {
+			k = "KEYCODE_" + k
+		}
+		_, err := a.dev.Shell(ctx, "input keyevent "+k)
+		return err
+	default:
+		return fmt.Errorf("%w: unknown input kind %q", contract.ErrInvalid, in.Kind)
+	}
+}
+
 func (a *Agent) Screenshot(ctx context.Context) ([]byte, error) {
 	return a.dev.Screencap(ctx)
 }
@@ -1128,7 +1180,7 @@ func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) 
 // prepareApp gets an app target's WebView page up: its deep link, the app
 // started when it is closed, and a page to attach to.
 func (a *Agent) prepareApp(ctx context.Context, in contract.WebDriverStart) error {
-	if in.Target != contract.WebDriverApp {
+	if in.Target != contract.WebDriverApp && in.Target != contract.WebDriverNative {
 		return nil
 	}
 	if in.Link != "" {
@@ -1141,6 +1193,9 @@ func (a *Agent) prepareApp(ctx context.Context, in contract.WebDriverStart) erro
 		if err := a.runApp(ctx, contract.AppRestart); err != nil {
 			return err
 		}
+	}
+	if in.Target == contract.WebDriverNative {
+		return nil
 	}
 	return a.waitForPage(ctx, cmp.Or(in.Process, a.cfg.Package))
 }

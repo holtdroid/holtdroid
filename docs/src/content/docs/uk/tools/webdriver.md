@@ -70,16 +70,48 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 
 `holtdroid:options.target` обирає, чим керує тест.
 
-| `target`          | Що запускається                                                                                                                                                                                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chrome` (типово) | Збірка Chromium; тест керує браузером. Її обирає `build`: майлстоун (`158`), канал (`stable`, `beta`) або `latest`; типово `stable`                                                                                                                                             |
-| `webview`         | [Holtdroid WebView](/tools/webview/) відкриває `url` з пресетом `preset` (`browse`, `unlocked`, `kiosk`, …) і налаштуваннями `webviewSettings` ([налаштування adb](/tools/webview/#control-from-adb)); тест керує цим WebView. `webview` обирає збірку WebView для встановлення |
-| `app`             | Будь-який застосунок із джерела за `source` і `artifact`; тест керує його WebView. `url` відкриває в застосунку deep link, `process` називає процес, якщо WebView не в основному                                                                                                |
+| `target`          | Що запускається                                                                                                                                                                                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chrome` (типово) | Збірка Chromium; тест керує браузером. Її обирає `build`: майлстоун (`158`), канал (`stable`, `beta`) або `latest`; типово `stable`                                                                                                                                                                              |
+| `webview`         | [Holtdroid WebView](/tools/webview/) відкриває `url` з пресетом `preset` (`browse`, `unlocked`, `kiosk`, …) і налаштуваннями `webviewSettings` ([налаштування adb](/tools/webview/#control-from-adb)); тест керує цим WebView. `webview` обирає збірку WebView для встановлення                                  |
+| `app`             | Будь-який застосунок із джерела за `source` і `artifact`; тест керує його WebView. `url` відкриває в застосунку deep link, `process` називає процес, якщо WebView не в основному                                                                                                                                 |
+| `native`          | Будь-який застосунок із джерела (`source`, `artifact`); тест керує нативним Android UI через `appium-uiautomator2-server` (сумісно з `io.appium:java-client` і `selenide-appium`). Обирається автоматично, якщо передано `appium:automationName: UiAutomator2`, а `target` не вказано; `url` відкриває deep link |
 
 Для `app` застосунок має показати WebView-сторінку протягом хвилини після
 старту. Застосункам із нативним першим екраном потрібен deep link (`url`),
 що веде на сторінку; сам APK не змінюється, його WebView стають
 налагоджуваними під час роботи.
+
+Для `native` стандартні клієнти Appium (`AndroidDriver`,
+`UiAutomator2Options`, `selenide-appium`) працюють із `/wd/hub` без власної
+клієнтської бібліотеки. `waitForIdleTimeout` і `waitForSelectorTimeout`
+типово дорівнюють `0`, щоб анімації на екрані завантаження не блокували
+пошук елементів (перевизначається через `appium:settings[…]` або
+`POST /appium/settings`); підтримуються локатори `id`, `accessibility id`,
+`xpath`, `class name`, `-android uiautomator` і CSS `#id` із Selenium,
+implicit waits, жести та основні команди `mobile:*`:
+
+```java
+var options = new UiAutomator2Options()
+    .setCapability("holtdroid:options", Map.of(
+        "target", "native",
+        "source", "slack",
+        "artifact", artifactId,
+        "location", "pl"
+    ));
+
+var driver = new AndroidDriver(
+    ClientConfig.defaultConfig()
+        .baseUrl(new URL("https://android.example.com/wd/hub"))
+        .authenticateAs(new UsernameAndPassword("ci", System.getenv("HOLTDROID_TOKEN")))
+        .readTimeout(Duration.ofMinutes(5)),
+    options
+);
+```
+
+Знайти й перевірити селектори просто за знімком екрана можна на вкладці
+[**Inspector**](/uk/session-tools/inspector/) (там же наведено повний приклад
+Spring Boot + JUnit 5 тесту з перевіркою авторизації та переходом у розділ).
 
 ## `holtdroid:options`
 
@@ -87,10 +119,10 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 
 | Ключ                               | Що                                                                                                                                                                                                                                           |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `target`                           | `chrome`, `webview` або `app`, див. вище                                                                                                                                                                                                     |
+| `target`                           | `chrome`, `webview`, `app` або `native`, див. вище                                                                                                                                                                                           |
 | `build`                            | Лише `chrome`: майлстоун, канал або `latest`                                                                                                                                                                                                 |
 | `source`, `artifact`               | Власна збірка: ім'я джерела та id артефакту, як їх віддає API порталу                                                                                                                                                                        |
-| `url`, `preset`, `webviewSettings` | `webview`: перша сторінка й налаштування Holtdroid WebView; `app`: `url` — це deep link                                                                                                                                                      |
+| `url`, `preset`, `webviewSettings` | `webview`: перша сторінка й налаштування Holtdroid WebView; `app` і `native`: `url` — це deep link                                                                                                                                           |
 | `process`                          | `app`: процес із WebView, наприклад `com.example:web`                                                                                                                                                                                        |
 | `webview`                          | Збірка WebView із каталогу порталу, яку встановити перед тестом                                                                                                                                                                              |
 | `provider`, `android`, `screen`    | Де й на чому працює пристрій, як у діалозі запуску                                                                                                                                                                                           |

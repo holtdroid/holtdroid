@@ -22,15 +22,16 @@ const (
 	WebDriverChrome  WebDriverTarget = "chrome"
 	WebDriverWebView WebDriverTarget = "webview"
 	WebDriverApp     WebDriverTarget = "app"
+	WebDriverNative  WebDriverTarget = "native"
 )
 
 type WebDriverStart struct {
-	Target          WebDriverTarget `json:"target,omitempty" enum:"chrome,webview,app" doc:"chrome: the app is the browser; webview, app: chromedriver attaches to the running app's WebView; chrome when empty"`
-	ChromedriverURL string          `json:"chromedriverUrl" format:"uri" doc:"api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app)"`
-	Capabilities    map[string]any  `json:"capabilities" doc:"W3C alwaysMatch capabilities; the agent adds the device, the package and, for webview and app, androidUseRunningApp and androidProcess to goog:chromeOptions"`
+	Target          WebDriverTarget `json:"target,omitempty" enum:"chrome,webview,app,native" doc:"chrome: the app is the browser; webview, app: chromedriver attaches to the running app's WebView; native: UiAutomator2 drives the app's native UI; chrome when empty"`
+	ChromedriverURL string          `json:"chromedriverUrl,omitempty" format:"uri" doc:"api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app); unused for native"`
+	Capabilities    map[string]any  `json:"capabilities" doc:"W3C alwaysMatch capabilities; the agent adds the device and package (goog:chromeOptions for chrome/webview/app, UiAutomator2 capabilities for native)"`
 	Process         string          `json:"process,omitempty" maxLength:"200" doc:"the app's process with the WebView, the package when empty"`
 	Open            *WebViewOpen    `json:"open,omitempty" doc:"webview only: the page Holtdroid WebView opens first, with a preset and settings"`
-	Link            string          `json:"link,omitempty" maxLength:"4096" doc:"app only: a deep link the agent opens in the app (am start -a VIEW -p) before attaching"`
+	Link            string          `json:"link,omitempty" maxLength:"4096" doc:"app and native: a deep link the agent opens in the app (am start -a VIEW -p) before attaching"`
 }
 
 // WebViewOpen is Holtdroid WebView's am start: a page, a preset and settings

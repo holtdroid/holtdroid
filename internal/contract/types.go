@@ -331,6 +331,27 @@ const (
 	DeviceRotateRight   DeviceAction = "rotate-right"
 )
 
+type DeviceInputKind string
+
+const (
+	InputTap       DeviceInputKind = "tap"
+	InputLongPress DeviceInputKind = "long-press"
+	InputSwipe     DeviceInputKind = "swipe"
+	InputText      DeviceInputKind = "text"
+	InputKey       DeviceInputKind = "key"
+)
+
+type DeviceInput struct {
+	Kind       DeviceInputKind `json:"kind" enum:"tap,long-press,swipe,text,key"`
+	X          int             `json:"x,omitempty" minimum:"0" doc:"device pixels in the current rotation"`
+	Y          int             `json:"y,omitempty" minimum:"0"`
+	X2         int             `json:"x2,omitempty" minimum:"0" doc:"swipe end x"`
+	Y2         int             `json:"y2,omitempty" minimum:"0" doc:"swipe end y"`
+	DurationMS int             `json:"durationMs,omitempty" minimum:"0" maximum:"10000" doc:"long-press or swipe duration in ms"`
+	Text       string          `json:"text,omitempty" maxLength:"4096"`
+	Key        string          `json:"key,omitempty" maxLength:"64" doc:"Android key name (ENTER, BACK, DEL, …) or numeric keycode"`
+}
+
 // NetworkProfile names emulated network conditions, one of
 // DeviceState.NetworkProfiles.
 type NetworkProfile string
@@ -440,6 +461,8 @@ type NetworkRegionSettings struct {
 // with uiautomator.
 type UIHierarchy struct {
 	Rotation int      `json:"rotation" minimum:"0" maximum:"3" doc:"the display's rotation in quarter turns"`
+	Package  string   `json:"package,omitempty" doc:"the focused app's package"`
+	Activity string   `json:"activity,omitempty" doc:"the focused activity"`
 	Nodes    []UINode `json:"nodes" doc:"depth first"`
 }
 
@@ -460,17 +483,25 @@ type DisplayBars struct {
 }
 
 type UINode struct {
-	Parent      int    `json:"parent" doc:"index of the parent in nodes, -1 for a window's root"`
-	Class       string `json:"class"`
-	ResourceID  string `json:"resourceId,omitempty"`
-	Text        string `json:"text,omitempty"`
-	Description string `json:"description,omitempty" doc:"content description"`
-	Package     string `json:"package,omitempty"`
-	Clickable   bool   `json:"clickable,omitempty"`
-	X           int    `json:"x" doc:"device pixels in the current rotation"`
-	Y           int    `json:"y"`
-	W           int    `json:"w"`
-	H           int    `json:"h"`
+	Parent        int    `json:"parent" doc:"index of the parent in nodes, -1 for a window's root"`
+	Index         int    `json:"index,omitempty" doc:"child index among siblings"`
+	Class         string `json:"class"`
+	ResourceID    string `json:"resourceId,omitempty"`
+	Text          string `json:"text,omitempty"`
+	Description   string `json:"description,omitempty" doc:"content description"`
+	Package       string `json:"package,omitempty"`
+	Clickable     bool   `json:"clickable,omitempty"`
+	Enabled       bool   `json:"enabled,omitempty"`
+	Focused       bool   `json:"focused,omitempty"`
+	Checked       bool   `json:"checked,omitempty"`
+	Selected      bool   `json:"selected,omitempty"`
+	Scrollable    bool   `json:"scrollable,omitempty"`
+	LongClickable bool   `json:"longClickable,omitempty"`
+	Password      bool   `json:"password,omitempty"`
+	X             int    `json:"x" doc:"device pixels in the current rotation"`
+	Y             int    `json:"y"`
+	W             int    `json:"w"`
+	H             int    `json:"h"`
 }
 
 type DeviceState struct {

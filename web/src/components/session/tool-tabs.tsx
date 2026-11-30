@@ -8,6 +8,7 @@ import { CachePanel } from "@/components/session/cache-panel"
 import { DeepLinkPanel } from "@/components/session/deep-link-panel"
 import { DNSPanel } from "@/components/session/dns-panel"
 import { FilesPanel } from "@/components/session/files-panel"
+import { InspectorPanel } from "@/components/session/inspector-panel"
 import { LogcatPanel } from "@/components/session/logcat-panel"
 import { MITMPanel } from "@/components/session/mitm-panel"
 import { ScriptsPanel } from "@/components/session/scripts-panel"
@@ -33,6 +34,7 @@ type Tool = { value: string; label: string }
 
 const primary: Tool[] = [
   { value: "devtools", label: "DevTools" },
+  { value: "inspector", label: "Inspector" },
   { value: "mitm", label: "MITM" },
   { value: "scripts", label: "Scripts" },
   { value: "logcat", label: "Logcat" },
@@ -89,6 +91,7 @@ export function ToolTabs({
   const shell = session.capabilities?.shell !== false
   const available: Record<string, boolean> = {
     devtools: true,
+    inspector: true,
     logcat: !!adb,
     files: !!adb,
     terminal: !!adb && shell,
@@ -164,6 +167,11 @@ export function ToolTabs({
         <TabsContent value="devtools" forceMount className={content}>
           {children}
         </TabsContent>
+        {mounted("inspector") && (
+          <TabsContent value="inspector" forceMount className={content}>
+            <InspectorPanel provider={session.provider} id={session.id} />
+          </TabsContent>
+        )}
         {adb &&
           ["logcat", "files", "terminal", "deep-link"].map((value) =>
             mounted(value) ? (

@@ -38,7 +38,12 @@ func (d *device) StartWebDriver(_ context.Context, in contract.WebDriverStart) (
 	w.n++
 	w.last = in
 	w.session, w.url = fmt.Sprintf("fake%04d", w.n), "about:blank"
-	caps := map[string]any{"browserName": "chrome", "browserVersion": "158.0.8127.93", "platformName": "android"}
+	var caps map[string]any
+	if in.Target == contract.WebDriverNative {
+		caps = map[string]any{"platformName": "Android", "automationName": "UiAutomator2", "appPackage": d.session().Package}
+	} else {
+		caps = map[string]any{"browserName": "chrome", "browserVersion": "158.0.8127.93", "platformName": "android"}
+	}
 	for k, v := range in.Capabilities {
 		if _, ok := caps[k]; !ok {
 			caps[k] = v
@@ -104,6 +109,17 @@ func (d *device) serveWebDriver(rw http.ResponseWriter, r *http.Request) {
 		reply(w.url)
 	case cmd == "title":
 		reply("Fake page")
+	case cmd == "source":
+		pkg := d.session().Package
+		reply(`<hierarchy rotation="0"><node package="` + pkg + `" resource-id="` + pkg + `:id/login_btn" text="Sign in"/></hierarchy>`)
+	case cmd == "appium/device/current_activity":
+		reply(".MainActivity")
+	case cmd == "appium/device/current_package":
+		reply(d.session().Package)
+	case cmd == "element" && r.Method == http.MethodPost:
+		reply(map[string]string{"element-6066-11e4-a52e-4f735466cecf": "el-1", "ELEMENT": "el-1"})
+	case strings.HasPrefix(cmd, "element/") && strings.HasSuffix(cmd, "/displayed"):
+		reply(true)
 	default:
 		reply(nil)
 	}

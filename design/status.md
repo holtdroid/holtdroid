@@ -359,8 +359,10 @@ deployment"):
    next are phones in root mode. Phase 4.14, the WebDriver gateway (decision #196, design/webdriver.md):
    access tokens (#197) and `/wd/hub` with `target: chrome` are built and
    live (`webdriver.enabled` on the maintainer's deployment, checked
-   end to end on 2026-11-30), `se:cdp`, `target: webview` and `target: app`
-   too, and the extensions under `/wd/hub/session/{sid}/holtdroid/`
+   end to end on 2026-11-30), `se:cdp`, `target: webview`, `target: app`,
+   `target: native` (UiAutomator2, decision #203) and the session **Inspector**
+   tab (`POST /v1/device/input`, live selector tester and action emulation;
+   not yet tried on a live redroid session) too, and the extensions under `/wd/hub/session/{sid}/holtdroid/`
    (network, location, conditions, DNS, connections, device); recording links,
    test markers and the public docs page `tools/webdriver` too; next is the
    integration in the first consumer's suite (phase 6). CI suites run as

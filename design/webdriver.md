@@ -18,9 +18,11 @@ var driver = RemoteWebDriver.builder().oneOf(caps).config(config).build();
 A test can:
 
 - drive **Chrome** (a Chromium build from the `chromium` source),
-  **Holtdroid WebView**, or the **WebView of any app** with plain WebDriver
-  commands;
-- use Selenium DevTools (`HasDevTools` through `se:cdp`) in all three;
+  **Holtdroid WebView**, the **WebView of any app** (`chromedriver`), or
+  the **native UI of any app** (`appium-uiautomator2-server`, decision
+  #203) with plain WebDriver / Appium commands;
+- use Selenium DevTools (`HasDevTools` through `se:cdp`) in browser and
+  WebView targets;
 - pick the VPN location at launch and switch it mid-test;
 - turn on emulated network conditions (networks, scenarios, regions);
 - read the device's DNS queries and set DNS rewrites;
@@ -29,14 +31,16 @@ A test can:
 - change device settings, read the clipboard, take a whole-screen
   screenshot, pin markers in the recording.
 
-The gateway is a thin layer. WebDriver itself is chromedriver inside the
-agent; network, DNS, connections and device settings are the Agent API
-endpoints that already exist; launch, limits, queueing, recordings and audit
-are those of `POST /api/v1/sessions`.
+The gateway is a thin layer. WebDriver itself is chromedriver (for web
+targets) or `appium-uiautomator2-server` (for `native`) inside the agent;
+network, DNS, connections and device settings are the Agent API endpoints
+that already exist; launch, limits, queueing, recordings and audit are
+those of `POST /api/v1/sessions`.
 
-Out of scope: Appium and native contexts (`NATIVE_APP`), a WebDriver of our
-own over CDP, a full Selenium Grid (only `/wd/hub/status`), physical phones
-in the first version, a warm device pool.
+Out of scope: Node Appium server and plugins, `NATIVE_APP` ↔ `WEBVIEW`
+context switching in one session (later), a WebDriver of our own over CDP,
+a full Selenium Grid (only `/wd/hub/status`), physical phones in the first
+version, a warm device pool.
 
 ## Architecture
 
@@ -92,6 +96,7 @@ flowchart LR
 | `chrome` (default) | a Chromium build from `webdriver.chromeSource` (`chromium`); `build` is a milestone, a `channel` tag (`stable`, `beta`) or `latest`, `stable` by default; only builds whose `abis` tag a provider runs                                                                                                                                   | `androidPackage: org.chromium.chrome`; the client's `args` and `prefs` pass through               | the APK                                                                                                          |
 | `webview`          | Holtdroid WebView (`io.github.holtdroid.webview`), the newest `holtdroid-webview-X.Y.Z.apk` of `webdriver.webviewSource` (`github`) unless `source` and `artifact` name one; the agent opens `url` (`about:blank` by default) with `am start -W` and the `preset` plus `webviewSettings` (its "Control from adb" extras, each as `--es`) | `androidPackage`, `androidUseRunningApp: true`, `androidProcess`                                  | the WebView provider (`webview`, an id from `/api/v1/webviews`; newest Stable Chromium WebView by default, #181) |
 | `app`              | any APK (`source`, `artifact`, required); its WebViews are debuggable through Frida, the APK is untouched; `url` is opened as a deep link in the app; the agent starts the app when it is closed and waits up to a minute for a WebView page (apps that open with a native screen need a deep link)                                      | `androidPackage`, `androidUseRunningApp: true`, `androidProcess` (`process` for `:sub` processes) | the WebView provider                                                                                             |
+| `native`           | any APK (`source`, `artifact`, required); also chosen automatically when `appium:automationName` is `UiAutomator2` and `target` is omitted; `url` opens a deep link in the app; drives the native Android UI through `appium-uiautomator2-server` on device port `6790` (decision #203) without Node Appium                           | `platformName: Android`, `automationName: UiAutomator2`, `appPackage`; `waitForIdleTimeout` and `waitForSelectorTimeout` default to `0` (`appium:settings[…]` overrides them) | none (uses bundled `uiautomator2-server` APKs)                                                                   |
 
 Several WebViews in one process are windows to chromedriver
 (`getWindowHandles`, `switchTo().window`).

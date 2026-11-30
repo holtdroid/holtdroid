@@ -7,6 +7,7 @@ import "../styles/landing.css"
 import AiDisclaimer from "../components/AiDisclaimer.astro"
 import Dock from "../components/dock/Dock.astro"
 import Footer from "../components/landing/Footer.astro"
+import Automation from "../components/landing/Automation.astro"
 import Closing from "../components/landing/Closing.astro"
 import Compare from "../components/landing/Compare.astro"
 import Developers from "../components/landing/Developers.astro"
@@ -24,7 +25,7 @@ import { localized as url } from "../topics.mjs"
 
 const title = "Holtdroid — self-hosted Android emulators in the browser for APK testing"
 const description =
-  "Open-source Android devices in a browser tab, on your own Kubernetes: test APKs with WebView DevTools, a VPN country per device, network presets and recordings."
+  "Open-source Android devices in a browser tab, on your own Kubernetes: test APKs with WebView DevTools, native UI Inspector, decrypted HTTPS MITM proxy, Frida scripts, W3C WebDriver/Appium, VPN locations and recordings."
 const image = "https://github.com/holtdroid/.github/raw/main/profile/assets/social-holtdroid.png"
 const site = new URL(url("/"), Astro.site).href
 const structuredData = {
@@ -63,10 +64,14 @@ const structuredData = {
       featureList: [
         "Android 11–16 devices in a browser tab",
         "Chrome DevTools for every WebView without modifying the APK",
+        "Native UI Inspector with bounds highlights, live selector verifier and action emulation",
+        "Per-session MITM HTTPS proxy with live block, mock, redirect and rewrite rules",
+        "Frida script library with typed parameters and live runs",
+        "W3C WebDriver and Appium (/wd/hub) for Chrome, WebViews and native apps",
         "A VPN country per device, switchable live",
         "Network presets: 3G, weak signal, packet loss",
         "Logcat, files, terminal and ADB from your computer",
-        "Session recordings with network, console and logcat",
+        "Session recordings with decrypted HTTPS traffic, console and logcat",
         "Builds from Slack, S3, GitHub releases and uploads",
         "Real Android phones over USB",
       ],
@@ -122,6 +127,7 @@ const structuredData = {
       <Sources />
       <More />
       <Compare />
+      <Automation />
       <Developers />
       <Operate />
       <Start />

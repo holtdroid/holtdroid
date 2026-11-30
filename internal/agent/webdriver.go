@@ -31,29 +31,39 @@ import (
 
 const maxChromedriverZip = 64 << 20
 
-// WebDriver runs chromedriver for the device's app: one binary per major
-// version, one W3C session at a time, commands proxied from the api.
+// WebDriver runs chromedriver (chrome, webview, app) or UiAutomator2 (native)
+// for the device's app: one W3C session at a time, commands proxied from the api.
 type WebDriver struct {
-	dev    Device
-	pkg    string
-	serial string
-	adb    string
-	dir    string
-	hc     *http.Client
-	log    *slog.Logger
+	dev     Device
+	pkg     string
+	serial  string
+	adb     string
+	dir     string
+	uia2Dir string
+	hc      *http.Client
+	log     *slog.Logger
 
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	major    string
-	addr     string
-	alias    string
-	session  string
-	debugger string
-	start    contract.WebDriverStart
+	mu          sync.Mutex
+	cmd         *exec.Cmd
+	major       string
+	addr        string
+	alias       string
+	session     string
+	debugger    string
+	native      bool
+	u2Installed bool
+	u2Port      int
+	u2          *u2Proc
+	timeouts    wdTimeouts
+	start       contract.WebDriverStart
 }
 
-func NewWebDriver(dev Device, pkg, serial, adb, cacheDir string, hc *http.Client, log *slog.Logger) *WebDriver {
-	return &WebDriver{dev: dev, pkg: pkg, serial: serial, adb: adb, dir: filepath.Join(cacheDir, "chromedriver"), hc: hc, log: log}
+func NewWebDriver(dev Device, pkg, serial, adb, cacheDir, uia2Dir string, hc *http.Client, log *slog.Logger) *WebDriver {
+	return &WebDriver{
+		dev: dev, pkg: pkg, serial: serial, adb: adb,
+		dir: filepath.Join(cacheDir, "chromedriver"), uia2Dir: uia2Dir,
+		hc: hc, log: log,
+	}
 }
 
 var (
@@ -105,7 +115,11 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 		return s, err
 	}
 	w.alias, w.start = s.SessionID, in
-	w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
+	if w.native {
+		w.log.Info("webdriver session started", "session", w.session, "driver", "uiautomator2")
+	} else {
+		w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
+	}
 	return s, nil
 }
 
@@ -116,27 +130,41 @@ func (w *WebDriver) Current() (contract.WebDriverStart, bool) {
 	return w.start, w.alias != ""
 }
 
-// Reattach opens a new chromedriver session for the same WebDriver session,
-// after the app was restarted or cleared and the old one lost its browser.
+// Reattach opens a new driver session for the same WebDriver session,
+// after the app was restarted or cleared.
 func (w *WebDriver) Reattach(ctx context.Context) (contract.WebDriverSession, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.alias == "" {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: no WebDriver session is open on this device", contract.ErrInvalid)
 	}
-	_ = w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
+	if w.native {
+		if w.nativeReady(ctx) {
+			_ = w.call(ctx, http.MethodPost, "/session/"+w.session+"/appium/reset_ax_cache", map[string]any{}, nil)
+			return contract.WebDriverSession{SessionID: w.alias, Capabilities: map[string]any{"platformName": "Android", "automationName": "UiAutomator2", "appPackage": w.pkg}}, nil
+		}
+		w.stopNative()
+	} else {
+		_ = w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
+	}
 	s, err := w.open(ctx, w.start)
 	if err != nil {
-		w.alias, w.session, w.debugger = "", "", ""
+		w.alias, w.session, w.debugger, w.native = "", "", "", false
+		w.stopNative()
 		return s, err
 	}
-	w.log.Info("webdriver session reattached", "session", w.alias, "chromedriver", w.session)
+	w.log.Info("webdriver session reattached", "session", w.alias, "driver", w.session)
 	s.SessionID = w.alias
 	return s, nil
 }
 
 func (w *WebDriver) open(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
 	target := cmp.Or(in.Target, contract.WebDriverChrome)
+	if target == contract.WebDriverNative {
+		return w.openNative(ctx, in)
+	}
+	w.stopNative()
+	w.native = false
 	major, err := w.milestone(ctx, target)
 	if err != nil {
 		return contract.WebDriverSession{}, err
@@ -198,15 +226,18 @@ func (w *WebDriver) Stop(ctx context.Context) error {
 		return nil
 	}
 	err := w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
-	w.alias, w.session, w.debugger = "", "", ""
+	if w.native {
+		w.stopNative()
+	}
+	w.alias, w.session, w.debugger, w.native = "", "", "", false
 	return err
 }
 
-// ServeHTTP proxies /webdriver/… to chromedriver; a DELETE of the session
-// frees the device for the next one.
+// ServeHTTP proxies /webdriver/… to chromedriver or UiAutomator2; a DELETE of
+// the session frees the device for the next one.
 func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
-	addr, alias, session, debugger := w.addr, w.alias, w.session, w.debugger
+	addr, alias, session, debugger, native := w.addr, w.alias, w.session, w.debugger, w.native
 	w.mu.Unlock()
 	rest := strings.TrimPrefix(r.URL.Path, contract.AgentWebDriverPath)
 	if alias != "" && debugger != "" && rest == "/cdp/"+alias {
@@ -224,6 +255,10 @@ func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		_ = w.Stop(r.Context())
 		rw.Header().Set("Content-Type", "application/json")
 		_, _ = rw.Write([]byte(`{"value":null}`))
+		return
+	}
+	if native {
+		w.serveNative(rw, r, addr, session, tail)
 		return
 	}
 	rp := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {

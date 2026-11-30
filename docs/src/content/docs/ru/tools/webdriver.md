@@ -71,16 +71,48 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 
 `holtdroid:options.target` выбирает, чем управляет тест.
 
-| `target`                | Что запускается                                                                                                                                                                                                                                                               |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chrome` (по умолчанию) | Сборка Chromium; тест управляет браузером. Её выбирает `build`: майлстоун (`158`), канал (`stable`, `beta`) или `latest`; по умолчанию `stable`                                                                                                                               |
-| `webview`               | [Holtdroid WebView](/tools/webview/) открывает `url` с пресетом `preset` (`browse`, `unlocked`, `kiosk`, …) и настройками `webviewSettings` ([настройки adb](/tools/webview/#control-from-adb)); тест управляет этим WebView. `webview` выбирает сборку WebView для установки |
-| `app`                   | Любое приложение из источника по `source` и `artifact`; тест управляет его WebView. `url` открывает в приложении deep link, `process` называет процесс, если WebView не в основном                                                                                            |
+| `target`                | Что запускается                                                                                                                                                                                                                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chrome` (по умолчанию) | Сборка Chromium; тест управляет браузером. Её выбирает `build`: майлстоун (`158`), канал (`stable`, `beta`) или `latest`; по умолчанию `stable`                                                                                                                                                                       |
+| `webview`               | [Holtdroid WebView](/tools/webview/) открывает `url` с пресетом `preset` (`browse`, `unlocked`, `kiosk`, …) и настройками `webviewSettings` ([настройки adb](/tools/webview/#control-from-adb)); тест управляет этим WebView. `webview` выбирает сборку WebView для установки                                         |
+| `app`                   | Любое приложение из источника по `source` и `artifact`; тест управляет его WebView. `url` открывает в приложении deep link, `process` называет процесс, если WebView не в основном                                                                                                                                    |
+| `native`                | Любое приложение из источника (`source`, `artifact`); тест управляет нативным Android UI через `appium-uiautomator2-server` (совместимо с `io.appium:java-client` и `selenide-appium`). Выбирается автоматически, если передан `appium:automationName: UiAutomator2`, а `target` не указан; `url` открывает deep link |
 
 Для `app` приложение должно показать WebView-страницу в течение минуты
 после старта. Приложениям с нативным первым экраном нужен deep link
 (`url`), который ведёт на страницу; сам APK не меняется, его WebView
 становятся отлаживаемыми во время работы.
+
+Для `native` стандартные клиенты Appium (`AndroidDriver`,
+`UiAutomator2Options`, `selenide-appium`) работают с `/wd/hub` без
+самописной клиентской библиотеки. `waitForIdleTimeout` и
+`waitForSelectorTimeout` по умолчанию равны `0`, чтобы анимации на экране
+загрузки не подвешивали поиск элементов (переопределяется через
+`appium:settings[…]` или `POST /appium/settings`); поддерживаются локаторы
+`id`, `accessibility id`, `xpath`, `class name`, `-android uiautomator` и
+CSS `#id` из Selenium, implicit waits, жесты и основные команды `mobile:*`:
+
+```java
+var options = new UiAutomator2Options()
+    .setCapability("holtdroid:options", Map.of(
+        "target", "native",
+        "source", "slack",
+        "artifact", artifactId,
+        "location", "pl"
+    ));
+
+var driver = new AndroidDriver(
+    ClientConfig.defaultConfig()
+        .baseUrl(new URL("https://android.example.com/wd/hub"))
+        .authenticateAs(new UsernameAndPassword("ci", System.getenv("HOLTDROID_TOKEN")))
+        .readTimeout(Duration.ofMinutes(5)),
+    options
+);
+```
+
+Найти и проверить селекторы прямо по снимку экрана можно на вкладке
+[**Inspector**](/ru/session-tools/inspector/) (там же приведён полный пример
+Spring Boot + JUnit 5 теста с проверкой авторизации и переходом в раздел).
 
 ## `holtdroid:options`
 
@@ -88,10 +120,10 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 
 | Ключ                               | Что                                                                                                                                                                                                                                            |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `target`                           | `chrome`, `webview` или `app`, см. выше                                                                                                                                                                                                        |
+| `target`                           | `chrome`, `webview`, `app` или `native`, см. выше                                                                                                                                                                                              |
 | `build`                            | Только `chrome`: майлстоун, канал или `latest`                                                                                                                                                                                                 |
 | `source`, `artifact`               | Своя сборка: имя источника и id артефакта, как их отдаёт API портала                                                                                                                                                                           |
-| `url`, `preset`, `webviewSettings` | `webview`: первая страница и настройка Holtdroid WebView; `app`: `url` — это deep link                                                                                                                                                         |
+| `url`, `preset`, `webviewSettings` | `webview`: первая страница и настройка Holtdroid WebView; `app` и `native`: `url` — это deep link                                                                                                                                              |
 | `process`                          | `app`: процесс с WebView, например `com.example:web`                                                                                                                                                                                           |
 | `webview`                          | Сборка WebView из каталога портала, которую установить перед тестом                                                                                                                                                                            |
 | `provider`, `android`, `screen`    | Где и на чём работает устройство, как в диалоге запуска                                                                                                                                                                                        |

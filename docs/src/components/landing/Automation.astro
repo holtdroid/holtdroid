@@ -1,0 +1,61 @@
+---
+import { localized as url } from "../../topics.mjs"
+import DockIcon from "../dock/DockIcon.astro"
+import { automationChips, automationLinks } from "./features"
+---
+
+<section class="l-wrap l-section l-auto" id="automation">
+  <div class="l-split-copy" data-reveal>
+    <p class="l-eyebrow">Automated tests</p>
+    <h2 class="l-title">Drop into Selenium, Selenide and Appium</h2>
+    <p class="l-lead l-lead-s">
+      Point an existing JUnit 5, Spring, Selenide or Appium suite at <code>/wd/hub</code> with an access token — no
+      custom client library, no Node Appium server. Drive Chrome, WebViews (with <code>se:cdp</code>) or the native
+      Android UI, while every run keeps Holtdroid's VPN locations, bad networks, DNS rewrites, MITM traffic rules,
+      Frida scripts, recordings and test markers.
+    </p>
+    <div class="l-auto-chips">
+      {automationChips.map((c) => <span class="v-chip l-mono">{c}</span>)}
+    </div>
+    <div class="l-links">
+      {
+        automationLinks.map((l) => (
+          <a class:list={["hd-btn", { "hd-btn-p": l.primary }]} href={url(l.href)}>
+            {l.label}
+            {l.primary && <DockIcon name="arrow" />}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+  <div class="l-card l-auto-code" data-reveal style="--i:1">
+    <div class="l-auto-bar l-mono">
+      <span class="l-auto-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span>OrdersFlowTest.java</span>
+      <span class="l-auto-badge">W3C /wd/hub · UiAutomator2</span>
+    </div>
+    <pre class="l-auto-pre l-mono"><code><span class="c-k">var</span> options = <span class="c-k">new</span> <span class="c-t">UiAutomator2Options</span>()
+  .setCapability(<span class="c-s">"holtdroid:options"</span>, <span class="c-t">Map</span>.of(
+    <span class="c-s">"target"</span>, <span class="c-s">"native"</span>, <span class="c-s">"source"</span>, <span class="c-s">"slack"</span>, <span class="c-s">"artifact"</span>, id,
+    <span class="c-s">"location"</span>, <span class="c-s">"pl"</span>, <span class="c-s">"network"</span>, <span class="c-s">"lte-good"</span>, <span class="c-s">"inspectHttps"</span>, <span class="c-k">true</span>
+  ));
+
+<span class="c-k">var</span> driver = <span class="c-k">new</span> <span class="c-t">AndroidDriver</span>(hubConfig(<span class="c-s">"/wd/hub"</span>, token), options);
+
+<span class="c-c">// 1. Splash closes without hanging on animations</span>
+$(<span class="c-t">AppiumBy</span>.id(<span class="c-s">"splash_loader"</span>)).should(disappear);
+
+<span class="c-c">// 2. Check auth state, sign in, open a section</span>
+<span class="c-k">if</span> ($(<span class="c-t">AppiumBy</span>.id(<span class="c-s">"open_login"</span>)).is(visible)) &#123;
+  $(<span class="c-t">AppiumBy</span>.id(<span class="c-s">"open_login"</span>)).click();
+  $(<span class="c-t">AppiumBy</span>.id(<span class="c-s">"email"</span>)).setValue(<span class="c-s">"qa@example.com"</span>);
+  $(<span class="c-t">AppiumBy</span>.id(<span class="c-s">"password"</span>)).setValue(password);
+  $(<span class="c-t">AppiumBy</span>.id(<span class="c-s">"sign_in"</span>)).click();
+&#125;
+$(<span class="c-t">AppiumBy</span>.accessibilityId(<span class="c-s">"Orders"</span>)).click();</code></pre>
+    <div class="l-auto-foot l-mono">
+      <span><DockIcon name="check" /> Recording &amp; failure markers attached</span>
+      <span><DockIcon name="zap" /> <code>app/clear-data</code> resets between tests</span>
+    </div>
+  </div>
+</section>

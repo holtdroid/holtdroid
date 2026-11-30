@@ -26,6 +26,7 @@ export type DeviceTab = "environment" | "media" | "app"
 
 export type Tab =
   | "devtools"
+  | "inspector"
   | "pixel-perfect"
   | "mitm"
   | "dns"

@@ -27,17 +27,23 @@ ARG FRIDA_VERSION
 ARG FRIDA_SERVER_SHA256=400cb5b3b08cb897472692636179e44edbc78f9b481651371c8ff8b552a2210e
 ARG SCRCPY_VERSION=3.3.3
 ARG SCRCPY_SERVER_SHA256=7e70323ba7f259649dd4acce97ac4fefbae8102b2c6d91e2e7be613fd5354be0
+ARG UIAUTOMATOR2_VERSION=11.6.3
+ARG UIAUTOMATOR2_SHA256=190427f148aab1db6ec277c05bdf97ce3f5a0c5b5424de7077dd877d1ea7cb24
 RUN apt-get update && apt-get install -y --no-install-recommends xz-utils && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
 RUN set -eux; \
     curl -fsSLo frida-server.xz "https://github.com/frida/frida/releases/download/$FRIDA_VERSION/frida-server-$FRIDA_VERSION-android-x86_64.xz"; \
     curl -fsSLo scrcpy-server "https://github.com/Genymobile/scrcpy/releases/download/v$SCRCPY_VERSION/scrcpy-server-v$SCRCPY_VERSION"; \
-    printf '%s  %s\n' "$FRIDA_SERVER_SHA256" frida-server.xz "$SCRCPY_SERVER_SHA256" scrcpy-server | sha256sum -c -; \
+    curl -fsSLo uiautomator2-server.tgz "https://registry.npmjs.org/appium-uiautomator2-server/-/appium-uiautomator2-server-$UIAUTOMATOR2_VERSION.tgz"; \
+    printf '%s  %s\n' "$FRIDA_SERVER_SHA256" frida-server.xz "$SCRCPY_SERVER_SHA256" scrcpy-server "$UIAUTOMATOR2_SHA256" uiautomator2-server.tgz | sha256sum -c -; \
     mkdir -p /out/opt/holtdroid /out/opt/scrcpy; \
     xz -dc frida-server.xz > /out/opt/holtdroid/frida-server; \
     chmod 755 /out/opt/holtdroid/frida-server; \
     mv scrcpy-server /out/opt/scrcpy/scrcpy-server; \
-    rm -f frida-server.xz
+    tar -xzf uiautomator2-server.tgz -C /dl package/apks; \
+    mv "/dl/package/apks/appium-uiautomator2-server-v$UIAUTOMATOR2_VERSION.apk" /out/opt/holtdroid/uiautomator2-server.apk; \
+    mv /dl/package/apks/appium-uiautomator2-server-debug-androidTest.apk /out/opt/holtdroid/uiautomator2-server-test.apk; \
+    rm -rf frida-server.xz uiautomator2-server.tgz /dl/package
 
 # Locales.java, Geo.java, Clip.java and Mic.java run on the device through
 # app_process (decision #59): the system language, test location providers on

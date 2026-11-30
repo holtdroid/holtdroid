@@ -31,6 +31,7 @@ type Agent interface {
 	Device(ctx context.Context) (DeviceState, error)
 	UpdateDevice(ctx context.Context, settings DeviceSettings) (DeviceState, error)
 	DeviceAction(ctx context.Context, action DeviceAction) error
+	DeviceInput(ctx context.Context, in DeviceInput) error
 	Screenshot(ctx context.Context) ([]byte, error)
 	UIHierarchy(ctx context.Context) (UIHierarchy, error)
 	SystemBars(ctx context.Context) (SystemBars, error)
@@ -123,6 +124,10 @@ type deviceSettingsInput struct {
 
 type deviceActionInput struct {
 	Action DeviceAction `path:"action" enum:"volume-up,volume-down,mute,screen-off,lock,unlock,back,home,recents,notifications,quick-settings,rotate-left,rotate-right"`
+}
+
+type deviceInputBody struct {
+	Body DeviceInput
 }
 
 type screenshotOutput struct {
@@ -420,6 +425,13 @@ func RegisterAgent(api huma.API, a Agent) {
 		OperationID: "deviceAction", Method: http.MethodPost, Path: "/v1/device/actions/{action}", Tags: tags, DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *deviceActionInput) (*struct{}, error) {
 		return nil, toHuma(a.DeviceAction(ctx, in.Action))
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "deviceInput", Method: http.MethodPost, Path: "/v1/device/input", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Description: "Sends a tap, long press, swipe, text or key event to the device.",
+	}, func(ctx context.Context, in *deviceInputBody) (*struct{}, error) {
+		return nil, toHuma(a.DeviceInput(ctx, in.Body))
 	})
 
 	huma.Register(api, huma.Operation{

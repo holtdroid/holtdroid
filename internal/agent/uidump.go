@@ -2,10 +2,12 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,7 +19,45 @@ import (
 const maxUINodes = 5000
 
 func (a *Agent) UIHierarchy(ctx context.Context) (contract.UIHierarchy, error) {
-	return dumpUI(ctx, a.dev)
+	var (
+		h   contract.UIHierarchy
+		err error
+	)
+	if raw, ok := a.webdrv.nativeSource(ctx); ok {
+		h, err = parseUIDump(raw)
+	} else {
+		h, err = dumpUI(ctx, a.dev)
+	}
+	if err != nil {
+		return h, err
+	}
+	if pkg, act, ferr := a.webdrv.focusedComponent(ctx); ferr == nil {
+		h.Package, h.Activity = pkg, act
+	}
+	return h, nil
+}
+
+func (w *WebDriver) nativeSource(ctx context.Context) (string, bool) {
+	if w == nil {
+		return "", false
+	}
+	w.mu.Lock()
+	native, addr, session := w.native, w.addr, w.session
+	w.mu.Unlock()
+	if !native || addr == "" || session == "" {
+		return "", false
+	}
+	status, body, err := doUpstream(ctx, http.MethodGet, "http://"+addr+"/session/"+session+"/source", nil)
+	if err != nil || status != http.StatusOK {
+		return "", false
+	}
+	var out struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(body, &out) != nil || !strings.Contains(out.Value, "<hierarchy") {
+		return "", false
+	}
+	return out.Value, true
 }
 
 func dumpUI(ctx context.Context, dev shellDevice) (contract.UIHierarchy, error) {
@@ -80,15 +120,24 @@ func parseUIDump(raw string) (contract.UIHierarchy, error) {
 				x1, _ := strconv.Atoi(m[3])
 				y1, _ := strconv.Atoi(m[4])
 				idx = len(h.Nodes)
+				nodeIndex, _ := strconv.Atoi(attr["index"])
 				h.Nodes = append(h.Nodes, contract.UINode{
-					Parent:      parent,
-					Class:       attr["class"],
-					ResourceID:  attr["resource-id"],
-					Text:        clip(attr["text"], 120),
-					Description: clip(attr["content-desc"], 120),
-					Package:     attr["package"],
-					Clickable:   attr["clickable"] == "true",
-					X:           x0, Y: y0, W: max(0, x1-x0), H: max(0, y1-y0),
+					Parent:        parent,
+					Index:         nodeIndex,
+					Class:         attr["class"],
+					ResourceID:    attr["resource-id"],
+					Text:          clip(attr["text"], 120),
+					Description:   clip(attr["content-desc"], 120),
+					Package:       attr["package"],
+					Clickable:     attr["clickable"] == "true",
+					Enabled:       attr["enabled"] == "true",
+					Focused:       attr["focused"] == "true",
+					Checked:       attr["checked"] == "true",
+					Selected:      attr["selected"] == "true",
+					Scrollable:    attr["scrollable"] == "true",
+					LongClickable: attr["long-clickable"] == "true",
+					Password:      attr["password"] == "true",
+					X:             x0, Y: y0, W: max(0, x1-x0), H: max(0, y1-y0),
 				})
 			}
 			if idx < 0 {

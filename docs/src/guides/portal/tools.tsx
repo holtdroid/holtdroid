@@ -12,6 +12,7 @@ import {
   type LucideIcon,
   ArrowUpIcon,
   ChevronRightIcon,
+  CrosshairIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FileIcon,
@@ -33,6 +34,7 @@ import { cn } from "@/lib/utils"
 import type { PortalState, Tab } from "../types"
 import { frames, locationOf, logLines, networkProfiles, requests } from "./data"
 import { Dns, Routes } from "./insights"
+import { InspectorPreview } from "./inspector"
 import { PixelPerfect } from "./pixel"
 
 const subwayOutage: CSSProperties = {
@@ -42,6 +44,7 @@ const subwayOutage: CSSProperties = {
 
 const tabs: [Tab, string, LucideIcon][] = [
   ["devtools", "DevTools", SquareCodeIcon],
+  ["inspector", "Inspector", CrosshairIcon],
   ["pixel-perfect", "Pixel perfect", FrameIcon],
   ["mitm", "MITM", CableIcon],
   ["dns", "DNS", SignpostIcon],
@@ -76,6 +79,7 @@ export function ToolTabs({ s }: { s: PortalState }) {
       </div>
       <div className="min-h-0 flex-1 overflow-hidden">
         {s.tab === "devtools" && <DevTools s={s} />}
+        {s.tab === "inspector" && <InspectorPreview />}
         {s.tab === "mitm" && <Sockets s={s} />}
         {s.tab === "logcat" && <Logcat s={s} />}
         {s.tab === "files" && <Files s={s} />}

@@ -71,16 +71,47 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 
 `holtdroid:options.target` chooses what the test drives.
 
-| `target`           | What starts                                                                                                                                                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `chrome` (default) | A Chromium build; the test drives the browser. `build` picks it: a milestone (`158`), a channel (`stable`, `beta`) or `latest`; `stable` by default                                                                                                          |
-| `webview`          | [Holtdroid WebView](/tools/webview/) opens `url` with a `preset` (`browse`, `unlocked`, `kiosk`, …) and `webviewSettings` (its [adb settings](/tools/webview/#control-from-adb)); the test drives that WebView. `webview` picks the WebView build to install |
-| `app`              | Any app from a source, given by `source` and `artifact`; the test drives its WebView. `url` opens a deep link in the app, `process` names the process when the WebView isn't in the main one                                                                 |
+| `target`           | What starts                                                                                                                                                                                                                                                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chrome` (default) | A Chromium build; the test drives the browser. `build` picks it: a milestone (`158`), a channel (`stable`, `beta`) or `latest`; `stable` by default                                                                                                                                                                             |
+| `webview`          | [Holtdroid WebView](/tools/webview/) opens `url` with a `preset` (`browse`, `unlocked`, `kiosk`, …) and `webviewSettings` (its [adb settings](/tools/webview/#control-from-adb)); the test drives that WebView. `webview` picks the WebView build to install                                                                    |
+| `app`              | Any app from a source, given by `source` and `artifact`; the test drives its WebView. `url` opens a deep link in the app, `process` names the process when the WebView isn't in the main one                                                                                                                                    |
+| `native`           | Any app from a source (`source`, `artifact`); the test drives the app's native Android UI through `appium-uiautomator2-server` (compatible with `io.appium:java-client` and `selenide-appium`). Picked automatically when `appium:automationName` is `UiAutomator2` and `target` is omitted; `url` opens a deep link in the app |
 
 For `app` the app must show a WebView page within a minute of starting.
 Apps that open with a native screen need a deep link (`url`) that leads to
 a page; the APK itself is never modified, its WebViews are made debuggable
 at runtime.
+
+For `native`, standard Appium clients (`AndroidDriver`, `UiAutomator2Options`,
+`selenide-appium`) talk to `/wd/hub` without a custom client library.
+`waitForIdleTimeout` and `waitForSelectorTimeout` default to `0` so animated
+splash screens don't block lookups (`appium:settings[…]` capabilities or
+`POST /appium/settings` override them); `id`, `accessibility id`, `xpath`,
+`class name`, `-android uiautomator` and Selenium CSS `#id` selectors,
+implicit waits, gestures and common `mobile:*` commands are supported:
+
+```java
+var options = new UiAutomator2Options()
+    .setCapability("holtdroid:options", Map.of(
+        "target", "native",
+        "source", "slack",
+        "artifact", artifactId,
+        "location", "pl"
+    ));
+
+var driver = new AndroidDriver(
+    ClientConfig.defaultConfig()
+        .baseUrl(new URL("https://android.example.com/wd/hub"))
+        .authenticateAs(new UsernameAndPassword("ci", System.getenv("HOLTDROID_TOKEN")))
+        .readTimeout(Duration.ofMinutes(5)),
+    options
+);
+```
+
+Use the session's [**Inspector**](/session-tools/inspector/) tab to capture
+screen snapshots, verify selectors and copy ready `AppiumBy` / Selenide
+snippets (with a full Spring Boot + JUnit 5 login and navigation example).
 
 ## `holtdroid:options`
 
@@ -88,10 +119,10 @@ Every key is optional.
 
 | Key                                | What                                                                                                                                                                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `target`                           | `chrome`, `webview` or `app`, see above                                                                                                                                                                                      |
+| `target`                           | `chrome`, `webview`, `app` or `native`, see above                                                                                                                                                                            |
 | `build`                            | `chrome` only: milestone, channel or `latest`                                                                                                                                                                                |
 | `source`, `artifact`               | A build of your own: the source's name and the artifact id as the portal's API lists it                                                                                                                                      |
-| `url`, `preset`, `webviewSettings` | `webview`: the first page and how Holtdroid WebView is set up; `app`: `url` is a deep link                                                                                                                                   |
+| `url`, `preset`, `webviewSettings` | `webview`: the first page and how Holtdroid WebView is set up; `app` and `native`: `url` is a deep link                                                                                                                      |
 | `process`                          | `app`: the process with the WebView, such as `com.example:web`                                                                                                                                                               |
 | `webview`                          | A WebView build from the portal's catalog to install before the test                                                                                                                                                         |
 | `provider`, `android`, `screen`    | Where and on what the device runs, as in the launch dialog                                                                                                                                                                   |

@@ -172,6 +172,18 @@ func requestedCapabilities(body []byte) (map[string]any, error) {
 	return caps, nil
 }
 
+func resolveWebDriverTarget(opts wdOptions, caps map[string]any) contract.WebDriverTarget {
+	if opts.Target != "" {
+		return contract.WebDriverTarget(opts.Target)
+	}
+	for _, k := range []string{"appium:automationName", "automationName"} {
+		if auto, _ := caps[k].(string); strings.EqualFold(auto, "uiautomator2") {
+			return contract.WebDriverNative
+		}
+	}
+	return contract.WebDriverChrome
+}
+
 func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -183,10 +195,6 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		writeWDError(w, err)
 		return
 	}
-	if name, _ := caps["browserName"].(string); name != "" && name != "chrome" {
-		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "browserName %q: Holtdroid runs chrome", name))
-		return
-	}
 	var opts wdOptions
 	if o, ok := caps["holtdroid:options"]; ok {
 		b, _ := json.Marshal(o)
@@ -196,10 +204,20 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	delete(caps, "holtdroid:options")
-	target := contract.WebDriverTarget(cmp.Or(opts.Target, string(contract.WebDriverChrome)))
-	if !slices.Contains([]contract.WebDriverTarget{contract.WebDriverChrome, contract.WebDriverWebView, contract.WebDriverApp}, target) {
-		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options.target %q: chrome, webview or app", target))
+	target := resolveWebDriverTarget(opts, caps)
+	if !slices.Contains([]contract.WebDriverTarget{contract.WebDriverChrome, contract.WebDriverWebView, contract.WebDriverApp, contract.WebDriverNative}, target) {
+		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options.target %q: chrome, webview, app or native", target))
 		return
+	}
+	if name, _ := caps["browserName"].(string); name != "" {
+		if target == contract.WebDriverNative {
+			writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "browserName %q: native sessions drive an app, not a browser", name))
+			return
+		}
+		if name != "chrome" {
+			writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "browserName %q: Holtdroid runs chrome", name))
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.WebDriver.StartTimeout)
@@ -219,7 +237,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	default:
 		src, id, err = explicitArtifact(opts)
 		if err == nil && src == "" {
-			err = wdErr(http.StatusBadRequest, "invalid argument", "target app needs holtdroid:options source and artifact")
+			err = wdErr(http.StatusBadRequest, "invalid argument", "target %s needs holtdroid:options source and artifact", target)
 		}
 	}
 	if err != nil {
@@ -253,12 +271,14 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := contract.WebDriverStart{
-		Target:          target,
-		ChromedriverURL: strings.TrimRight(s.cfg.InternalURL, "/") + chromedriverPath + "{major}",
-		Capabilities:    caps,
-		Process:         opts.Process,
+		Target:       target,
+		Capabilities: caps,
+		Process:      opts.Process,
 	}
-	if target == contract.WebDriverApp {
+	if target != contract.WebDriverNative {
+		start.ChromedriverURL = strings.TrimRight(s.cfg.InternalURL, "/") + chromedriverPath + "{major}"
+	}
+	if target == contract.WebDriverApp || target == contract.WebDriverNative {
 		start.Link = opts.URL
 	}
 	if target == contract.WebDriverWebView {
@@ -276,10 +296,12 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	if out == nil {
 		out = map[string]any{}
 	}
-	if cdp, ok := s.cdpURL(ctx, who, wdID{v.Provider, v.ID, ds.SessionID}); ok {
-		out["se:cdp"] = cdp
-		if version, ok := ds.Capabilities["browserVersion"].(string); ok {
-			out["se:cdpVersion"] = version
+	if target != contract.WebDriverNative {
+		if cdp, ok := s.cdpURL(ctx, who, wdID{v.Provider, v.ID, ds.SessionID}); ok {
+			out["se:cdp"] = cdp
+			if version, ok := ds.Capabilities["browserVersion"].(string); ok {
+				out["se:cdpVersion"] = version
+			}
 		}
 	}
 	if opts.Name != "" {

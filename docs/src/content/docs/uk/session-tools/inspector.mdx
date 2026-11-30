@@ -1,0 +1,172 @@
+---
+title: Inspector
+description: Перегляд нативного дерева UI поверх скриншоту, перевірка та копіювання селекторів Appium і Selenide, емуляція дій і використання в автотестах.
+sidebar:
+  order: 2
+---
+
+import PortalShot from "../../../../components/PortalShot.astro"
+
+Вкладка **Inspector** поруч із DevTools робить знімок екрана пристрою та його
+нативного дерева Android UI, підсвічує межі елементів просто на скриншоті,
+дозволяє перевіряти й копіювати селектори для автотестів, а також емулювати
+натискання, свайпи, введення тексту й системні клавіші на живому пристрої.
+
+<PortalShot
+  state={{ page: "session", sessions: 1, tab: "inspector" }}
+  view={[305, 104, 864, 540]}
+  label="Вкладка Inspector: знімок екрана з підсвіткою елемента, дерево ієрархії, перевірка селектора, дії та готові сніпети Appium/Selenide"
+/>
+
+## Огляд інтерфейсу
+
+1. **Панель інструментів** — **Capture** вручну робить новий знімок екрана й
+   дерева елементів; перемикач **Inspect / Tap** задає, чи клік по знімку
+   обирає елемент, чи одразу надсилає тап на пристрій; **Back** натискає
+   Android Back; **XML** копіює повне дерево у форматі Appium XML;
+   **Auto-refresh** автоматично оновлює знімок ~через 450 мс після будь-якої
+   емульованої дії; праворуч показано поточні `package/Activity` (копіюються
+   за кліком) і кількість view.
+2. **Перевірка селекторів** — оберіть стратегію (`id`, `accessibility id`,
+   `xpath`, `class name`, `UiAutomator`, `text`), введіть селектор і одразу
+   побачите кількість збігів у поточному знімку. Усі збіги підсвічуються
+   пунктирною жовтою рамкою на скриншоті й у дереві; кнопками **< / >** можна
+   переходити між збігами, а кнопкою **Selenide** — скопіювати готовий виклик.
+3. **Знімок екрана** — PNG-знімок із точним SVG-оверлеєм у координатах
+   пристрою: синя рамка у вибраного елемента, блакитна при наведенні й жовтий
+   пунктир у збігів перевірки селектора. Клік обирає найменший (найглибший)
+   елемент під курсором.
+4. **Дерево ієрархії** — дерево зі скороченим іменем класу, `#id`, `"текстом"`
+   і `[content-desc]`. Вибір елемента на скриншоті автоматично розгортає всіх
+   його предків у дереві.
+5. **Панель вибраного елемента**:
+   - **Actions** — **Tap**, **Long press**, **Swipe up / down**, **Enter** і
+     **Type** (тапає елемент для фокусу й вводить текст) виконуються на
+     пристрої через `POST /v1/device/input`.
+   - **Selectors** — автоматично згенеровані `id`, `accessibility id`,
+     `UiAutomator` і найкоротший унікальний `xpath` із позначкою `unique` /
+     `N matches` та кнопками **Test**, **Value**, **Selenide** і **Appium**.
+   - **Attributes** — прапорці (`clickable`, `enabled`, `focused`, `checked`,
+     `selected`, `scrollable`, `long-clickable`, `password`) і клікабельні
+     атрибути (`class`, `resource-id`, `text`, `content-desc`, `package`,
+     `bounds`, `index`).
+
+:::tip[Анімації та екрани завантаження]
+У звичайній сесії порталу дерево зчитується через `uiautomator dump`, який
+відповідає `423`, доки на екрані триває безперервна анімація (наприклад,
+спінер завантаження) — натисніть **Retry**, коли екран заспокоїться. Коли на
+цьому пристрої відкрита нативна WebDriver-сесія (`target: native`),
+`GET /v1/device/ui` читає дерево безпосередньо з `uiautomator2-server`
+(`/source`) і працює навіть під час анімацій.
+:::
+
+## Використання в автотестах (Spring Boot + JUnit 5 + Selenide-Appium)
+
+Шлюз `/wd/hub` підтримує `target: native` поверх
+`appium-uiautomator2-server` ([документація WebDriver](/uk/tools/webdriver/)).
+Стандартні клієнти `io.appium:java-client` і `com.codeborne:selenide-appium`
+працюють напряму — власну клієнтську бібліотеку писати не потрібно.
+
+### Конфігурація Spring (`AndroidDriver` / `WebDriverProvider`)
+
+```java
+@TestConfiguration
+public class HoltdroidNativeConfig {
+
+    @Bean
+    public WebDriverProvider holtdroidDriverProvider(
+            @Value("${holtdroid.url}") String hubUrl,
+            @Value("${holtdroid.token}") String token,
+            @Value("${holtdroid.source}") String source,
+            @Value("${holtdroid.artifact}") String artifact) {
+        return capabilities -> {
+            var options = new UiAutomator2Options()
+                .setCapability("holtdroid:options", Map.of(
+                    "target", "native",
+                    "source", source,
+                    "artifact", artifact,
+                    "location", "pl",
+                    "record", true
+                ));
+
+            var config = ClientConfig.defaultConfig()
+                .baseUrl(URI.create(hubUrl).toURL())
+                .authenticateAs(new UsernameAndPassword("ci", token))
+                .readTimeout(Duration.ofMinutes(5));
+
+            return new AndroidDriver(config, options);
+        };
+    }
+}
+```
+
+### Очікування завантаження, перевірка авторизації, вхід і перехід у розділ
+
+```java
+@SpringBootTest(classes = HoltdroidNativeConfig.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class OrdersFlowTest {
+
+    @Autowired
+    WebDriverProvider driverProvider;
+
+    @BeforeAll
+    void startDevice() {
+        Configuration.browser = driverProvider.getClass().getName();
+        Configuration.timeout = 10_000;
+        WebDriverRunner.setWebDriver(driverProvider.createDriver(new DesiredCapabilities()));
+    }
+
+    @AfterAll
+    void stopDevice() {
+        Selenide.closeWebDriver();
+    }
+
+    @Test
+    void signInIfNeededAndOpenOrders() {
+        var driver = (AndroidDriver) WebDriverRunner.getWebDriver();
+
+        // 1. Чекаємо закриття екрана завантаження
+        $(AppiumBy.id("com.example.shop:id/splash_loader"))
+            .should(disappear, Duration.ofSeconds(15));
+
+        new WebDriverWait(driver, Duration.ofSeconds(10))
+            .until(d -> !".SplashActivity".equals(driver.currentActivity()));
+
+        // 2. Перевіряємо, чи активна сесія авторизації
+        var openLoginBtn = $(AppiumBy.id("com.example.shop:id/open_login"));
+        var emailField = $(AppiumBy.id("com.example.shop:id/email"));
+
+        if (openLoginBtn.is(visible) || emailField.is(visible)) {
+            if (openLoginBtn.is(visible)) {
+                openLoginBtn.click();
+            }
+
+            // 3. Входимо на екрані авторизації
+            emailField.shouldBe(visible).setValue("qa@example.com");
+            $(AppiumBy.id("com.example.shop:id/password")).setValue("s3cr3t");
+            $(AppiumBy.id("com.example.shop:id/sign_in")).click();
+        }
+
+        // 4. Перевіряємо головний екран і переходимо в потрібний розділ
+        $(AppiumBy.id("com.example.shop:id/home_feed")).shouldBe(visible);
+        $(AppiumBy.accessibilityId("Orders")).click();
+
+        $(AppiumBy.id("com.example.shop:id/orders_list")).shouldBe(visible);
+    }
+}
+```
+
+- **Перехід через deep link**: `driver.get("shop://orders")` або
+  `driver.executeScript("mobile: deepLink", Map.of("url", "shop://orders"))`.
+- **Очищення стану між тестами**: `POST /wd/hub/session/{sessionId}/holtdroid/app/clear-data`
+  очищає дані й перезапускає застосунок без перестворення пристрою та
+  `AndroidDriver`.
+
+## REST API агента
+
+| Ендпоінт                    | Призначення                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/device/screenshot` | Поточний екран у форматі `image/png`                                                                                                 |
+| `GET /v1/device/ui`         | Активні `package`, `activity`, `rotation` і дерево елементів (`resourceId`, `text`, `description`, прапорці та координати `x/y/w/h`) |
+| `POST /v1/device/input`     | Емуляція дій `{"kind": "tap"\|"long-press"\|"swipe"\|"text"\|"key", …}` на пристрої                                                  |

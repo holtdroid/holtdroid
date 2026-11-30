@@ -170,6 +170,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/device/input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends a tap, long press, swipe, text or key event to the device. */
+        post: operations["deviceInput"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/device/insets": {
         parameters: {
             query?: never;
@@ -1156,6 +1173,35 @@ export interface components {
             /** @description string, number, boolean, undefined, object, function, symbol or bigint */
             type: string;
         };
+        DeviceInput: {
+            /**
+             * Format: int64
+             * @description long-press or swipe duration in ms
+             */
+            durationMs?: number;
+            /** @description Android key name (ENTER, BACK, DEL, …) or numeric keycode */
+            key?: string;
+            /** @enum {string} */
+            kind: "tap" | "long-press" | "swipe" | "text" | "key";
+            text?: string;
+            /**
+             * Format: int64
+             * @description device pixels in the current rotation
+             */
+            x?: number;
+            /**
+             * Format: int64
+             * @description swipe end x
+             */
+            x2?: number;
+            /** Format: int64 */
+            y?: number;
+            /**
+             * Format: int64
+             * @description swipe end y
+             */
+            y2?: number;
+        };
         DeviceLoad: {
             /** Format: int64 */
             cores: number;
@@ -1953,8 +1999,12 @@ export interface components {
             reverse: components["schemas"]["ReverseTunnel"][];
         };
         UIHierarchy: {
+            /** @description the focused activity */
+            activity?: string;
             /** @description depth first */
             nodes: components["schemas"]["UINode"][];
+            /** @description the focused app's package */
+            package?: string;
             /**
              * Format: int64
              * @description the display's rotation in quarter turns
@@ -1962,19 +2012,31 @@ export interface components {
             rotation: number;
         };
         UINode: {
+            checked?: boolean;
             class: string;
             clickable?: boolean;
             /** @description content description */
             description?: string;
+            enabled?: boolean;
+            focused?: boolean;
             /** Format: int64 */
             h: number;
+            /**
+             * Format: int64
+             * @description child index among siblings
+             */
+            index?: number;
+            longClickable?: boolean;
             package?: string;
             /**
              * Format: int64
              * @description index of the parent in nodes, -1 for a window's root
              */
             parent: number;
+            password?: boolean;
             resourceId?: string;
+            scrollable?: boolean;
+            selected?: boolean;
             text?: string;
             /** Format: int64 */
             w: number;
@@ -2011,26 +2073,26 @@ export interface components {
             sessionId: string;
         };
         WebDriverStart: {
-            /** @description W3C alwaysMatch capabilities; the agent adds the device, the package and, for webview and app, androidUseRunningApp and androidProcess to goog:chromeOptions */
+            /** @description W3C alwaysMatch capabilities; the agent adds the device and package (goog:chromeOptions for chrome/webview/app, UiAutomator2 capabilities for native) */
             capabilities: {
                 [key: string]: unknown;
             };
             /**
              * Format: uri
-             * @description api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app)
+             * @description api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app); unused for native
              */
-            chromedriverUrl: string;
-            /** @description app only: a deep link the agent opens in the app (am start -a VIEW -p) before attaching */
+            chromedriverUrl?: string;
+            /** @description app and native: a deep link the agent opens in the app (am start -a VIEW -p) before attaching */
             link?: string;
             /** @description webview only: the page Holtdroid WebView opens first, with a preset and settings */
             open?: components["schemas"]["WebViewOpen"];
             /** @description the app's process with the WebView, the package when empty */
             process?: string;
             /**
-             * @description chrome: the app is the browser; webview, app: chromedriver attaches to the running app's WebView; chrome when empty
+             * @description chrome: the app is the browser; webview, app: chromedriver attaches to the running app's WebView; native: UiAutomator2 drives the app's native UI; chrome when empty
              * @enum {string}
              */
-            target?: "chrome" | "webview" | "app";
+            target?: "chrome" | "webview" | "app" | "native";
         };
         WebViewOpen: {
             preset?: string;
@@ -2450,6 +2512,37 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deviceInput: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceInput"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
