@@ -101,6 +101,13 @@ config:
   # Valhalla server for GPS routes along roads; empty draws straight lines.
   # routing:
   #   url: https://valhalla1.openstreetmap.de
+  # W3C WebDriver endpoint /wd/hub for Selenium tests on Chromium builds,
+  # authenticated with access tokens of the users mode (docs: Configuration →
+  # Overview → WebDriver).
+  # webdriver:
+  #   enabled: true
+  #   startTimeout: 5m
+  #   chromeSource: chromium
   # memory: empty after every restart. sqlite: a file on the api data volume
   # (api.persistence), one replica only; with a replica it is restored from
   # S3 when the file is missing and streamed there continuously, so the data

@@ -170,6 +170,7 @@ type Config struct {
 	WebView        WebViewConfig
 	Map            MapConfig
 	Routing        RoutingConfig
+	WebDriver      WebDriverConfig
 	GeoIP          geoip.Config
 	Sources        []source.Config
 	Providers      []Endpoint
@@ -209,9 +210,10 @@ func DefaultConfig() Config {
 			Enabled: true, Quota: 1 << 30, MaxAge: 30 * 24 * time.Hour, MaxFileSize: 25 << 20, SweepInterval: time.Hour,
 			Figma: FigmaConfig{URL: "https://api.figma.com"},
 		},
-		Media:   MediaConfig{Enabled: true, Quota: 5 << 30, MaxFileSize: 1 << 30},
-		Map:     MapConfig{URL: "https://tiles.openfreemap.org", Style: "styles/liberty", DarkStyle: "styles/dark"},
-		Routing: RoutingConfig{URL: "https://valhalla1.openstreetmap.de"},
+		Media:     MediaConfig{Enabled: true, Quota: 5 << 30, MaxFileSize: 1 << 30},
+		Map:       MapConfig{URL: "https://tiles.openfreemap.org", Style: "styles/liberty", DarkStyle: "styles/dark"},
+		Routing:   RoutingConfig{URL: "https://valhalla1.openstreetmap.de"},
+		WebDriver: defaultWebDriverConfig(),
 		GeoIP: geoip.Config{
 			Country: "/usr/share/holtdroid/geoip/dbip-country-lite.mmdb",
 			ASN:     "/usr/share/holtdroid/geoip/dbip-asn-lite.mmdb",
@@ -329,6 +331,9 @@ func (c Config) Validate() error {
 		if u, err := url.Parse(c.PixelPerfect.Figma.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, errors.New("pixelPerfect.figma.url must be an absolute http(s) URL"))
 		}
+	}
+	if c.WebDriver.Enabled && c.WebDriver.StartTimeout <= 0 {
+		errs = append(errs, errors.New("webdriver.startTimeout must be positive"))
 	}
 	if c.Routing.URL != "" {
 		if u, err := url.Parse(c.Routing.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

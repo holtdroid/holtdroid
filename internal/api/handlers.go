@@ -175,24 +175,7 @@ func (s *Server) register(api huma.API) {
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteSession", Method: http.MethodDelete, Path: "/api/v1/sessions/{provider}/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
 	}, func(ctx context.Context, in *sessionPath) (*struct{}, error) {
-		ev := audit.Event{Action: audit.SessionStop, Provider: in.Provider, Session: in.ID}
-		p, sess, err := s.ownedSession(ctx, in.Provider, in.ID)
-		if err == nil {
-			ctx := context.WithoutCancel(ctx)
-			ev.Artifact = sess.ArtifactRef
-			if sess.SaveAppData {
-				_, _, _ = s.saveAppData(ctx, in.Provider, sess, "stop", false)
-			}
-			s.stopRecording(ctx, in.Provider, sess)
-			err = p.Delete(ctx, sess.ID)
-		}
-		s.emitResult(ctx, ev, err)
-		if err != nil {
-			return nil, httpError(err)
-		}
-		s.agents.forget(sessionKey{in.Provider, sess.ID})
-		sessionsEnded.WithLabelValues(in.Provider, "stopped").Inc()
-		return nil, nil
+		return nil, httpError(s.stopSession(ctx, in.Provider, in.ID))
 	})
 
 	huma.Register(api, huma.Operation{
@@ -290,6 +273,29 @@ func (s *Server) provider(name string) (contract.Provider, error) {
 		return nil, fmt.Errorf("%w: provider %q", contract.ErrNotFound, name)
 	}
 	return p, nil
+}
+
+// stopSession stops a session the caller owns (or any, for admins), saving
+// its app data and finishing its recording first.
+func (s *Server) stopSession(ctx context.Context, provider, id string) error {
+	ev := audit.Event{Action: audit.SessionStop, Provider: provider, Session: id}
+	p, sess, err := s.ownedSession(ctx, provider, id)
+	if err == nil {
+		ctx := context.WithoutCancel(ctx)
+		ev.Artifact = sess.ArtifactRef
+		if sess.SaveAppData {
+			_, _, _ = s.saveAppData(ctx, provider, sess, "stop", false)
+		}
+		s.stopRecording(ctx, provider, sess)
+		err = p.Delete(ctx, sess.ID)
+	}
+	s.emitResult(ctx, ev, err)
+	if err != nil {
+		return err
+	}
+	s.agents.forget(sessionKey{provider, sess.ID})
+	sessionsEnded.WithLabelValues(provider, "stopped").Inc()
+	return nil
 }
 
 func (s *Server) ownedSession(ctx context.Context, provider, id string) (contract.Provider, contract.Session, error) {
@@ -431,6 +437,7 @@ type launchRequest struct {
 	appData                                                                *AppDataChoice
 	queue, saveAppData                                                     bool
 	record, darkMode                                                       *bool
+	client                                                                 string
 }
 
 type launchTarget struct {
@@ -537,6 +544,9 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	}
 	ctx = context.WithoutCancel(ctx)
 	details := map[string]string{"package": entry.Meta.Package, "location": req.location, "slot": sess.Slot}
+	if req.client != "" {
+		details["client"] = req.client
+	}
 	if restore != nil {
 		s.markAppDataUsed(ctx, snapshot)
 		details["appData"], details["appDataCache"] = snapshot.ID, strconv.FormatBool(restore.Cache)

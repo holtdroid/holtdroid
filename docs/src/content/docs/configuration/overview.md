@@ -126,6 +126,7 @@ providers:
 | `map.url`                    | OpenFreeMap             | Tile server for the GPS map, proxied by the api; empty turns the map off, see [below](#gps-map)                                                                    |
 | `routing.url`                | FOSSGIS Valhalla        | Valhalla server for GPS routes along roads; empty draws straight lines, see [below](#gps-map)                                                                      |
 | `geoIP.country`, `geoIP.asn` | DB-IP Lite in the image | MaxMind-format databases that place servers in the Routes and DNS tabs; a missing file leaves its fields empty, see [below](#ip-geolocation)                       |
+| `webdriver.enabled`          | `false`                 | The WebDriver endpoint `/wd/hub` for Selenium tests, see [below](#webdriver)                                                                                       |
 | `adb.browser`                | `true`                  | ADB tools on the session page, see [ADB tools](/concepts/adb/)                                                                                                     |
 | `adb.ownerOnly`              | `true`                  | Only a session's owner and admins may use its ADB tools                                                                                                            |
 | `providers[]`                | `[]`                    | Device providers: unique `name` and base `url`; **Any** in the launch dialog tries them in this order                                                              |
@@ -184,3 +185,47 @@ that `geoipupdate` refreshes; the api reads them at start. A file that
 isn't there leaves its fields empty, which is what `holtdroid dev` gets
 unless you download them. Lookups stay inside the api; no address is sent
 anywhere.
+
+### WebDriver
+
+Selenium and Selenide suites can run on Holtdroid devices through a W3C
+WebDriver endpoint, the way they use Selenoid, Moon or BrowserStack. Each
+WebDriver session launches a device with a Chromium build and drives its
+Chrome through chromedriver inside the session; quitting the driver stops
+the device. It needs the `users` sign-in mode: tests authenticate with an
+[access token](/configuration/authentication/#access-tokens) that has the
+`webdriver` scope.
+
+```yaml
+webdriver:
+  enabled: true
+  startTimeout: 5m # how long a new session may wait for a slot and the device
+  chromeSource: chromium # the source with Chromium builds, picked by their milestone and channel tags
+  # chromedriver: a JSON index in Chrome for Testing's
+  # latest-versions-per-milestone-with-downloads format, Google's by default
+```
+
+```java
+var caps = new ChromeOptions();
+caps.setCapability("holtdroid:options", Map.of("build", "stable", "location", "lv"));
+var driver = RemoteWebDriver.builder()
+    .oneOf(caps)
+    .address("https://android.example.com/wd/hub")
+    .config(ClientConfig.defaultConfig()
+        .authenticateAs(new UsernameAndPassword("ci", System.getenv("HOLTDROID_TOKEN")))
+        .readTimeout(Duration.ofMinutes(5)))
+    .build();
+```
+
+`holtdroid:options` takes `build` (a milestone such as `158`, a channel tag
+such as `stable` or `beta`, or `latest`; `stable` by default), or a
+`source` and `artifact` of your own, and the launch choices `provider`,
+`android`, `screen`, `location`, `darkMode`, `record` and `queue` (`true`
+by default: wait for a free slot within `startTimeout`). The response's
+`holtdroid:session.url` opens the session page with the live screen.
+
+The api downloads chromedriver for each Chromium milestone once, from
+[Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/),
+and keeps it in its storage; agents fetch it from the api. Point
+`webdriver.chromedriver` at a mirror of that index where the api has no
+internet access.

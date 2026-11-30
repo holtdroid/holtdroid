@@ -972,6 +972,13 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
   and `none` use a signed JWT cookie (decisions.md #17). `/api/v1/auth*`,
   `/invite/*` and the static UI are public; everything else under `/api/`
   and `/s/` requires an identity. `allowedGroups` restricts `oidc`/`header`.
+- The WebDriver gateway (decision #196, design/webdriver.md) serves W3C
+  `/wd/hub` from the api: a new session launches a device like the UI does,
+  waits for `ready` and asks the agent to start chromedriver for the app's
+  major version (fetched once per milestone from Chrome for Testing through
+  `/internal/chromedriver/{major}`); commands are proxied to the agent's
+  `/webdriver/*`, and the session id carries provider, session and
+  chromedriver id so the api keeps no state.
 - The `users` mode (decision #103, `internal/users`) keeps users, passkeys
   (WebAuthn, go-webauthn) and invite/recovery links in the api's database.
   An admin-created user starts without a passkey and registers the first

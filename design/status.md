@@ -356,8 +356,8 @@ deployment"):
 4. The conformance suite (`internal/contract/conformance`) for Provider and
    Agent — the last open item of Phases 1 and 3.
 5. Phase 4.14, the WebDriver gateway (decision #196, design/webdriver.md):
-   access tokens are done (#197); next is chromedriver in the agent and
-   `/wd/hub` for `target: chrome`.
+   access tokens (#197) and `/wd/hub` with `target: chrome` are built;
+   next is `se:cdp`, then `target: webview` and `target: app`.
 6. Planned, each starting with a decisions.md entry: Phase 4.7 traffic
    inspection proxy, Phase 4.8 MCP server. Both optional and off by
    default; each adds its own audit events and metrics (decision #44).

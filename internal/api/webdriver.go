@@ -1,0 +1,460 @@
+package api
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httputil"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+
+	"github.com/holtdroid/holtdroid/internal/auth"
+	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/source"
+	"github.com/holtdroid/holtdroid/internal/storage"
+)
+
+// WebDriverConfig turns on the W3C WebDriver gateway at /wd/hub
+// (decision #196).
+type WebDriverConfig struct {
+	Enabled      bool
+	StartTimeout time.Duration
+	// Chromedriver is a JSON index in Chrome for Testing's
+	// latest-versions-per-milestone-with-downloads format.
+	Chromedriver string
+	// ChromeSource is the source whose Chromium builds target chrome
+	// launches, chosen by their milestone and channel tags.
+	ChromeSource string
+}
+
+func defaultWebDriverConfig() WebDriverConfig {
+	return WebDriverConfig{
+		StartTimeout: 5 * time.Minute,
+		Chromedriver: "https://googlechromelabs.github.io/chrome-for-testing/latest-versions-per-milestone-with-downloads.json",
+		ChromeSource: "chromium",
+	}
+}
+
+const (
+	wdPrefix         = "/wd/hub"
+	chromedriverPath = "/internal/chromedriver/"
+	maxDriverZip     = 64 << 20
+)
+
+var milestone = regexp.MustCompile(`^[0-9]{2,4}$`)
+
+type wdError struct {
+	status int
+	code   string
+	msg    string
+}
+
+func (e *wdError) Error() string { return e.msg }
+
+func wdErr(status int, code, format string, args ...any) *wdError {
+	return &wdError{status, code, fmt.Sprintf(format, args...)}
+}
+
+func writeWD(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"value": value})
+}
+
+func writeWDError(w http.ResponseWriter, err error) {
+	var we *wdError
+	if !errors.As(err, &we) {
+		we = wdErr(http.StatusInternalServerError, "unknown error", "%s", err.Error())
+	}
+	writeWD(w, we.status, map[string]string{"error": we.code, "message": we.msg, "stacktrace": ""})
+}
+
+func (s *Server) registerWebDriver(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+wdPrefix+"/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeWD(w, http.StatusOK, map[string]any{"ready": true, "message": "Holtdroid WebDriver gateway"})
+	})
+	mux.HandleFunc("POST "+wdPrefix+"/session", s.newWebDriverSession)
+	mux.HandleFunc(wdPrefix+"/session/{sid}", s.webDriverCommand)
+	mux.HandleFunc(wdPrefix+"/session/{sid}/{rest...}", s.webDriverCommand)
+	mux.HandleFunc(wdPrefix+"/", func(w http.ResponseWriter, r *http.Request) {
+		writeWDError(w, wdErr(http.StatusNotFound, "unknown command", "%s %s is not a WebDriver command", r.Method, r.URL.Path))
+	})
+}
+
+type wdOptions struct {
+	Target   string `json:"target"`
+	Build    string `json:"build"`
+	Source   string `json:"source"`
+	Artifact string `json:"artifact"`
+	Provider string `json:"provider"`
+	Android  string `json:"android"`
+	Screen   string `json:"screen"`
+	Location string `json:"location"`
+	DarkMode *bool  `json:"darkMode"`
+	Record   *bool  `json:"record"`
+	Queue    *bool  `json:"queue"`
+}
+
+type wdID struct{ provider, id, driver string }
+
+func (w wdID) String() string {
+	return "hd-" + base64.RawURLEncoding.EncodeToString([]byte(w.provider+"/"+w.id+"/"+w.driver))
+}
+
+func parseWDID(raw string) (wdID, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, "hd-"))
+	if err != nil || !strings.HasPrefix(raw, "hd-") {
+		return wdID{}, false
+	}
+	parts := strings.SplitN(string(b), "/", 3)
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return wdID{}, false
+	}
+	return wdID{parts[0], parts[1], parts[2]}, true
+}
+
+// requestedCapabilities merges alwaysMatch with the first firstMatch, which
+// is all a gateway with one kind of browser needs.
+func requestedCapabilities(body []byte) (map[string]any, error) {
+	var in struct {
+		Capabilities struct {
+			AlwaysMatch map[string]any   `json:"alwaysMatch"`
+			FirstMatch  []map[string]any `json:"firstMatch"`
+		} `json:"capabilities"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return nil, wdErr(http.StatusBadRequest, "invalid argument", "the body is not W3C new session JSON: %v", err)
+	}
+	caps := maps.Clone(in.Capabilities.AlwaysMatch)
+	if caps == nil {
+		caps = map[string]any{}
+	}
+	if len(in.Capabilities.FirstMatch) > 0 {
+		for k, v := range in.Capabilities.FirstMatch[0] {
+			if _, ok := caps[k]; !ok {
+				caps[k] = v
+			}
+		}
+	}
+	return caps, nil
+}
+
+func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "%v", err))
+		return
+	}
+	caps, err := requestedCapabilities(raw)
+	if err != nil {
+		writeWDError(w, err)
+		return
+	}
+	if name, _ := caps["browserName"].(string); name != "" && name != "chrome" {
+		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "browserName %q: Holtdroid runs chrome", name))
+		return
+	}
+	var opts wdOptions
+	if o, ok := caps["holtdroid:options"]; ok {
+		b, _ := json.Marshal(o)
+		if err := json.Unmarshal(b, &opts); err != nil {
+			writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options: %v", err))
+			return
+		}
+	}
+	delete(caps, "holtdroid:options")
+	if t := cmp.Or(opts.Target, "chrome"); t != "chrome" {
+		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options.target %q: only chrome so far", t))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.WebDriver.StartTimeout)
+	defer cancel()
+	who, _ := auth.FromContext(ctx)
+	src, id, err := s.chromeBuild(ctx, who, opts)
+	if err != nil {
+		writeWDError(w, err)
+		return
+	}
+	v, err := s.createSession(ctx, who, launchRequest{
+		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android,
+		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver",
+	})
+	if err != nil {
+		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "%s", err.Error()))
+		return
+	}
+	fail := func(err error) {
+		_ = s.stopSession(context.WithoutCancel(ctx), v.Provider, v.ID)
+		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "%s", err.Error()))
+	}
+	if err := s.waitReady(ctx, v.Provider, v.ID); err != nil {
+		fail(err)
+		return
+	}
+	c, err := s.agentClient(ctx, v.Provider, v.ID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	ds, err := c.StartWebDriver(ctx, contract.WebDriverStart{
+		ChromedriverURL: strings.TrimRight(s.cfg.InternalURL, "/") + chromedriverPath + "{major}",
+		Capabilities:    caps,
+	})
+	if err != nil {
+		fail(err)
+		return
+	}
+	out := maps.Clone(ds.Capabilities)
+	if out == nil {
+		out = map[string]any{}
+	}
+	out["holtdroid:session"] = map[string]string{
+		"provider": v.Provider, "id": v.ID, "url": strings.TrimRight(s.cfg.PublicURL, "/") + "/session/" + v.Provider + "/" + v.ID,
+	}
+	writeWD(w, http.StatusOK, map[string]any{"sessionId": wdID{v.Provider, v.ID, ds.SessionID}.String(), "capabilities": out})
+}
+
+// chromeBuild picks the Chromium build a chrome session runs: the one named
+// in the options, or the newest of ChromeSource matching build (a milestone,
+// a channel tag such as stable, or latest; stable by default) that a
+// provider can run.
+func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOptions) (string, string, error) {
+	if opts.Source != "" || opts.Artifact != "" {
+		if opts.Source == "" || opts.Artifact == "" {
+			return "", "", wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options needs both source and artifact")
+		}
+		key, err := decodeID(opts.Artifact)
+		if err != nil {
+			key = opts.Artifact
+		}
+		return opts.Source, key, nil
+	}
+	name := s.cfg.WebDriver.ChromeSource
+	src, err := s.source(name)
+	if err != nil {
+		return "", "", wdErr(http.StatusInternalServerError, "session not created", "no source %q with Chromium builds; set webdriver.chromeSource or pass source and artifact", name)
+	}
+	all, err := src.List(ctx)
+	if err != nil {
+		return "", "", wdErr(http.StatusInternalServerError, "session not created", "%s: %v", name, err)
+	}
+	build := strings.ToLower(cmp.Or(opts.Build, "stable"))
+	names := s.provOrder
+	if opts.Provider != "" {
+		names = []string{opts.Provider}
+	}
+	var best *source.Artifact
+	bestMilestone := 0
+	for i, a := range all {
+		tags := a.Meta.Tags
+		m, _ := strconv.Atoi(tags["milestone"])
+		switch {
+		case !a.VisibleTo(who.User, who.Admin), m == 0:
+			continue
+		case build == "latest":
+		case milestone.MatchString(build):
+			if tags["milestone"] != build {
+				continue
+			}
+		case tags["channel"] != build:
+			continue
+		}
+		if abis := tags["abis"]; abis != "" && len(s.running(ctx, names, strings.Split(abis, ","))) == 0 {
+			continue
+		}
+		if best == nil || m > bestMilestone || (m == bestMilestone && a.UploadedAt().After(best.UploadedAt())) {
+			best, bestMilestone = &all[i], m
+		}
+	}
+	if best == nil {
+		return "", "", wdErr(http.StatusInternalServerError, "session not created", "no Chromium build in %s matches %q", name, build)
+	}
+	return name, best.ID, nil
+}
+
+func (s *Server) waitReady(ctx context.Context, provider, id string) error {
+	p, err := s.provider(provider)
+	if err != nil {
+		return err
+	}
+	for {
+		sess, err := p.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch sess.State {
+		case contract.StateReady:
+			return nil
+		case contract.StateFailed, contract.StateStopping:
+			return fmt.Errorf("the device %s: %s", sess.State, sess.Reason)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the device was not ready within webdriver.startTimeout (%s)", s.cfg.WebDriver.StartTimeout)
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (s *Server) webDriverCommand(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseWDID(r.PathValue("sid"))
+	if !ok {
+		writeWDError(w, wdErr(http.StatusNotFound, "invalid session id", "unknown session %q", r.PathValue("sid")))
+		return
+	}
+	p, _, err := s.ownedSession(r.Context(), id.provider, id.id)
+	switch {
+	case errors.Is(err, errForbidden):
+		writeWDError(w, wdErr(http.StatusNotFound, "invalid session id", "the session belongs to someone else"))
+		return
+	case err != nil:
+		writeWDError(w, wdErr(http.StatusNotFound, "invalid session id", "the device is gone: %v", err))
+		return
+	}
+	key := sessionKey{id.provider, id.id}
+	s.activity.Mark(key)
+	rest := r.PathValue("rest")
+	if rest == "" && r.Method == http.MethodDelete {
+		if c, err := s.agentClient(r.Context(), id.provider, id.id); err == nil {
+			_ = c.StopWebDriver(r.Context())
+		}
+		if err := s.stopSession(r.Context(), id.provider, id.id); err != nil {
+			writeWDError(w, err)
+			return
+		}
+		writeWD(w, http.StatusOK, nil)
+		return
+	}
+	target, err := s.agents.get(r.Context(), key, p)
+	if err != nil {
+		writeWDError(w, wdErr(http.StatusNotFound, "invalid session id", "the device agent is unavailable: %v", err))
+		return
+	}
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			out := contract.AgentWebDriverPath + "/session/" + id.driver
+			if rest != "" {
+				out += "/" + rest
+			}
+			pr.Out.URL.Path, pr.Out.URL.RawPath = singleJoin(target.Path, out), ""
+			pr.Out.Header.Del("Authorization")
+		},
+		Transport: s.agentTransport,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			s.agents.forget(key)
+			writeWDError(w, wdErr(http.StatusInternalServerError, "unknown error", "device agent unavailable: %v", err))
+		},
+	}
+	rp.ServeHTTP(w, r)
+}
+
+type chromedrivers struct {
+	sf singleflight.Group
+}
+
+// serveChromedriver hands agents chromedriver-linux64.zip for a milestone,
+// fetched once from the index into the api's storage.
+func (s *Server) serveChromedriver(w http.ResponseWriter, r *http.Request) {
+	major := r.PathValue("major")
+	if !milestone.MatchString(major) {
+		http.NotFound(w, r)
+		return
+	}
+	key := "chromedriver/" + major + ".zip"
+	rc, size, err := s.store.Get(r.Context(), key)
+	if errors.Is(err, storage.ErrNotExist) {
+		_, err, _ = s.drivers.sf.Do(major, func() (any, error) { return nil, s.fetchChromedriver(r.Context(), major, key) })
+		if err == nil {
+			rc, size, err = s.store.Get(r.Context(), key)
+		}
+	}
+	if errors.Is(err, contract.ErrNotFound) {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.log.Warn("chromedriver", "milestone", major, "err", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer rc.Close()
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	_, _ = io.Copy(w, rc)
+}
+
+type cftDownload struct {
+	Platform string `json:"platform"`
+	URL      string `json:"url"`
+}
+
+func (s *Server) fetchChromedriver(ctx context.Context, major, key string) error {
+	ctx = context.WithoutCancel(ctx)
+	var index struct {
+		Milestones map[string]struct {
+			Version   string `json:"version"`
+			Downloads struct {
+				Chromedriver []cftDownload `json:"chromedriver"`
+			} `json:"downloads"`
+		} `json:"milestones"`
+	}
+	if err := s.getJSON(ctx, s.cfg.WebDriver.Chromedriver, &index); err != nil {
+		return fmt.Errorf("chromedriver index: %w", err)
+	}
+	m, ok := index.Milestones[major]
+	i := slices.IndexFunc(m.Downloads.Chromedriver, func(d cftDownload) bool { return d.Platform == "linux64" })
+	if !ok || i < 0 {
+		return fmt.Errorf("%w: no chromedriver for Chromium %s in %s", contract.ErrNotFound, major, s.cfg.WebDriver.Chromedriver)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.Downloads.Chromedriver[i].URL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := s.webdriverHTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("chromedriver %s: %s", m.Version, resp.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxDriverZip+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > maxDriverZip {
+		return fmt.Errorf("chromedriver %s: larger than %d bytes", m.Version, maxDriverZip)
+	}
+	s.log.Info("chromedriver cached", "milestone", major, "version", m.Version)
+	return s.store.Put(ctx, key, bytes.NewReader(raw), int64(len(raw)))
+}
+
+func (s *Server) getJSON(ctx context.Context, u string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := s.webdriverHTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New(resp.Status)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
+}

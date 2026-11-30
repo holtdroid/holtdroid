@@ -182,6 +182,7 @@ type Agent struct {
 	display  *ScreenState
 	mic      *Microphone
 	cam      *Camera
+	webdrv   *WebDriver
 	actions  chan appRequest
 	launches chan App
 	busy     atomic.Bool
@@ -228,6 +229,7 @@ func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Log
 		display:  NewScreenState(dev, log),
 		cam:      NewCamera(dev, cfg.FFmpeg, cfg.CameraFont, filepath.Join(cfg.CacheDir, "camera"), log),
 		mic:      NewMicrophone(dev, cfg.ToolsDex, cfg.FFmpeg, filepath.Join(cfg.CacheDir, "media"), cfg.Root && !cfg.RootShell, log),
+		webdrv:   NewWebDriver(dev, cfg.Package, cfg.Serial, cfg.ADB, cfg.CacheDir, &http.Client{Timeout: 5 * time.Minute}, log),
 		actions:  make(chan appRequest, 1),
 		launches: make(chan App),
 		status:   contract.StatusEvent{State: contract.StateProvisioning},
@@ -274,6 +276,7 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET "+contract.AgentMicrophonePath, a.mic.ServeBrowser)
 	mux.HandleFunc("GET "+contract.AgentCameraPath, a.cam.ServeBrowser)
 	mux.HandleFunc("GET /devtools/{socket}/page/{id}", a.devtools.ServeCDP)
+	mux.Handle(contract.AgentWebDriverPath+"/", a.webdrv)
 	return mux
 }
 
@@ -981,6 +984,15 @@ func (a *Agent) Camera(context.Context) contract.Camera { return a.cam.State() }
 func (a *Agent) SetCamera(ctx context.Context, in contract.SetCamera) (contract.Camera, error) {
 	return a.cam.Set(ctx, in)
 }
+
+func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
+	if a.Status(ctx).State != contract.StateReady {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: the device is not ready", contract.ErrInvalid)
+	}
+	return a.webdrv.Start(ctx, in)
+}
+
+func (a *Agent) StopWebDriver(ctx context.Context) error { return a.webdrv.Stop(ctx) }
 
 func (a *Agent) SetMicrophone(ctx context.Context, in contract.SetMicrophone) (contract.Microphone, error) {
 	return a.mic.Set(ctx, in)

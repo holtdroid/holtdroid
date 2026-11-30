@@ -487,6 +487,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/webdriver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts chromedriver for the app's major version, downloading it once, and opens a WebDriver session on the app. One session per device: 423 while one is open. Commands then go to /webdriver/session/{id}/…. Called by the api; the proxy refuses it from browsers. */
+        post: operations["startWebDriver"];
+        /** @description Closes the WebDriver session, if any. */
+        delete: operations["stopWebDriver"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1577,6 +1595,24 @@ export interface components {
             package?: string;
             /** @description VibrationAttributes usage: NOTIFICATION, ALARM, RINGTONE, COMMUNICATION_REQUEST, MEDIA, UNKNOWN, … */
             usage: string;
+        };
+        WebDriverSession: {
+            capabilities: {
+                [key: string]: unknown;
+            };
+            /** @description chromedriver's session id */
+            sessionId: string;
+        };
+        WebDriverStart: {
+            /** @description W3C alwaysMatch capabilities; the agent adds the device and the package to goog:chromeOptions */
+            capabilities: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: uri
+             * @description api-internal; {major} is replaced by the major version of the app under test
+             */
+            chromedriverUrl: string;
         };
     };
     responses: never;
@@ -2757,6 +2793,66 @@ export interface operations {
                         retry?: number;
                     }[];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    startWebDriver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebDriverStart"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDriverSession"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    stopWebDriver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

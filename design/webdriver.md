@@ -1,6 +1,6 @@
 # WebDriver gateway
 
-Decision #196; access tokens #197. Roadmap: Phase 4.14. Not built yet apart from the access tokens.
+Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens and `target: chrome` (phase 1).
 
 ## Goal
 
@@ -78,9 +78,8 @@ flowchart LR
   the api serves it from a storage cache filled from Chrome for Testing
   (`latest-versions-per-milestone-with-downloads.json`,
   `chromedriver-linux64.zip`, every milestone from 115 including Canary).
-  `webdriver.chromedriverURL` (a template with `{version}`) replaces the
-  source for networks without internet access. A milestone without a
-  Chrome for Testing build fails the launch with 422.
+  `webdriver.chromedriver` points at a mirror of that index for networks
+  without internet access. A milestone the index lacks fails the launch.
 - Providers don't change: chromedriver arrives through an agent call after
   the session is `ready`, not through `CreateSession`.
 
@@ -88,11 +87,11 @@ flowchart LR
 
 `holtdroid:options.target` chooses what is tested.
 
-| `target`           | What starts                                                                                                                                                      | `goog:chromeOptions` the agent sets                                                               | chromedriver major from                                                                                          |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `chrome` (default) | a Chromium build from the `chromium` source; `build` is a milestone or a channel (`stable`, `beta`, `dev`, `canary`), newest Stable by default                   | `androidPackage: org.chromium.chrome`; the client's `args` and `prefs` pass through               | the APK                                                                                                          |
-| `webview`          | Holtdroid WebView (`io.github.holtdroid.webview`); the agent opens `url` with `am start` and the `preset` plus `webviewSettings` (its "Control from adb" extras) | `androidPackage`, `androidUseRunningApp: true`, `androidProcess`                                  | the WebView provider (`webview`, an id from `/api/v1/webviews`; newest Stable Chromium WebView by default, #181) |
-| `app`              | any APK (`source`, `artifact`); its WebViews are debuggable through Frida, the APK is untouched                                                                  | `androidPackage`, `androidUseRunningApp: true`, `androidProcess` (`process` for `:sub` processes) | the WebView provider                                                                                             |
+| `target`           | What starts                                                                                                                                                                                            | `goog:chromeOptions` the agent sets                                                               | chromedriver major from                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `chrome` (default) | a Chromium build from `webdriver.chromeSource` (`chromium`); `build` is a milestone, a `channel` tag (`stable`, `beta`) or `latest`, `stable` by default; only builds whose `abis` tag a provider runs | `androidPackage: org.chromium.chrome`; the client's `args` and `prefs` pass through               | the APK                                                                                                          |
+| `webview`          | Holtdroid WebView (`io.github.holtdroid.webview`); the agent opens `url` with `am start` and the `preset` plus `webviewSettings` (its "Control from adb" extras)                                       | `androidPackage`, `androidUseRunningApp: true`, `androidProcess`                                  | the WebView provider (`webview`, an id from `/api/v1/webviews`; newest Stable Chromium WebView by default, #181) |
+| `app`              | any APK (`source`, `artifact`); its WebViews are debuggable through Frida, the APK is untouched                                                                                                        | `androidPackage`, `androidUseRunningApp: true`, `androidProcess` (`process` for `:sub` processes) | the WebView provider                                                                                             |
 
 Several WebViews in one process are windows to chromedriver
 (`getWindowHandles`, `switchTo().window`).
@@ -159,7 +158,9 @@ session link.
   `PATCH /v1/device` and `PUT /v1/dns` after `ready` and before the browser
   starts, so the first page load already goes through them.
 - `name` labels the session in the portal and its recording (a new
-  `SessionView.label`).
+  `SessionView.label`, phase 4).
+- Phase 1 has `target: chrome` only; the session image carries
+  chromedriver's libraries (`libnss3`, `libglib2.0-0t64`, `libxcb1`).
 
 The response carries chromedriver's capabilities plus `se:cdp`,
 `holtdroid:session` (`{provider, id, url}`, `url` being the session page
@@ -226,7 +227,8 @@ api: `/wd/hub/status`, `/wd/hub/session`, `/wd/hub/session/{sid}/*`,
 `/internal/chromedriver/{major}`.
 
 Configuration: `webdriver.enabled` (default `false`),
-`webdriver.startTimeout`, `webdriver.chromedriverURL`.
+`webdriver.startTimeout` (5m), `webdriver.chromeSource` (`chromium`),
+`webdriver.chromedriver` (the Chrome for Testing index).
 
 Audit: launches and stops as today with `client: webdriver`; location, DNS
 and network changes are the events the UI already emits.

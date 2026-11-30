@@ -1,0 +1,82 @@
+package fake
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/holtdroid/holtdroid/internal/contract"
+)
+
+// webDriver answers the handful of W3C commands the api's tests need, the
+// way chromedriver would for a browser that opens every page instantly.
+type webDriver struct {
+	mu      sync.Mutex
+	n       int
+	session string
+	url     string
+}
+
+func (d *device) StartWebDriver(_ context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
+	if d.Status(context.Background()).State != contract.StateReady {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: the device is not ready", contract.ErrInvalid)
+	}
+	w := &d.wd
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.session != "" {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: a WebDriver session is open on this device", contract.ErrBusy)
+	}
+	w.n++
+	w.session, w.url = fmt.Sprintf("fake%04d", w.n), "about:blank"
+	caps := map[string]any{"browserName": "chrome", "browserVersion": "158.0.8127.93", "platformName": "android"}
+	for k, v := range in.Capabilities {
+		if _, ok := caps[k]; !ok {
+			caps[k] = v
+		}
+	}
+	return contract.WebDriverSession{SessionID: w.session, Capabilities: caps}, nil
+}
+
+func (d *device) StopWebDriver(context.Context) error {
+	d.wd.mu.Lock()
+	d.wd.session = ""
+	d.wd.mu.Unlock()
+	return nil
+}
+
+func (d *device) serveWebDriver(rw http.ResponseWriter, r *http.Request) {
+	w := &d.wd
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	rest := strings.TrimPrefix(r.URL.Path, contract.AgentWebDriverPath+"/session/")
+	id, cmd, _ := strings.Cut(rest, "/")
+	rw.Header().Set("Content-Type", "application/json")
+	reply := func(v any) { _ = json.NewEncoder(rw).Encode(map[string]any{"value": v}) }
+	if w.session == "" || id != w.session {
+		rw.WriteHeader(http.StatusNotFound)
+		reply(map[string]string{"error": "invalid session id", "message": "no such WebDriver session on this device", "stacktrace": ""})
+		return
+	}
+	switch {
+	case cmd == "" && r.Method == http.MethodDelete:
+		w.session = ""
+		reply(nil)
+	case cmd == "url" && r.Method == http.MethodPost:
+		var in struct {
+			URL string `json:"url"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		w.url = in.URL
+		reply(nil)
+	case cmd == "url":
+		reply(w.url)
+	case cmd == "title":
+		reply("Fake page")
+	default:
+		reply(nil)
+	}
+}

@@ -53,6 +53,7 @@ type device struct {
 	rec       recorder
 	recTarget *contract.RecordingTarget
 	recID     string
+	wd        webDriver
 	recAt     time.Time
 	mic       contract.Microphone
 	cam       contract.Camera

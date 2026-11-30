@@ -58,6 +58,8 @@ type Server struct {
 	lookupHost     func(ctx context.Context, host string) ([]string, error)
 	sshHTTP        *http.Client
 	figmaHTTP      *http.Client
+	webdriverHTTP  *http.Client
+	drivers        chromedrivers
 	ca             *connectCA
 	clients        connectClients
 	audit          *audit.Logger
@@ -106,6 +108,7 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 		lookupHost:     net.DefaultResolver.LookupHost,
 		sshHTTP:        &http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport(nil)},
 		figmaHTTP:      &http.Client{Timeout: 2 * time.Minute, Transport: telemetry.Transport(nil)},
+		webdriverHTTP:  &http.Client{Timeout: 2 * time.Minute, Transport: telemetry.Transport(nil)},
 		launches:       newLaunches(),
 		queue:          newLaunchQueue(2 * time.Second),
 		agentTransport: telemetry.Transport(nil),
@@ -366,6 +369,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/shared/{token}/logcat.log", s.serveRecordingLogcat)
 	mux.HandleFunc("GET /api/v1/shared/{token}/export", s.serveRecordingExport)
 	mux.Handle("/", s.uiHandler())
+	if s.cfg.WebDriver.Enabled {
+		s.registerWebDriver(mux)
+	}
 
 	protected := s.auth.Middleware(tokenScopes(mux))
 	optional := s.auth.Optional(mux)
@@ -382,6 +388,12 @@ func (s *Server) Handler() http.Handler {
 			r.Body = http.MaxBytesReader(w, r.Body, int64(s.cfg.Uploads.MaxSize)+1<<20)
 			protected.ServeHTTP(w, r)
 		case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/s/"):
+			protected.ServeHTTP(w, r)
+		case strings.HasPrefix(p, "/wd/"):
+			if !s.cfg.WebDriver.Enabled {
+				writeWDError(w, wdErr(http.StatusNotFound, "unknown command", "the WebDriver gateway is off (webdriver.enabled)"))
+				return
+			}
 			protected.ServeHTTP(w, r)
 		default:
 			mux.ServeHTTP(w, r)
@@ -410,6 +422,9 @@ func (s *Server) InternalHandler() http.Handler {
 	})
 	mux.HandleFunc("GET /internal/app-data/{key...}", s.serveInternalAppData)
 	mux.HandleFunc("GET /internal/webview/{id}", s.serveInternalWebView)
+	if s.cfg.WebDriver.Enabled {
+		mux.HandleFunc("GET "+chromedriverPath+"{major}", s.serveChromedriver)
+	}
 	mux.HandleFunc("GET /internal/media/{user}/{id}", s.serveInternalMedia)
 	mux.HandleFunc("PUT /internal/recordings/{user}/{id}/{secret}/{file}", s.serveRecordingUpload)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

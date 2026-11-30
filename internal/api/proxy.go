@@ -58,6 +58,10 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rel := path.Clean(strings.TrimPrefix(r.URL.Path, prefix))
+	if rel == "/v1/webdriver" || rel == contract.AgentWebDriverPath || strings.HasPrefix(rel, contract.AgentWebDriverPath+"/") {
+		http.Error(w, "WebDriver sessions go through /wd/hub", http.StatusForbidden)
+		return
+	}
 	if rel == "/v1/install" {
 		http.Error(w, "install builds through /api/v1/sessions/{provider}/{id}/install", http.StatusForbidden)
 		return

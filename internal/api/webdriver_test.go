@@ -1,0 +1,171 @@
+package api
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/holtdroid/holtdroid/internal/auth"
+	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/internal/source"
+	"github.com/holtdroid/holtdroid/internal/storage"
+)
+
+func newWebDriverHarness(t *testing.T, index string) *harness {
+	return newHarnessWith(t, 4, func(c *Config) {
+		c.WebDriver.Enabled = true
+		c.WebDriver.StartTimeout = 10 * time.Second
+		c.WebDriver.Chromedriver = index
+		chromium := t.TempDir()
+		for _, b := range []struct{ file, milestone, channel, abis string }{
+			{"chromium-157.apk", "157", "", "x86_64"},
+			{"chromium-158.apk", "158", "stable", "x86_64"},
+			{"chromium-159.apk", "159", "beta", "x86_64"},
+			{"chromium-160-riscv.apk", "160", "", "riscv64"},
+		} {
+			copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(chromium, b.file))
+			tags := map[string]string{"milestone": b.milestone, "abis": b.abis}
+			if b.channel != "" {
+				tags["channel"] = b.channel
+			}
+			raw, _ := json.Marshal(source.Meta{Tags: tags})
+			if err := os.WriteFile(filepath.Join(chromium, b.file+source.MetaSuffix), raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.Sources = append(c.Sources, source.Config{Name: "chromium", Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: chromium}})
+	}, func(fc *fake.Config) {
+		fc.StepDelay = time.Millisecond
+	})
+}
+
+func TestWebDriverBuild(t *testing.T) {
+	h := newWebDriverHarness(t, "")
+	ctx := context.Background()
+	for build, want := range map[string]string{"": "chromium-158.apk", "beta": "chromium-159.apk", "157": "chromium-157.apk", "latest": "chromium-159.apk"} {
+		_, got, err := h.srv.chromeBuild(ctx, auth.Identity{User: "ada"}, wdOptions{Build: build})
+		if err != nil || got != want {
+			t.Errorf("build %q = %q, %v; want %q", build, got, err, want)
+		}
+	}
+	if _, _, err := h.srv.chromeBuild(ctx, auth.Identity{User: "ada"}, wdOptions{Build: "160"}); err == nil {
+		t.Error("a build no device runs was picked")
+	}
+}
+
+func TestWebDriverGateway(t *testing.T) {
+	zipped := new(bytes.Buffer)
+	zw := zip.NewWriter(zipped)
+	f, _ := zw.Create("chromedriver-linux64/chromedriver")
+	_, _ = f.Write([]byte("#!/bin/sh\n"))
+	_ = zw.Close()
+	var downloads int
+	cft := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.json":
+			_ = json.NewEncoder(w).Encode(map[string]any{"milestones": map[string]any{
+				"158": map[string]any{"version": "158.0.8127.93", "downloads": map[string]any{"chromedriver": []map[string]string{
+					{"platform": "mac-arm64", "url": "http://" + r.Host + "/mac.zip"},
+					{"platform": "linux64", "url": "http://" + r.Host + "/linux64.zip"},
+				}}},
+			}})
+		case "/linux64.zip":
+			downloads++
+			_, _ = w.Write(zipped.Bytes())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(cft.Close)
+	h := newWebDriverHarness(t, cft.URL+"/index.json")
+
+	wd := func(method, path, user string, body any) *httptest.ResponseRecorder {
+		return h.do(method, "/wd/hub"+path, user, "", body)
+	}
+	var created struct {
+		Value struct {
+			SessionID    string         `json:"sessionId"`
+			Capabilities map[string]any `json:"capabilities"`
+		} `json:"value"`
+	}
+	rec := wd(http.MethodPost, "/session", "ada", map[string]any{"capabilities": map[string]any{
+		"alwaysMatch": map[string]any{"browserName": "chrome", "holtdroid:options": map[string]any{"build": "stable"}},
+		"firstMatch":  []any{map[string]any{"goog:chromeOptions": map[string]any{"args": []string{"--incognito"}}}},
+	}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("new session: %d %s", rec.Code, rec.Body)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	sid := created.Value.SessionID
+	id, ok := parseWDID(sid)
+	if !ok || id.provider != "fake" || created.Value.Capabilities["browserName"] != "chrome" || created.Value.Capabilities["holtdroid:session"] == nil {
+		t.Fatalf("created = %+v", created.Value)
+	}
+	opts, _ := created.Value.Capabilities["goog:chromeOptions"].(map[string]any)
+	if opts["args"] == nil || created.Value.Capabilities["holtdroid:options"] != nil {
+		t.Fatalf("capabilities sent to the device = %+v", created.Value.Capabilities)
+	}
+
+	if rec := wd(http.MethodPost, "/session/"+sid+"/url", "ada", map[string]string{"url": "https://example.com/"}); rec.Code != http.StatusOK {
+		t.Fatalf("navigate: %d %s", rec.Code, rec.Body)
+	}
+	if got := decode[struct{ Value string }](t, wd(http.MethodGet, "/session/"+sid+"/url", "ada", nil)).Value; got != "https://example.com/" {
+		t.Fatalf("url = %q", got)
+	}
+	if rec := wd(http.MethodGet, "/session/"+sid+"/url", "bob", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("someone else's session: %d", rec.Code)
+	}
+	if rec := h.do(http.MethodGet, "/s/fake/"+id.id+"/webdriver/session/"+id.driver+"/url", "ada", "", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("WebDriver through the session proxy: %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.internal.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal/chromedriver/158", nil))
+	if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), zipped.Bytes()) {
+		t.Fatalf("chromedriver: %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	h.internal.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal/chromedriver/158", nil))
+	if rec.Code != http.StatusOK || downloads != 1 {
+		t.Fatalf("chromedriver again: %d, %d downloads", rec.Code, downloads)
+	}
+	rec = httptest.NewRecorder()
+	h.internal.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal/chromedriver/99", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown milestone: %d", rec.Code)
+	}
+
+	if rec := wd(http.MethodDelete, "/session/"+sid, "ada", nil); rec.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := h.provider.Get(context.Background(), id.id); err == nil {
+		t.Fatal("the device is still there after quit")
+	}
+	if rec := wd(http.MethodGet, "/session/"+sid+"/url", "ada", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("after quit: %d", rec.Code)
+	}
+	if ev := h.events(id.id); len(ev) != 2 || !strings.HasPrefix(ev[0], "session.launch|ok|ada|chromium/chromium-158.apk") || !strings.HasPrefix(ev[1], "session.stop|ok") {
+		t.Fatalf("session events = %v", ev)
+	}
+
+	rec = wd(http.MethodPost, "/session", "ada", map[string]any{"capabilities": map[string]any{"alwaysMatch": map[string]any{"browserName": "firefox"}}})
+	var bad struct{ Value struct{ Error string } }
+	_ = json.NewDecoder(io.Reader(rec.Body)).Decode(&bad)
+	if rec.Code != http.StatusInternalServerError || bad.Value.Error != "session not created" {
+		t.Fatalf("firefox: %d %+v", rec.Code, bad)
+	}
+	if rec := wd(http.MethodGet, "/status", "ada", nil); rec.Code != http.StatusOK {
+		t.Fatalf("status: %d", rec.Code)
+	}
+}

@@ -205,8 +205,8 @@ locations, emulated networks, DNS and connections. Off by default
 (`webdriver.enabled`). Design: [webdriver.md](webdriver.md).
 
 - [x] Decisions #196 and #197; access tokens with the `api` and `webdriver` scopes, Bearer and Basic
-- [ ] Agent: chromedriver by major from `/internal/chromedriver/{major}` (Chrome for Testing, cached in storage), `POST`/`DELETE /v1/webdriver`, `/webdriver/*` proxy, `target: chrome`
-- [ ] api: `/wd/hub/status`, `/wd/hub/session` (launch, wait for `ready`, `startTimeout`, queue), command proxy with the encoded session id, activity, stop on `DELETE`, `webdriver` scope check; fake agent WebDriver; tests in `api_test.go`
+- [x] Agent: chromedriver by major from `/internal/chromedriver/{major}` (Chrome for Testing, cached in storage), `POST`/`DELETE /v1/webdriver`, `/webdriver/*` proxy, `target: chrome`; chromedriver's libraries in the session image
+- [x] api: `/wd/hub/status`, `/wd/hub/session` (launch, wait for `ready`, `startTimeout`, queue, `build` by milestone/channel tags), command proxy with the encoded session id, activity, stop on `DELETE`, `webdriver` scope check; fake agent WebDriver; tests in `webdriver_test.go`
 - [ ] Manual check: Selenium Java against a Chromium build on the cluster
 - [ ] `se:cdp`: browser-level CDP in the agent (`/json/version`, `/json/list`, `/devtools/{socket}/browser`), browser shim for WebViews without a browser target, signed `/wd/cdp/{token}`
 - [ ] `target: webview` (Holtdroid WebView presets and settings through `am start`) and `target: app` (`androidUseRunningApp`, processes); checked on Holtdroid WebView and an app under Frida

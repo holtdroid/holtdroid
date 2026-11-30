@@ -1,0 +1,283 @@
+package agent
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/holtdroid/holtdroid/internal/contract"
+)
+
+const maxChromedriverZip = 64 << 20
+
+// WebDriver runs chromedriver for the device's app: one binary per major
+// version, one W3C session at a time, commands proxied from the api.
+type WebDriver struct {
+	dev    Device
+	pkg    string
+	serial string
+	adb    string
+	dir    string
+	hc     *http.Client
+	log    *slog.Logger
+
+	mu      sync.Mutex
+	cmd     *exec.Cmd
+	major   string
+	addr    string
+	session string
+}
+
+func NewWebDriver(dev Device, pkg, serial, adb, cacheDir string, hc *http.Client, log *slog.Logger) *WebDriver {
+	return &WebDriver{dev: dev, pkg: pkg, serial: serial, adb: adb, dir: filepath.Join(cacheDir, "chromedriver"), hc: hc, log: log}
+}
+
+var versionName = regexp.MustCompile(`versionName=(\d+)\.`)
+
+func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.session != "" {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: a WebDriver session is open on this device", contract.ErrBusy)
+	}
+	out, err := w.dev.Shell(ctx, "dumpsys package "+w.pkg+" | grep -m1 versionName")
+	if err != nil {
+		return contract.WebDriverSession{}, err
+	}
+	m := versionName.FindStringSubmatch(out)
+	if m == nil {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: no version of %s on the device", contract.ErrInvalid, w.pkg)
+	}
+	if err := w.ensure(ctx, m[1], in.ChromedriverURL); err != nil {
+		return contract.WebDriverSession{}, err
+	}
+	caps := maps.Clone(in.Capabilities)
+	if caps == nil {
+		caps = map[string]any{}
+	}
+	opts, _ := caps["goog:chromeOptions"].(map[string]any)
+	opts = maps.Clone(opts)
+	if opts == nil {
+		opts = map[string]any{}
+	}
+	opts["androidPackage"], opts["androidDeviceSerial"] = w.pkg, w.serial
+	caps["goog:chromeOptions"] = opts
+	var resp struct {
+		Value struct {
+			SessionID    string         `json:"sessionId"`
+			Capabilities map[string]any `json:"capabilities"`
+			Error        string         `json:"error"`
+			Message      string         `json:"message"`
+		} `json:"value"`
+	}
+	body := map[string]any{"capabilities": map[string]any{"alwaysMatch": caps, "firstMatch": []any{map[string]any{}}}}
+	if err := w.call(ctx, http.MethodPost, "/session", body, &resp); err != nil {
+		return contract.WebDriverSession{}, err
+	}
+	if resp.Value.SessionID == "" {
+		return contract.WebDriverSession{}, fmt.Errorf("%w: chromedriver: %s: %s", contract.ErrInvalid, resp.Value.Error, firstLine(resp.Value.Message))
+	}
+	w.session = resp.Value.SessionID
+	w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
+	return contract.WebDriverSession{SessionID: resp.Value.SessionID, Capabilities: resp.Value.Capabilities}, nil
+}
+
+func (w *WebDriver) Stop(ctx context.Context) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.session == "" {
+		return nil
+	}
+	err := w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
+	w.session = ""
+	return err
+}
+
+// ServeHTTP proxies /webdriver/… to chromedriver; a DELETE of the session
+// frees the device for the next one.
+func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	w.mu.Lock()
+	addr, session := w.addr, w.session
+	w.mu.Unlock()
+	rest := strings.TrimPrefix(r.URL.Path, contract.AgentWebDriverPath)
+	if addr == "" || session == "" || !strings.HasPrefix(rest, "/session/"+session) {
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(http.StatusNotFound)
+		_, _ = rw.Write([]byte(`{"value":{"error":"invalid session id","message":"no such WebDriver session on this device","stacktrace":""}}`))
+		return
+	}
+	if r.Method == http.MethodDelete && rest == "/session/"+session {
+		_ = w.Stop(r.Context())
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = rw.Write([]byte(`{"value":null}`))
+		return
+	}
+	rp := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+		pr.SetURL(&url.URL{Scheme: "http", Host: addr})
+		pr.Out.URL.Path, pr.Out.URL.RawPath = rest, ""
+		pr.Out.Host = addr
+	}}
+	rp.ServeHTTP(rw, r)
+}
+
+func (w *WebDriver) ensure(ctx context.Context, major, source string) error {
+	if w.cmd != nil && w.major == major {
+		return nil
+	}
+	if w.cmd != nil {
+		_ = w.cmd.Process.Kill()
+		w.cmd, w.addr = nil, ""
+	}
+	bin := filepath.Join(w.dir, major, "chromedriver")
+	if _, err := os.Stat(bin); err != nil {
+		if err := w.download(ctx, strings.ReplaceAll(source, "{major}", major), bin); err != nil {
+			return fmt.Errorf("chromedriver %s: %w", major, err)
+		}
+	}
+	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	_ = l.Close()
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, "--port="+strconv.Itoa(port))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(w.adbPath())+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	w.cmd, w.major, w.addr = cmd, major, net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		var st struct {
+			Value struct {
+				Ready bool `json:"ready"`
+			} `json:"value"`
+		}
+		if err := w.call(ctx, http.MethodGet, "/status", nil, &st); err == nil && st.Value.Ready {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("chromedriver did not start")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (w *WebDriver) adbPath() string {
+	if p, err := exec.LookPath(w.adb); err == nil {
+		return p
+	}
+	return w.adb
+}
+
+func (w *WebDriver) download(ctx context.Context, src, bin string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := w.hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if resp.StatusCode == http.StatusNotFound {
+			return fmt.Errorf("%w: %s", contract.ErrInvalid, bytes.TrimSpace(msg))
+		}
+		return fmt.Errorf("download: %s", resp.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxChromedriverZip+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > maxChromedriverZip {
+		return errors.New("download: too large")
+	}
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		if path.Base(f.Name) != "chromedriver" || f.FileInfo().IsDir() {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+			return err
+		}
+		tmp := bin + ".tmp"
+		out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, io.LimitReader(rc, maxChromedriverZip*4)); err != nil {
+			_ = out.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			return err
+		}
+		return os.Rename(tmp, bin)
+	}
+	return errors.New("no chromedriver in the archive")
+}
+
+func (w *WebDriver) call(ctx context.Context, method, p string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+w.addr+p, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if out == nil {
+		return nil
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return line
+}
