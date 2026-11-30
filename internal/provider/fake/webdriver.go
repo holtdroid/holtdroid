@@ -20,6 +20,7 @@ type webDriver struct {
 	n       int
 	session string
 	url     string
+	last    contract.WebDriverStart
 }
 
 func (d *device) StartWebDriver(_ context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
@@ -33,6 +34,7 @@ func (d *device) StartWebDriver(_ context.Context, in contract.WebDriverStart) (
 		return contract.WebDriverSession{}, fmt.Errorf("%w: a WebDriver session is open on this device", contract.ErrBusy)
 	}
 	w.n++
+	w.last = in
 	w.session, w.url = fmt.Sprintf("fake%04d", w.n), "about:blank"
 	caps := map[string]any{"browserName": "chrome", "browserVersion": "158.0.8127.93", "platformName": "android"}
 	for k, v := range in.Capabilities {
@@ -115,4 +117,15 @@ func serveCDPEcho(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// LastWebDriverStart is what the api last asked a session's agent to start.
+func (p *Provider) LastWebDriverStart(id string) (contract.WebDriverStart, bool) {
+	d, err := p.device(id)
+	if err != nil {
+		return contract.WebDriverStart{}, false
+	}
+	d.wd.mu.Lock()
+	defer d.wd.mu.Unlock()
+	return d.wd.last, d.wd.n > 0
 }

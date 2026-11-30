@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,7 +54,41 @@ func NewWebDriver(dev Device, pkg, serial, adb, cacheDir string, hc *http.Client
 	return &WebDriver{dev: dev, pkg: pkg, serial: serial, adb: adb, dir: filepath.Join(cacheDir, "chromedriver"), hc: hc, log: log}
 }
 
-var versionName = regexp.MustCompile(`versionName=(\d+)\.`)
+var (
+	versionName    = regexp.MustCompile(`versionName=(\d+)\.`)
+	webviewVersion = regexp.MustCompile(`Current WebView package \(name, version\): \([^,]+, (\d+)\.`)
+)
+
+// major is the Chromium milestone chromedriver must match: the browser's
+// own for chrome, the WebView provider's for a WebView in an app.
+func (w *WebDriver) milestone(ctx context.Context, target contract.WebDriverTarget) (string, error) {
+	cmd, re, what := "dumpsys package "+w.pkg+" | grep -m1 versionName", versionName, w.pkg
+	if target != contract.WebDriverChrome {
+		cmd, re, what = "dumpsys webviewupdate | grep -m1 'Current WebView package'", webviewVersion, "the WebView provider"
+	}
+	out, err := w.dev.Shell(ctx, cmd)
+	if err != nil {
+		return "", err
+	}
+	m := re.FindStringSubmatch(out)
+	if m == nil {
+		return "", fmt.Errorf("%w: no version of %s on the device", contract.ErrInvalid, what)
+	}
+	return m[1], nil
+}
+
+// openCommand starts Holtdroid WebView on a page; every value is quoted for
+// the device shell.
+func openCommand(pkg string, o contract.WebViewOpen) string {
+	args := []string{"am", "start", "-W", "-n", shellQuote(pkg + "/.MainActivity"), "--es", "url", shellQuote(o.URL)}
+	if o.Preset != "" {
+		args = append(args, "--es", "preset", shellQuote(o.Preset))
+	}
+	for _, k := range slices.Sorted(maps.Keys(o.Settings)) {
+		args = append(args, "--es", shellQuote(k), shellQuote(o.Settings[k]))
+	}
+	return strings.Join(args, " ")
+}
 
 func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
 	w.mu.Lock()
@@ -61,16 +96,18 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 	if w.session != "" {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: a WebDriver session is open on this device", contract.ErrBusy)
 	}
-	out, err := w.dev.Shell(ctx, "dumpsys package "+w.pkg+" | grep -m1 versionName")
+	target := cmp.Or(in.Target, contract.WebDriverChrome)
+	major, err := w.milestone(ctx, target)
 	if err != nil {
 		return contract.WebDriverSession{}, err
 	}
-	m := versionName.FindStringSubmatch(out)
-	if m == nil {
-		return contract.WebDriverSession{}, fmt.Errorf("%w: no version of %s on the device", contract.ErrInvalid, w.pkg)
-	}
-	if err := w.ensure(ctx, m[1], in.ChromedriverURL); err != nil {
+	if err := w.ensure(ctx, major, in.ChromedriverURL); err != nil {
 		return contract.WebDriverSession{}, err
+	}
+	if in.Open != nil {
+		if _, err := w.dev.Shell(ctx, openCommand(w.pkg, *in.Open)); err != nil {
+			return contract.WebDriverSession{}, err
+		}
 	}
 	caps := maps.Clone(in.Capabilities)
 	if caps == nil {
@@ -82,6 +119,9 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 		opts = map[string]any{}
 	}
 	opts["androidPackage"], opts["androidDeviceSerial"] = w.pkg, w.serial
+	if target != contract.WebDriverChrome {
+		opts["androidUseRunningApp"], opts["androidProcess"] = true, cmp.Or(in.Process, w.pkg)
+	}
 	caps["goog:chromeOptions"] = opts
 	var resp struct {
 		Value struct {

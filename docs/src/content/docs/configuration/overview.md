@@ -201,6 +201,7 @@ webdriver:
   enabled: true
   startTimeout: 5m # how long a new session may wait for a slot and the device
   chromeSource: chromium # the source with Chromium builds, picked by their milestone and channel tags
+  webviewSource: github # the source with Holtdroid WebView releases for target webview
   # chromedriver: a JSON index in Chrome for Testing's
   # latest-versions-per-milestone-with-downloads format, Google's by default
 ```
@@ -217,7 +218,15 @@ var driver = RemoteWebDriver.builder()
     .build();
 ```
 
-`holtdroid:options` takes `build` (a milestone such as `158`, a channel tag
+`holtdroid:options.target` says what the test drives:
+
+| `target`           | What starts                                                                                                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chrome` (default) | A Chromium build; the test drives the browser                                                                                                                                                                                               |
+| `webview`          | [Holtdroid WebView](/tools/webview/) opens `url` with a `preset` and `webviewSettings` (the settings of its [adb control](/tools/webview/#control-from-adb)); the test drives that WebView. `webview` picks the WebView build, as at launch |
+| `app`              | Any app given by `source` and `artifact`; the test drives its WebView, and `process` names the process when it isn't the main one                                                                                                           |
+
+For `chrome`, `holtdroid:options` takes `build` (a milestone such as `158`, a channel tag
 such as `stable` or `beta`, or `latest`; `stable` by default), or a
 `source` and `artifact` of your own, and the launch choices `provider`,
 `android`, `screen`, `location`, `darkMode`, `record` and `queue` (`true`

@@ -989,6 +989,20 @@ func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) 
 	if a.Status(ctx).State != contract.StateReady {
 		return contract.WebDriverSession{}, fmt.Errorf("%w: the device is not ready", contract.ErrInvalid)
 	}
+	if in.Target == contract.WebDriverApp && a.currentApp() == nil {
+		done := make(chan error, 1)
+		if err := a.request(appRequest{action: contract.AppRestart, done: done}); err != nil {
+			return contract.WebDriverSession{}, err
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				return contract.WebDriverSession{}, err
+			}
+		case <-ctx.Done():
+			return contract.WebDriverSession{}, ctx.Err()
+		}
+	}
 	return a.webdrv.Start(ctx, in)
 }
 

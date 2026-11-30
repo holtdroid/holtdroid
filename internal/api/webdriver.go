@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httputil"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,13 +40,17 @@ type WebDriverConfig struct {
 	// ChromeSource is the source whose Chromium builds target chrome
 	// launches, chosen by their milestone and channel tags.
 	ChromeSource string
+	// WebViewSource is the source with Holtdroid WebView releases for
+	// target webview launches.
+	WebViewSource string
 }
 
 func defaultWebDriverConfig() WebDriverConfig {
 	return WebDriverConfig{
-		StartTimeout: 5 * time.Minute,
-		Chromedriver: "https://googlechromelabs.github.io/chrome-for-testing/latest-versions-per-milestone-with-downloads.json",
-		ChromeSource: "chromium",
+		StartTimeout:  5 * time.Minute,
+		Chromedriver:  "https://googlechromelabs.github.io/chrome-for-testing/latest-versions-per-milestone-with-downloads.json",
+		ChromeSource:  "chromium",
+		WebViewSource: "github",
 	}
 }
 
@@ -96,17 +101,22 @@ func (s *Server) registerWebDriver(mux *http.ServeMux) {
 }
 
 type wdOptions struct {
-	Target   string `json:"target"`
-	Build    string `json:"build"`
-	Source   string `json:"source"`
-	Artifact string `json:"artifact"`
-	Provider string `json:"provider"`
-	Android  string `json:"android"`
-	Screen   string `json:"screen"`
-	Location string `json:"location"`
-	DarkMode *bool  `json:"darkMode"`
-	Record   *bool  `json:"record"`
-	Queue    *bool  `json:"queue"`
+	Target   string         `json:"target"`
+	Build    string         `json:"build"`
+	Source   string         `json:"source"`
+	Artifact string         `json:"artifact"`
+	WebView  string         `json:"webview"`
+	URL      string         `json:"url"`
+	Preset   string         `json:"preset"`
+	Settings map[string]any `json:"webviewSettings"`
+	Process  string         `json:"process"`
+	Provider string         `json:"provider"`
+	Android  string         `json:"android"`
+	Screen   string         `json:"screen"`
+	Location string         `json:"location"`
+	DarkMode *bool          `json:"darkMode"`
+	Record   *bool          `json:"record"`
+	Queue    *bool          `json:"queue"`
 }
 
 type wdID struct{ provider, id, driver string }
@@ -177,8 +187,9 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	delete(caps, "holtdroid:options")
-	if t := cmp.Or(opts.Target, "chrome"); t != "chrome" {
-		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options.target %q: only chrome so far", t))
+	target := contract.WebDriverTarget(cmp.Or(opts.Target, string(contract.WebDriverChrome)))
+	if !slices.Contains([]contract.WebDriverTarget{contract.WebDriverChrome, contract.WebDriverWebView, contract.WebDriverApp}, target) {
+		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options.target %q: chrome, webview or app", target))
 		return
 	}
 
@@ -190,13 +201,24 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "no provider runs WebDriver sessions"))
 		return
 	}
-	src, id, err := s.chromeBuild(ctx, who, opts, providers)
+	var src, id string
+	switch target {
+	case contract.WebDriverChrome:
+		src, id, err = s.chromeBuild(ctx, who, opts, providers)
+	case contract.WebDriverWebView:
+		src, id, err = s.webViewApp(ctx, who, opts)
+	default:
+		src, id, err = explicitArtifact(opts)
+		if err == nil && src == "" {
+			err = wdErr(http.StatusBadRequest, "invalid argument", "target app needs holtdroid:options source and artifact")
+		}
+	}
 	if err != nil {
 		writeWDError(w, err)
 		return
 	}
 	v, err := s.createSession(ctx, who, launchRequest{
-		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android,
+		source: src, artifactID: encodeID(id), provider: opts.Provider, screen: opts.Screen, android: opts.Android, webview: opts.WebView,
 		location: opts.Location, record: opts.Record, darkMode: opts.DarkMode, queue: opts.Queue == nil || *opts.Queue, client: "webdriver",
 		providers: providers,
 	})
@@ -217,10 +239,19 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	ds, err := c.StartWebDriver(ctx, contract.WebDriverStart{
+	start := contract.WebDriverStart{
+		Target:          target,
 		ChromedriverURL: strings.TrimRight(s.cfg.InternalURL, "/") + chromedriverPath + "{major}",
 		Capabilities:    caps,
-	})
+		Process:         opts.Process,
+	}
+	if target == contract.WebDriverWebView {
+		start.Open = &contract.WebViewOpen{URL: cmp.Or(opts.URL, "about:blank"), Preset: opts.Preset, Settings: map[string]string{}}
+		for k, v := range opts.Settings {
+			start.Open.Settings[k] = fmt.Sprint(v)
+		}
+	}
+	ds, err := c.StartWebDriver(ctx, start)
 	if err != nil {
 		fail(err)
 		return
@@ -260,16 +291,62 @@ func (s *Server) webDriverProviders(ctx context.Context, only string) []string {
 	return out
 }
 
+// explicitArtifact is the build named in the options, or none.
+func explicitArtifact(opts wdOptions) (string, string, error) {
+	if opts.Source == "" && opts.Artifact == "" {
+		return "", "", nil
+	}
+	if opts.Source == "" || opts.Artifact == "" {
+		return "", "", wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options needs both source and artifact")
+	}
+	key, err := decodeID(opts.Artifact)
+	if err != nil {
+		key = opts.Artifact
+	}
+	return opts.Source, key, nil
+}
+
+var holtdroidWebView = regexp.MustCompile(`^holtdroid-webview-(\d+)\.(\d+)\.(\d+)\.apk$`)
+
+// webViewApp picks the newest Holtdroid WebView release (the WebView build,
+// not the GeckoView one) from WebViewSource, unless the options name one.
+func (s *Server) webViewApp(ctx context.Context, who auth.Identity, opts wdOptions) (string, string, error) {
+	if src, id, err := explicitArtifact(opts); err != nil || src != "" {
+		return src, id, err
+	}
+	name := s.cfg.WebDriver.WebViewSource
+	src, err := s.source(name)
+	if err != nil {
+		return "", "", wdErr(http.StatusInternalServerError, "session not created", "no source %q with Holtdroid WebView; set webdriver.webviewSource or pass source and artifact", name)
+	}
+	all, err := src.List(ctx)
+	if err != nil {
+		return "", "", wdErr(http.StatusInternalServerError, "session not created", "%s: %v", name, err)
+	}
+	var best string
+	var bestVersion [3]int
+	for _, a := range all {
+		m := holtdroidWebView.FindStringSubmatch(path.Base(a.ID))
+		if m == nil || !a.VisibleTo(who.User, who.Admin) {
+			continue
+		}
+		var v [3]int
+		for i := range v {
+			v[i], _ = strconv.Atoi(m[i+1])
+		}
+		if best == "" || slices.Compare(v[:], bestVersion[:]) > 0 {
+			best, bestVersion = a.ID, v
+		}
+	}
+	if best == "" {
+		return "", "", wdErr(http.StatusInternalServerError, "session not created", "no Holtdroid WebView release in %s", name)
+	}
+	return name, best, nil
+}
+
 func (s *Server) chromeBuild(ctx context.Context, who auth.Identity, opts wdOptions, names []string) (string, string, error) {
-	if opts.Source != "" || opts.Artifact != "" {
-		if opts.Source == "" || opts.Artifact == "" {
-			return "", "", wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options needs both source and artifact")
-		}
-		key, err := decodeID(opts.Artifact)
-		if err != nil {
-			key = opts.Artifact
-		}
-		return opts.Source, key, nil
+	if src, id, err := explicitArtifact(opts); err != nil || src != "" {
+		return src, id, err
 	}
 	name := s.cfg.WebDriver.ChromeSource
 	src, err := s.source(name)

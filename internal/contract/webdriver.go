@@ -15,9 +15,28 @@ const AgentWebDriverPath = "/webdriver"
 
 const webDriverStartTimeout = 5 * time.Minute
 
+type WebDriverTarget string
+
+const (
+	WebDriverChrome  WebDriverTarget = "chrome"
+	WebDriverWebView WebDriverTarget = "webview"
+	WebDriverApp     WebDriverTarget = "app"
+)
+
 type WebDriverStart struct {
-	ChromedriverURL string         `json:"chromedriverUrl" format:"uri" doc:"api-internal; {major} is replaced by the major version of the app under test"`
-	Capabilities    map[string]any `json:"capabilities" doc:"W3C alwaysMatch capabilities; the agent adds the device and the package to goog:chromeOptions"`
+	Target          WebDriverTarget `json:"target,omitempty" enum:"chrome,webview,app" doc:"chrome: the app is the browser; webview, app: chromedriver attaches to the running app's WebView; chrome when empty"`
+	ChromedriverURL string          `json:"chromedriverUrl" format:"uri" doc:"api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app)"`
+	Capabilities    map[string]any  `json:"capabilities" doc:"W3C alwaysMatch capabilities; the agent adds the device, the package and, for webview and app, androidUseRunningApp and androidProcess to goog:chromeOptions"`
+	Process         string          `json:"process,omitempty" maxLength:"200" doc:"the app's process with the WebView, the package when empty"`
+	Open            *WebViewOpen    `json:"open,omitempty" doc:"webview only: the page Holtdroid WebView opens first, with a preset and settings"`
+}
+
+// WebViewOpen is Holtdroid WebView's am start: a page, a preset and settings
+// (docs: Tools → Holtdroid WebView → Control from adb).
+type WebViewOpen struct {
+	URL      string            `json:"url" maxLength:"4096"`
+	Preset   string            `json:"preset,omitempty" maxLength:"100"`
+	Settings map[string]string `json:"settings,omitempty" doc:"extras, each passed with --es; the app converts them to each setting's type"`
 }
 
 type WebDriverSession struct {

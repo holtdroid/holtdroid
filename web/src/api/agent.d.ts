@@ -1604,15 +1604,32 @@ export interface components {
             sessionId: string;
         };
         WebDriverStart: {
-            /** @description W3C alwaysMatch capabilities; the agent adds the device and the package to goog:chromeOptions */
+            /** @description W3C alwaysMatch capabilities; the agent adds the device, the package and, for webview and app, androidUseRunningApp and androidProcess to goog:chromeOptions */
             capabilities: {
                 [key: string]: unknown;
             };
             /**
              * Format: uri
-             * @description api-internal; {major} is replaced by the major version of the app under test
+             * @description api-internal; {major} is replaced by the major version of the browser (chrome) or of the WebView provider (webview, app)
              */
             chromedriverUrl: string;
+            /** @description webview only: the page Holtdroid WebView opens first, with a preset and settings */
+            open?: components["schemas"]["WebViewOpen"];
+            /** @description the app's process with the WebView, the package when empty */
+            process?: string;
+            /**
+             * @description chrome: the app is the browser; webview, app: chromedriver attaches to the running app's WebView; chrome when empty
+             * @enum {string}
+             */
+            target?: "chrome" | "webview" | "app";
+        };
+        WebViewOpen: {
+            preset?: string;
+            /** @description extras, each passed with --es; the app converts them to each setting's type */
+            settings?: {
+                [key: string]: string;
+            };
+            url: string;
         };
     };
     responses: never;

@@ -1,6 +1,6 @@
 # WebDriver gateway
 
-Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1) and `se:cdp` for Chrome (phase 2).
+Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1), `se:cdp` (phase 2), `target: webview` and `target: app` (phase 3).
 
 ## Goal
 
@@ -87,11 +87,11 @@ flowchart LR
 
 `holtdroid:options.target` chooses what is tested.
 
-| `target`           | What starts                                                                                                                                                                                            | `goog:chromeOptions` the agent sets                                                               | chromedriver major from                                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `chrome` (default) | a Chromium build from `webdriver.chromeSource` (`chromium`); `build` is a milestone, a `channel` tag (`stable`, `beta`) or `latest`, `stable` by default; only builds whose `abis` tag a provider runs | `androidPackage: org.chromium.chrome`; the client's `args` and `prefs` pass through               | the APK                                                                                                          |
-| `webview`          | Holtdroid WebView (`io.github.holtdroid.webview`); the agent opens `url` with `am start` and the `preset` plus `webviewSettings` (its "Control from adb" extras)                                       | `androidPackage`, `androidUseRunningApp: true`, `androidProcess`                                  | the WebView provider (`webview`, an id from `/api/v1/webviews`; newest Stable Chromium WebView by default, #181) |
-| `app`              | any APK (`source`, `artifact`); its WebViews are debuggable through Frida, the APK is untouched                                                                                                        | `androidPackage`, `androidUseRunningApp: true`, `androidProcess` (`process` for `:sub` processes) | the WebView provider                                                                                             |
+| `target`           | What starts                                                                                                                                                                                                                                                                                                                              | `goog:chromeOptions` the agent sets                                                               | chromedriver major from                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `chrome` (default) | a Chromium build from `webdriver.chromeSource` (`chromium`); `build` is a milestone, a `channel` tag (`stable`, `beta`) or `latest`, `stable` by default; only builds whose `abis` tag a provider runs                                                                                                                                   | `androidPackage: org.chromium.chrome`; the client's `args` and `prefs` pass through               | the APK                                                                                                          |
+| `webview`          | Holtdroid WebView (`io.github.holtdroid.webview`), the newest `holtdroid-webview-X.Y.Z.apk` of `webdriver.webviewSource` (`github`) unless `source` and `artifact` name one; the agent opens `url` (`about:blank` by default) with `am start -W` and the `preset` plus `webviewSettings` (its "Control from adb" extras, each as `--es`) | `androidPackage`, `androidUseRunningApp: true`, `androidProcess`                                  | the WebView provider (`webview`, an id from `/api/v1/webviews`; newest Stable Chromium WebView by default, #181) |
+| `app`              | any APK (`source`, `artifact`, required); its WebViews are debuggable through Frida, the APK is untouched; the agent starts the app first when it is closed                                                                                                                                                                              | `androidPackage`, `androidUseRunningApp: true`, `androidProcess` (`process` for `:sub` processes) | the WebView provider                                                                                             |
 
 Several WebViews in one process are windows to chromedriver
 (`getWindowHandles`, `switchTo().window`).
@@ -162,7 +162,7 @@ session link.
 - Only providers whose capabilities say `webdriver` take WebDriver
   sessions (emulator, not phones yet). chromedriver uses the agent's adb
   server (`ANDROID_ADB_SERVER_PORT`).
-- Phase 1 has `target: chrome` only; the session image carries
+- The session image carries
   chromedriver's libraries (`libnss3`, `libglib2.0-0t64`, `libxcb1`).
 
 The response carries chromedriver's capabilities plus `se:cdp`,
@@ -184,11 +184,13 @@ the agent reads `/json/version` at chromedriver's `debuggerAddress` (its own
 adb forward of the browser's DevTools socket) and proxies the WebSocket to
 `webSocketDebuggerUrl`.
 
-Chrome has a browser target. Where a WebView's socket has none, the agent
-will serve a browser shim over the page connections: `Target.getTargets`,
-`Target.setDiscoverTargets`, `Target.attachToTarget` with `flatten` — what
-Selenium DevTools uses. It lands with `target: webview` and `app` (phase 3),
-the first targets that can need it.
+Chrome has a browser target, and so has Chromium's WebView: on the live
+deployment (2026-11-30) the `webview_devtools_remote_<pid>` socket of
+Holtdroid WebView on WebView 133 answered `/json/version` with
+`webSocketDebuggerUrl: …/devtools/browser`, and `Target.getTargets` over it
+listed the page. So `se:cdp` takes the same path for every target and no
+browser shim was built; a WebView that lacks the target answers 502 on
+`se:cdp` while WebDriver itself keeps working.
 
 ## Extensions: `/wd/hub/session/{sid}/holtdroid/…`
 
@@ -260,8 +262,8 @@ and network changes are the events the UI already emits.
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | Decisions #196 and #197; access tokens (done)                                                                                                                                                                                                   |
 | 1   | Agent: chromedriver download by major, start, proxy, `target: chrome`; api: `/wd/hub`, id encoding, waiting for `ready`, activity, stop, chromedriver cache; fake agent and tests; Selenium Java against a Chromium build on the cluster (done) |
-| 2   | `se:cdp`: browser-level CDP in the agent, the WebView browser shim, signed `/wd/cdp`                                                                                                                                                            |
-| 3   | `target: webview` and `target: app`; checked on Holtdroid WebView and an app under Frida                                                                                                                                                        |
+| 2   | `se:cdp`: browser-level CDP in the agent and signed `/wd/cdp` (done)                                                                                                                                                                            |
+| 3   | `target: webview` and `target: app`; no shim needed, Chromium's WebView has a browser target                                                                                                                                                    |
 | 4   | Extensions, the `dns/log` and `connections/log` snapshots, launch-time `network`, `region`, `dns`, `device`                                                                                                                                     |
 | 5   | Docs page "WebDriver (Selenium)" in three languages with a Java example; contracts.md, architecture.md                                                                                                                                          |
 | 6   | Integration in the first consumer's suite (a driver, a capabilities builder, a small client for the extensions)                                                                                                                                 |

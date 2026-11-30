@@ -358,8 +358,9 @@ deployment"):
 5. Phase 4.14, the WebDriver gateway (decision #196, design/webdriver.md):
    access tokens (#197) and `/wd/hub` with `target: chrome` are built and
    live (`webdriver.enabled` on the maintainer's deployment, checked
-   end to end on 2026-11-30), `se:cdp` for Chrome too; next is
-   `target: webview` and `target: app` with the browser shim.
+   end to end on 2026-11-30), `se:cdp`, `target: webview` and `target: app`
+   too; next are the extensions under `/wd/hub/session/{sid}/holtdroid/`
+   (network, DNS, connections, device).
 6. Planned, each starting with a decisions.md entry: Phase 4.7 traffic
    inspection proxy, Phase 4.8 MCP server. Both optional and off by
    default; each adds its own audit events and metrics (decision #44).

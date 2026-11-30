@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/holtdroid/holtdroid/internal/auth"
+	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/provider/fake"
 	"github.com/holtdroid/holtdroid/internal/source"
 	"github.com/holtdroid/holtdroid/internal/storage"
@@ -48,6 +49,11 @@ func newWebDriverHarness(t *testing.T, index string) *harness {
 			}
 		}
 		c.Sources = append(c.Sources, source.Config{Name: "chromium", Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: chromium}})
+		github := t.TempDir()
+		for _, f := range []string{"holtdroid-webview-0.5.9.apk", "holtdroid-webview-0.5.10.apk", "holtdroid-webview-gecko-0.6.0-x86_64.apk"} {
+			copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(github, f))
+		}
+		c.Sources = append(c.Sources, source.Config{Name: "github", Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: github}})
 	}, func(fc *fake.Config) {
 		fc.StepDelay = time.Millisecond
 	})
@@ -199,5 +205,45 @@ func TestWebDriverGateway(t *testing.T) {
 	}
 	if rec := wd(http.MethodGet, "/status", "ada", nil); rec.Code != http.StatusOK {
 		t.Fatalf("status: %d", rec.Code)
+	}
+}
+
+func TestWebDriverTargets(t *testing.T) {
+	h := newWebDriverHarness(t, "")
+	newSession := func(opts map[string]any) (*httptest.ResponseRecorder, wdID) {
+		rec := h.do(http.MethodPost, "/wd/hub/session", "ada", "", map[string]any{"capabilities": map[string]any{
+			"alwaysMatch": map[string]any{"holtdroid:options": opts},
+		}})
+		var v struct{ Value struct{ SessionID string } }
+		_ = json.Unmarshal(rec.Body.Bytes(), &v)
+		id, _ := parseWDID(v.Value.SessionID)
+		return rec, id
+	}
+
+	rec, id := newSession(map[string]any{
+		"target": "webview", "url": "https://example.com/", "preset": "unlocked", "webviewSettings": map[string]any{"ssl": "ignore", "keepScreenOn": true},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("webview: %d %s", rec.Code, rec.Body)
+	}
+	start, _ := h.provider.LastWebDriverStart(id.id)
+	sess, _ := h.provider.Get(context.Background(), id.id)
+	if start.Target != contract.WebDriverWebView || start.Open == nil || start.Open.URL != "https://example.com/" || start.Open.Preset != "unlocked" ||
+		start.Open.Settings["keepScreenOn"] != "true" || !strings.Contains(sess.ArtifactRef, "holtdroid-webview-0.5.10.apk") {
+		t.Fatalf("webview start = %+v %+v, artifact %s", start, start.Open, sess.ArtifactRef)
+	}
+
+	if rec, _ := newSession(map[string]any{"target": "app"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("app without an artifact: %d %s", rec.Code, rec.Body)
+	}
+	rec, id = newSession(map[string]any{"target": "app", "source": "local", "artifact": encodeID("hello.apk"), "process": "com.example:web"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("app: %d %s", rec.Code, rec.Body)
+	}
+	if start, _ := h.provider.LastWebDriverStart(id.id); start.Target != contract.WebDriverApp || start.Process != "com.example:web" || start.Open != nil {
+		t.Fatalf("app start = %+v", start)
+	}
+	if rec, _ := newSession(map[string]any{"target": "firefox"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown target: %d", rec.Code)
 	}
 }
