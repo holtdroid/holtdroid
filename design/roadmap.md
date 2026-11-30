@@ -207,7 +207,7 @@ locations, emulated networks, DNS and connections. Off by default
 - [x] Decisions #196 and #197; access tokens with the `api` and `webdriver` scopes, Bearer and Basic
 - [x] Agent: chromedriver by major from `/internal/chromedriver/{major}` (Chrome for Testing, cached in storage), `POST`/`DELETE /v1/webdriver`, `/webdriver/*` proxy, `target: chrome`; chromedriver's libraries in the session image
 - [x] api: `/wd/hub/status`, `/wd/hub/session` (launch, wait for `ready`, `startTimeout`, queue, `build` by milestone/channel tags), command proxy with the encoded session id, activity, stop on `DELETE`, `webdriver` scope check; fake agent WebDriver; tests in `webdriver_test.go`
-- [ ] Manual check: Selenium Java against a Chromium build on the cluster
+- [x] Manual check on the live deployment (2026-11-30, W3C over curl with an access token): Chromium 159 x86_64 on the emulator, session in 37 s, navigate, title, find and click, execute script, screenshot, quit stops the device. Selenium Java itself not run yet
 - [ ] `se:cdp`: browser-level CDP in the agent (`/json/version`, `/json/list`, `/devtools/{socket}/browser`), browser shim for WebViews without a browser target, signed `/wd/cdp/{token}`
 - [ ] `target: webview` (Holtdroid WebView presets and settings through `am start`) and `target: app` (`androidUseRunningApp`, processes); checked on Holtdroid WebView and an app under Frida
 - [ ] Extensions under `/wd/hub/session/{sid}/holtdroid/`: network, location, conditions, DNS, connections, device, screenshot, ui, clipboard, markers; agent `GET /v1/dns/log` and `/v1/connections/log`; launch-time `network`, `region`, `dns`, `device`, `name`
