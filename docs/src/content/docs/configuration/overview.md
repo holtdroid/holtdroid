@@ -189,12 +189,11 @@ anywhere.
 ### WebDriver
 
 Selenium and Selenide suites can run on Holtdroid devices through a W3C
-WebDriver endpoint, the way they use Selenoid, Moon or BrowserStack. Each
-WebDriver session launches a device with a Chromium build and drives its
-Chrome through chromedriver inside the session; quitting the driver stops
-the device. It needs the `users` sign-in mode: tests authenticate with an
+WebDriver endpoint at `/wd/hub`; [WebDriver (Selenium)](/tools/webdriver/)
+describes what tests can do and how to integrate them. It needs the `users`
+sign-in mode, since tests authenticate with an
 [access token](/configuration/authentication/#access-tokens) that has the
-`webdriver` scope.
+`webdriver` scope, and `auth.sessionKey` for Selenium DevTools.
 
 ```yaml
 webdriver:
@@ -206,74 +205,9 @@ webdriver:
   # latest-versions-per-milestone-with-downloads format, Google's by default
 ```
 
-```java
-var caps = new ChromeOptions();
-caps.setCapability("holtdroid:options", Map.of("build", "stable", "location", "lv"));
-var driver = RemoteWebDriver.builder()
-    .oneOf(caps)
-    .address("https://android.example.com/wd/hub")
-    .config(ClientConfig.defaultConfig()
-        .authenticateAs(new UsernameAndPassword("ci", System.getenv("HOLTDROID_TOKEN")))
-        .readTimeout(Duration.ofMinutes(5)))
-    .build();
-```
-
-`holtdroid:options.target` says what the test drives:
-
-| `target`           | What starts                                                                                                                                                                                                                                                 |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chrome` (default) | A Chromium build; the test drives the browser                                                                                                                                                                                                               |
-| `webview`          | [Holtdroid WebView](/tools/webview/) opens `url` with a `preset` and `webviewSettings` (the settings of its [adb control](/tools/webview/#control-from-adb)); the test drives that WebView. `webview` picks the WebView build, as at launch                 |
-| `app`              | Any app given by `source` and `artifact`; the test drives its WebView, and `process` names the process when it isn't the main one. The app must show a WebView page within a minute; `url` opens a deep link in it for apps that start with a native screen |
-
-For `chrome`, `holtdroid:options` takes `build` (a milestone such as `158`, a channel tag
-such as `stable` or `beta`, or `latest`; `stable` by default), or a
-`source` and `artifact` of your own, and the launch choices `provider`,
-`android`, `screen`, `location`, `darkMode`, `record` and `queue` (`true`
-by default: wait for a free slot within `startTimeout`). The response's
-`holtdroid:session.url` opens the session page with the live screen.
-
-Selenium DevTools work as with a local Chrome
-(`((HasDevTools) new Augmenter().augment(driver)).getDevTools()`): the
-response carries `se:cdp`, a link to the browser's DevTools signed for that
-session, so Selenium connects to it without the token. It needs
-`auth.sessionKey`.
-
-The device's network and settings can be set before the first page loads,
-with the same `holtdroid:options`: `network` (a network profile such as
-`lte-good` or the `subway` scenario), `region` (`{region, server?,
-backends?}`), `device` (any device setting, such as `{"darkMode": true,
-"timeZone": "Europe/Riga"}`) and `dns` (`{"ttlMode": "keep", "rewrites":
-[…]}`, as on the [DNS tab](/session-tools/dns/)). `name` labels the test:
-it is written to the audit log and pinned as the first marker of the
-session's recording.
-
-During a test, plain JSON calls under the session reach the device, with
-the same token:
-
-| Call                                        | What                                                                                                                  |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET network`                               | VPN location, external IP and country                                                                                 |
-| `PUT network/location` `{"location": "pl"}` | Switch the VPN location                                                                                               |
-| `GET`, `PATCH device`                       | Device settings; `{"networkProfile": "subway"}` emulates a bad network, `"full"` turns it off                         |
-| `GET`, `PUT dns`, `POST dns/flush`          | DNS rewrites and TTL, clearing Android's DNS cache                                                                    |
-| `GET dns/log?after=…`                       | DNS queries newer than a cursor; the answer's `last` is the next cursor                                               |
-| `GET connections?since=…`                   | The device's connections (host, address, port, VPN location, CDN edge, bytes) since a time, with where each server is |
-| `GET screenshot`, `GET ui`                  | The whole screen as PNG, the native views on it                                                                       |
-| `GET`, `POST clipboard`                     | The device's clipboard                                                                                                |
-| `POST markers` `{"label": "…"}`             | A marker on the session's recording                                                                                   |
-
-```sh
-S=https://android.example.com/wd/hub/session/$SESSION_ID/holtdroid
-curl -u "ci:$HOLTDROID_TOKEN" -X PUT -d '{"location":"pl"}' $S/network/location
-curl -u "ci:$HOLTDROID_TOKEN" "$S/dns/log?after=0"
-curl -u "ci:$HOLTDROID_TOKEN" "$S/connections?since=2026-12-01T10:00:00Z"
-```
-
-DNS and connections need the session's VPN sidecar.
-
 The api downloads chromedriver for each Chromium milestone once, from
 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/),
 and keeps it in its storage; agents fetch it from the api. Point
 `webdriver.chromedriver` at a mirror of that index where the api has no
-internet access.
+internet access. WebDriver sessions run only on providers whose agents run
+chromedriver (the emulator provider, not phones yet).

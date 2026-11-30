@@ -1,6 +1,6 @@
 # WebDriver gateway
 
-Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1), `se:cdp` (phase 2), `target: webview` and `target: app` (phase 3), the extensions and launch-time network, DNS and device settings (phase 4).
+Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1), `se:cdp` (phase 2), `target: webview` and `target: app` (phase 3), the extensions and launch-time network, DNS and device settings (phase 4), recording links, test markers and the public docs page (phase 5).
 
 ## Goal
 
@@ -203,22 +203,40 @@ Agent API endpoint, audited as the UI's calls are (`session.location`,
 `session.clipboard`); errors are `{status, detail}`, 404 for an unknown
 name and 405 for a method the route doesn't take.
 
-| Method and path                    | What                                                                                                                                      | Agent                                |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `GET network`                      | `{location, externalIp, country, route}`                                                                                                  | `GET /v1/network`                    |
-| `PUT network/location`             | `{location}`: switch the VPN location mid-test                                                                                            | `PUT /v1/network/location`           |
-| `GET`/`PATCH device`               | `DeviceState` / any `DeviceSettings`; bad network is `{networkProfile}` (`full` turns it off), a region `{networkRegion}`                 | `GET`/`PATCH /v1/device`             |
-| `GET`/`PUT dns`, `POST dns/flush`  | rewrites and TTL, clearing Android's cache                                                                                                | `/v1/dns`, `/v1/dns/flush`           |
-| `GET dns/log?after={id}`           | `{items, last}`: queries newer than `after` (the last 2000 kept); `last` is the next cursor                                               | **new** `GET /v1/dns/log`            |
-| `GET connections?since={RFC 3339}` | `{items, database, addresses}`: open connections and the ones that closed at or after `since`, with the api's DB-IP place of each address | **new** `GET /v1/connections/log`    |
-| `GET screenshot`                   | PNG of the whole screen                                                                                                                   | `GET /v1/device/screenshot`          |
-| `GET ui`                           | native views (system dialogs over a WebView)                                                                                              | `GET /v1/device/ui`                  |
-| `GET`/`POST clipboard`             | `{text}`                                                                                                                                  | `/v1/clipboard`                      |
-| `POST markers`                     | `{label, icon?}` on the running recording                                                                                                 | api `POST …/recording/markers` logic |
+| Method and path                    | What                                                                                                                                                                       | Agent                                |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `GET network`                      | `{location, externalIp, country, route}`                                                                                                                                   | `GET /v1/network`                    |
+| `PUT network/location`             | `{location}`: switch the VPN location mid-test                                                                                                                             | `PUT /v1/network/location`           |
+| `GET`/`PATCH device`               | `DeviceState` / any `DeviceSettings`; bad network is `{networkProfile}` (`full` turns it off), a region `{networkRegion}`                                                  | `GET`/`PATCH /v1/device`             |
+| `GET`/`PUT dns`, `POST dns/flush`  | rewrites and TTL, clearing Android's cache                                                                                                                                 | `/v1/dns`, `/v1/dns/flush`           |
+| `GET dns/log?after={id}`           | `{items, last}`: queries newer than `after` (the last 2000 kept); `last` is the next cursor                                                                                | **new** `GET /v1/dns/log`            |
+| `GET connections?since={RFC 3339}` | `{items, database, addresses}`: open connections and the ones that closed at or after `since`, with the api's DB-IP place of each address                                  | **new** `GET /v1/connections/log`    |
+| `GET screenshot`                   | PNG of the whole screen                                                                                                                                                    | `GET /v1/device/screenshot`          |
+| `GET ui`                           | native views (system dialogs over a WebView)                                                                                                                               | `GET /v1/device/ui`                  |
+| `GET`/`POST clipboard`             | `{text}`                                                                                                                                                                   | `/v1/clipboard`                      |
+| `POST markers`                     | `{label, kind?, icon?}` at this moment on the running recording; `kind` `start`, `pass`, `fail`, `skip`, `end`, `note` gives the icon (flag, check, bug, alert, pin, star) | api `POST …/recording/markers` logic |
+| `GET`/`POST recording`             | `{active, id, url, share}`: the recording, its portal page and, after `POST {share: true}`, its public `/r/{token}` link                                                   | api recordings and share logic       |
 
 A test takes `last` (DNS) or the time (connections) before an action and
 reads what happened after it. Without a VPN sidecar DNS and connections
 answer 400 and the network conditions are absent from `device`.
+
+The new session's capabilities also carry `holtdroid:recording`
+`{id, url}` while the session is recorded.
+
+## Several tests on one device
+
+A device takes about half a minute to start, so the documented pattern
+keeps one WebDriver session per test class (or suite) and brackets each test
+with markers: `start` with the test's name, then `pass` or `fail` with the
+assertion's message. The recording then reads as a list of tests, and the
+share link goes into the test report. State between tests is reset from the
+test (cookies, storage, DevTools' `Storage.clearDataForOrigin`); there is no
+app-restart extension, since restarting or reinstalling the app ends the
+WebDriver session. A recording keeps up to 200 markers. The public page
+`tools/webdriver` has a JUnit 5 and Selenide example (a driver provider, a
+small client for the extensions and an extension that sets the markers and
+adds the recording link to Allure).
 
 There are two kinds of bad network: `PATCH device {networkProfile}` is
 `tc netem` on the tunnel for the whole device, with scenarios such as
@@ -270,6 +288,6 @@ and network changes are the events the UI already emits.
 | 2   | `se:cdp`: browser-level CDP in the agent and signed `/wd/cdp` (done)                                                                                                                                                                            |
 | 3   | `target: webview` and `target: app`; no shim needed, Chromium's WebView has a browser target                                                                                                                                                    |
 | 4   | Extensions, the `dns/log` and `connections/log` snapshots, launch-time `network`, `region`, `dns`, `device`, `name` (done)                                                                                                                      |
-| 5   | Docs page "WebDriver (Selenium)" in three languages with a Java example; contracts.md, architecture.md                                                                                                                                          |
+| 5   | Recording links and test markers; docs page "WebDriver (Selenium)" (`tools/webdriver`) in three languages with a JUnit 5 and Selenide example (done)                                                                                            |
 | 6   | Integration in the first consumer's suite (a driver, a capabilities builder, a small client for the extensions)                                                                                                                                 |
 | —   | Later: physical phones (chromedriver through the host adb server), a warm pool                                                                                                                                                                  |

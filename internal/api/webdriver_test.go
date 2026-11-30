@@ -23,9 +23,12 @@ import (
 	"github.com/holtdroid/holtdroid/internal/storage"
 )
 
-func newWebDriverHarness(t *testing.T, index string) *harness {
+func newWebDriverHarness(t *testing.T, index string, configure ...func(*Config)) *harness {
 	t.Setenv("TEST_WD_SESSION_KEY", strings.Repeat("w", 40))
 	return newHarnessWith(t, 4, func(c *Config) {
+		for _, f := range configure {
+			f(c)
+		}
 		c.Auth.SessionKey = "env:TEST_WD_SESSION_KEY"
 		c.WebDriver.Enabled = true
 		c.WebDriver.StartTimeout = 10 * time.Second
@@ -313,5 +316,69 @@ func TestWebDriverExtensions(t *testing.T) {
 	}
 	if rec := h.do(http.MethodGet, "/wd/hub/session/"+created.Value.SessionID+"/holtdroid/network", "bob", "", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("someone else's extension: %d", rec.Code)
+	}
+}
+
+func TestWebDriverRecording(t *testing.T) {
+	h := newWebDriverHarness(t, "", func(c *Config) {
+		c.Recordings.Enabled, c.Recordings.MinDuration, c.Recordings.Share = true, 0, true
+		c.PublicURL = "https://android.example.com"
+	})
+	rec := h.do(http.MethodPost, "/wd/hub/session", "ada", "", map[string]any{"capabilities": map[string]any{
+		"alwaysMatch": map[string]any{"holtdroid:options": map[string]any{"name": "LoginTest", "record": true}},
+	}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("new session: %d %s", rec.Code, rec.Body)
+	}
+	var created struct {
+		Value struct {
+			SessionID    string         `json:"sessionId"`
+			Capabilities map[string]any `json:"capabilities"`
+		} `json:"value"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	link, _ := created.Value.Capabilities["holtdroid:recording"].(map[string]any)
+	id, _ := link["id"].(string)
+	if id == "" || link["url"] != "https://android.example.com/recordings/"+id {
+		t.Fatalf("holtdroid:recording = %v", created.Value.Capabilities["holtdroid:recording"])
+	}
+	ext := func(method, name string, body any) *httptest.ResponseRecorder {
+		return h.do(method, "/wd/hub/session/"+created.Value.SessionID+"/holtdroid/"+name, "ada", "", body)
+	}
+	time.Sleep(300 * time.Millisecond)
+	for _, m := range []map[string]any{
+		{"kind": "start", "label": "LoginTest.wrongPassword"},
+		{"kind": "fail", "label": strings.Repeat("expected <Welcome> but was <Error> ", 10)},
+		{"kind": "end", "label": "LoginTest.wrongPassword"},
+	} {
+		if rec := ext(http.MethodPost, "markers", m); rec.Code != http.StatusOK {
+			t.Fatalf("marker %v: %d %s", m, rec.Code, rec.Body)
+		}
+	}
+	if rec := ext(http.MethodPost, "markers", map[string]any{"kind": "boom"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown kind: %d", rec.Code)
+	}
+	got := decode[WebDriverRecording](t, ext(http.MethodGet, "recording", nil))
+	if !got.Active || got.ID != id || got.Share != "" {
+		t.Fatalf("recording = %+v", got)
+	}
+	shared := decode[WebDriverRecording](t, ext(http.MethodPost, "recording", map[string]bool{"share": true}))
+	if !strings.HasPrefix(shared.Share, "https://android.example.com/r/") {
+		t.Fatalf("shared = %+v", shared)
+	}
+	if again := decode[WebDriverRecording](t, ext(http.MethodGet, "recording", nil)); again.Share != shared.Share {
+		t.Fatalf("share link changed: %+v", again)
+	}
+
+	detail := decode[RecordingDetail](t, h.do(http.MethodGet, "/api/v1/recordings/"+id, "ada", "", nil))
+	var icons []string
+	for _, m := range detail.Markers {
+		icons = append(icons, m.Icon+":"+m.Label[:min(len(m.Label), 12)])
+	}
+	if strings.Join(icons, ",") != "flag:LoginTest,flag:LoginTest.wr,bug:expected <We,pin:LoginTest.wr" {
+		t.Fatalf("markers = %v", icons)
+	}
+	if l := detail.Markers[2].Label; len([]rune(l)) != 120 || !strings.HasSuffix(l, "…") {
+		t.Fatalf("long label = %q", l)
 	}
 }

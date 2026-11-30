@@ -1030,27 +1030,12 @@ func (s *Server) registerRecordings(api huma.API) {
 		OperationID: "shareRecording", Method: http.MethodPost, Path: "/api/v1/recordings/{id}/share", Tags: tags,
 		Description: "Makes a link that opens the recording without signing in; asking again returns the same link. A shared recording is kept, so the link outlives recordings.maxAge.",
 	}, func(ctx context.Context, in *recordingPath) (*out[RecordingView], error) {
-		ev := audit.Event{Action: audit.RecordingShare, Details: map[string]string{"recording": in.ID}}
 		e, err := s.ownRecording(ctx, in.ID)
-		if err == nil && !s.cfg.Recordings.Share {
-			err = errSharingDisabled
+		if err == nil {
+			err = s.shareRecording(ctx, e)
+		} else {
+			s.emitResult(ctx, audit.Event{Action: audit.RecordingShare, Details: map[string]string{"recording": in.ID}}, err)
 		}
-		if err == nil && e.share == "" {
-			e.share = randomHex(16)
-			err = writeJSON(ctx, s.recordings.store, s.recordings.shareKey(e.share), shareIndex{User: e.ref.user, ID: e.ref.id})
-			if err == nil {
-				err = s.recordings.store.Put(ctx, s.recordings.metaKey(e.ref, ".share"), strings.NewReader(e.share), int64(len(e.share)))
-			}
-		}
-		if err == nil && !e.keep {
-			if err = s.recordings.store.Put(ctx, s.recordings.metaKey(e.ref, ".keep"), strings.NewReader("1"), 1); err == nil {
-				e.keep = true
-			}
-		}
-		if e != nil {
-			ev.Artifact, ev.Session = e.meta.ArtifactRef, e.meta.Session
-		}
-		s.emitResult(ctx, ev, err)
 		if err != nil {
 			return nil, httpError(err)
 		}
@@ -1252,4 +1237,28 @@ func (s *Server) recordingFromRequest(r *http.Request) (*recordingEntry, error) 
 		return s.sharedRecording(r.Context(), token)
 	}
 	return s.ownRecording(r.Context(), r.PathValue("id"))
+}
+
+// shareRecording gives a recording a public link, once, and keeps it so the
+// link outlives recordings.maxAge.
+func (s *Server) shareRecording(ctx context.Context, e *recordingEntry) error {
+	ev := audit.Event{Action: audit.RecordingShare, Details: map[string]string{"recording": e.ref.id}, Artifact: e.meta.ArtifactRef, Session: e.meta.Session}
+	var err error
+	if !s.cfg.Recordings.Share {
+		err = errSharingDisabled
+	}
+	if err == nil && e.share == "" {
+		e.share = randomHex(16)
+		err = writeJSON(ctx, s.recordings.store, s.recordings.shareKey(e.share), shareIndex{User: e.ref.user, ID: e.ref.id})
+		if err == nil {
+			err = s.recordings.store.Put(ctx, s.recordings.metaKey(e.ref, ".share"), strings.NewReader(e.share), int64(len(e.share)))
+		}
+	}
+	if err == nil && !e.keep {
+		if err = s.recordings.store.Put(ctx, s.recordings.metaKey(e.ref, ".keep"), strings.NewReader("1"), 1); err == nil {
+			e.keep = true
+		}
+	}
+	s.emitResult(ctx, ev, err)
+	return err
 }

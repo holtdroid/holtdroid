@@ -288,6 +288,9 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 			s.emit(ctx, ev)
 		}
 	}
+	if rec, _, err := s.recordingLink(ctx, c, v.Provider, v.ID); err == nil && rec.ID != "" {
+		out["holtdroid:recording"] = map[string]string{"id": rec.ID, "url": rec.URL}
+	}
 	out["holtdroid:session"] = map[string]string{
 		"provider": v.Provider, "id": v.ID, "url": strings.TrimRight(s.cfg.PublicURL, "/") + "/session/" + v.Provider + "/" + v.ID,
 	}
@@ -479,6 +482,83 @@ func applyLaunchSettings(ctx context.Context, c *contract.AgentClient, opts wdOp
 	return nil
 }
 
+// markerKinds give test markers their icons in the recording player.
+var markerKinds = map[string]string{"": "", "start": "flag", "pass": "check", "fail": "bug", "skip": "alert", "end": "pin", "note": "star"}
+
+func truncateRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// WebDriverRecording is the recording of a WebDriver session: the portal's
+// page for it (signed in) and, once shared, a public link.
+type WebDriverRecording struct {
+	Active bool   `json:"active"`
+	ID     string `json:"id,omitempty"`
+	URL    string `json:"url,omitempty"`
+	Share  string `json:"share,omitempty"`
+}
+
+func (s *Server) recordingLink(ctx context.Context, c *contract.AgentClient, provider, id string) (WebDriverRecording, *recordingEntry, error) {
+	if s.recordings == nil {
+		return WebDriverRecording{}, nil, errRecordingsDisabled
+	}
+	_, sess, err := s.ownedSession(ctx, provider, id)
+	if err != nil {
+		return WebDriverRecording{}, nil, err
+	}
+	st, err := c.Recording(ctx)
+	if err != nil || st.ID == "" {
+		return WebDriverRecording{}, nil, err
+	}
+	e, err := s.recordingEntry(ctx, recordingRef{userDir(sess.Owner), st.ID})
+	if err != nil {
+		return WebDriverRecording{}, nil, err
+	}
+	v := WebDriverRecording{Active: st.Active, ID: st.ID, URL: strings.TrimRight(s.cfg.PublicURL, "/") + "/recordings/" + st.ID}
+	if e.share != "" {
+		v.Share = strings.TrimRight(s.cfg.PublicURL, "/") + "/r/" + e.share
+	}
+	return v, e, nil
+}
+
+// webDriverRecording answers GET with the session's recording and POST
+// {"share": true} with a public link to it.
+func (s *Server) webDriverRecording(w http.ResponseWriter, r *http.Request, id wdID) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "recording takes GET, POST")
+		return
+	}
+	c, err := s.agentClient(r.Context(), id.provider, id.id)
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "device agent unavailable: "+err.Error())
+		return
+	}
+	v, e, err := s.recordingLink(r.Context(), c, id.provider, id.id)
+	if err == nil && r.Method == http.MethodPost {
+		var body struct {
+			Share bool `json:"share"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body)
+		switch {
+		case e == nil:
+			err = fmt.Errorf("%w: nothing is being recorded", contract.ErrInvalid)
+		case body.Share:
+			if err = s.shareRecording(r.Context(), e); err == nil {
+				v.Share = strings.TrimRight(s.cfg.PublicURL, "/") + "/r/" + e.share
+			}
+		}
+	}
+	if err != nil {
+		writeJSONError(w, httpStatus(err), err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
 type wdExtension struct {
 	path    string
 	methods []string
@@ -522,12 +602,22 @@ func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id w
 			writeJSONError(w, http.StatusMethodNotAllowed, "POST a marker")
 			return
 		}
-		in := &sessionMarkerInput{Provider: id.provider, ID: id.id}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in.Body); err != nil {
+		var body struct {
+			Label string `json:"label"`
+			Icon  string `json:"icon"`
+			Kind  string `json:"kind"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		in.Body.Label = in.Body.Label[:min(len(in.Body.Label), 120)]
+		icon, ok := markerKinds[body.Kind]
+		if !ok {
+			writeJSONError(w, http.StatusBadRequest, "kind must be start, pass, fail, skip, end or note")
+			return
+		}
+		in := &sessionMarkerInput{Provider: id.provider, ID: id.id}
+		in.Body.Label, in.Body.Icon = truncateRunes(body.Label, 120), cmp.Or(body.Icon, icon)
 		ev := audit.Event{Action: audit.RecordingMarker, Provider: id.provider, Session: id.id}
 		m, err := s.addSessionMarker(r.Context(), in, &ev)
 		s.emitResult(r.Context(), ev, err)
@@ -537,6 +627,9 @@ func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id w
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(m)
+		return
+	case "recording":
+		s.webDriverRecording(w, r, id)
 		return
 	case "connections":
 		if r.Method != http.MethodGet {

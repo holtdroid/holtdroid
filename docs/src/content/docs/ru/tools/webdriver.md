@@ -1,0 +1,375 @@
+---
+title: WebDriver (Selenium)
+description: Selenium- и Selenide-тесты на устройствах Holtdroid — Chrome, Holtdroid WebView или WebView любого приложения — с DevTools, VPN-локациями, плохой сетью, DNS, соединениями, записями и маркерами тестов.
+sidebar:
+  order: 2
+---
+
+Holtdroid понимает протокол W3C WebDriver по адресу `/wd/hub`, как Selenium
+Grid, Selenoid или облачная ферма устройств. Набор тестов, который уже
+работает через `RemoteWebDriver`, получает Android-устройство сменой адреса
+хаба: каждая WebDriver-сессия запускает устройство, управляет его браузером
+или WebView через chromedriver внутри сессии и останавливает устройство по
+`quit`.
+
+Сверх обычного WebDriver тест может:
+
+- пользоваться Selenium DevTools (`getDevTools()`), как с локальным Chrome;
+- стартовать в VPN-локации и сменить её посреди теста;
+- эмулировать плохую сеть для всего устройства — от медленного канала до
+  поездки в метро;
+- читать DNS-запросы и соединения устройства и подменять ответы DNS;
+- менять настройки устройства (тема, язык, часовой пояс, GPS…);
+- смотреть прогон вживую в портале, сохранить его запись, поделиться ей по
+  ссылке и ставить на ней маркеры, когда тест начался, упал или прошёл.
+
+## Перед началом
+
+- На сервере нужен `webdriver.enabled: true`
+  ([настройка](/configuration/overview/#webdriver)) и режим входа `users`.
+- Тесты входят по **токену доступа** со scope `webdriver`: в разделе
+  **Account and passkeys → Access tokens** создайте токен и положите его в
+  секреты CI ([токены доступа](/configuration/authentication/#access-tokens)).
+  Отдельный аккаунт для CI с лимитом устройств под параллельность прогона
+  не даёт тестам занимать устройства людей.
+- Устройство стартует около полуминуты — заметно дольше десктопного
+  браузера. Дайте клиенту read timeout в несколько минут; запуски сверх
+  свободных устройств ждут в очереди в пределах `webdriver.startTimeout`
+  (5 минут по умолчанию).
+
+## Первая сессия
+
+```java
+var options = new ChromeOptions();
+options.setCapability("holtdroid:options", Map.of("build", "stable", "location", "pl"));
+
+var driver = RemoteWebDriver.builder()
+    .oneOf(options)
+    .config(ClientConfig.defaultConfig()
+        .baseUrl(new URL("https://android.example.com/wd/hub"))
+        .authenticateAs(new UsernameAndPassword("ci", System.getenv("HOLTDROID_TOKEN")))
+        .readTimeout(Duration.ofMinutes(5)))
+    .build();
+
+driver.get("https://example.com/");
+System.out.println(driver.getTitle());
+driver.quit(); // stops the device
+```
+
+Токен — это пароль HTTP Basic с любым именем пользователя; заголовок
+`Authorization: Bearer` тоже подходит. Не вписывайте токен прямо в адрес
+хаба: клиенты любят писать его в логи.
+
+То же через `curl`:
+
+```sh
+H=https://android.example.com/wd/hub
+curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":"chrome"}}}' $H/session
+```
+
+## Что запускается: target
+
+`holtdroid:options.target` выбирает, чем управляет тест.
+
+| `target`                | Что запускается                                                                                                                                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chrome` (по умолчанию) | Сборка Chromium; тест управляет браузером. Её выбирает `build`: майлстоун (`158`), канал (`stable`, `beta`) или `latest`; по умолчанию `stable`                                                                                                                               |
+| `webview`               | [Holtdroid WebView](/tools/webview/) открывает `url` с пресетом `preset` (`browse`, `unlocked`, `kiosk`, …) и настройками `webviewSettings` ([настройки adb](/tools/webview/#control-from-adb)); тест управляет этим WebView. `webview` выбирает сборку WebView для установки |
+| `app`                   | Любое приложение из источника по `source` и `artifact`; тест управляет его WebView. `url` открывает в приложении deep link, `process` называет процесс, если WebView не в основном                                                                                            |
+
+Для `app` приложение должно показать WebView-страницу в течение минуты
+после старта. Приложениям с нативным первым экраном нужен deep link
+(`url`), который ведёт на страницу; сам APK не меняется, его WebView
+становятся отлаживаемыми во время работы.
+
+## `holtdroid:options`
+
+Все ключи необязательны.
+
+| Ключ                               | Что                                                                                                                                                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `target`                           | `chrome`, `webview` или `app`, см. выше                                                                                                                                                                             |
+| `build`                            | Только `chrome`: майлстоун, канал или `latest`                                                                                                                                                                      |
+| `source`, `artifact`               | Своя сборка: имя источника и id артефакта, как их отдаёт API портала                                                                                                                                                |
+| `url`, `preset`, `webviewSettings` | `webview`: первая страница и настройка Holtdroid WebView; `app`: `url` — это deep link                                                                                                                              |
+| `process`                          | `app`: процесс с WebView, например `com.example:web`                                                                                                                                                                |
+| `webview`                          | Сборка WebView из каталога портала, которую установить перед тестом                                                                                                                                                 |
+| `provider`, `android`, `screen`    | Где и на чём работает устройство, как в диалоге запуска                                                                                                                                                             |
+| `location`                         | VPN-локация, в которой стартует устройство                                                                                                                                                                          |
+| `network`                          | Эмуляция сети с самого старта: сеть вроде `lte-good` или сценарий вроде `subway` ([условия сети](/configuration/emulator/#network-conditions))                                                                      |
+| `region`                           | `{"region": "…", "server": "…", "backends": ["api.example.com"]}`: пути региона до CDN и серверов поверх `network`                                                                                                  |
+| `device`                           | Любые настройки устройства до первой загрузки страницы: `{"darkMode": true, "locales": ["de-DE"], "timeZone": "Europe/Berlin"}`                                                                                     |
+| `dns`                              | Подмены DNS с самого старта, как на [вкладке DNS](/session-tools/dns/): `{"ttlMode": "keep", "rewrites": [{"pattern": "*.example.com", "kind": "address", "addresses": ["10.0.0.5"], "ttl": 60, "enabled": true}]}` |
+| `darkMode`, `record`               | Как в диалоге запуска; `record: true` просит запись там, где записи необязательны                                                                                                                                   |
+| `name`                             | Подпись прогона: пишется в журнал аудита и ставится первым маркером записи                                                                                                                                          |
+| `queue`                            | `true` по умолчанию: ждать свободное устройство в пределах `webdriver.startTimeout`, а не падать                                                                                                                    |
+
+Остальные capabilities (аргументы `goog:chromeOptions`, таймауты, …) уходят в
+chromedriver без изменений.
+
+В capabilities новой сессии есть ещё три записи:
+
+| Capability            | Что                                                                             |
+| --------------------- | ------------------------------------------------------------------------------- |
+| `holtdroid:session`   | `{provider, id, url}`; `url` открывает сессию в портале, где экран видно вживую |
+| `holtdroid:recording` | `{id, url}`, если сессия записывается; `url` открывает запись в портале         |
+| `se:cdp`              | Ссылка на DevTools браузера, подписанная для этой сессии (см. ниже)             |
+
+## DevTools
+
+Selenium DevTools работают как с локальным Chrome. `se:cdp` подписан для
+сессии, поэтому Selenium подключается к нему без токена:
+
+```java
+var devTools = ((HasDevTools) new Augmenter().augment(driver)).getDevTools();
+devTools.createSession();
+devTools.send(Network.enable(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()));
+devTools.addListener(Network.responseReceived(), r -> System.out.println(r.getResponse().getUrl()));
+```
+
+`Network.emulateNetworkConditions` через DevTools замедляет один браузер, а
+опция `network` и расширение `device` ниже меняют трафик всего устройства,
+включая WebSocket и видео.
+
+## Расширения для устройства
+
+По адресу `/wd/hub/session/{sessionId}/holtdroid/` тест обращается к
+устройству с тем же токеном. Вызовы принимают и возвращают обычный JSON (без
+обёртки `value`); ошибка выглядит как `{"status": …, "detail": "…"}`.
+
+| Вызов                                               | Что                                                                                                                                            |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET network`                                       | VPN-локация, внешний IP и страна                                                                                                               |
+| `PUT network/location` `{"location": "pl"}`         | Сменить VPN-локацию                                                                                                                            |
+| `GET`, `PATCH device`                               | Настройки устройства. `{"networkProfile": "subway"}` эмулирует плохую сеть, `"full"` выключает её; `{"networkRegion": {…}}` — регион           |
+| `GET`, `PUT dns`                                    | Подмены DNS и ограничение TTL                                                                                                                  |
+| `POST dns/flush`                                    | Сбросить DNS-кэш Android                                                                                                                       |
+| `GET dns/log?after={id}`                            | DNS-запросы новее курсора: `{"items": […], "last": 42}`; передайте `last` как следующий `after`                                                |
+| `GET connections?since={время RFC 3339}`            | Соединения, открытые сейчас или закрытые после этого времени: хост, адрес, порт, VPN-локация, CDN-edge, байты; `addresses` — где каждый сервер |
+| `GET screenshot`                                    | Весь экран в PNG, включая системные диалоги                                                                                                    |
+| `GET ui`                                            | Нативные view на экране                                                                                                                        |
+| `GET`, `POST clipboard`                             | Буфер обмена устройства, `{"text": "…"}`                                                                                                       |
+| `POST markers` `{"kind": "start", "label": "…"}`    | Маркер на записи, см. ниже                                                                                                                     |
+| `GET recording`, `POST recording` `{"share": true}` | Запись сессии: `{active, id, url, share}`; POST создаёт публичную ссылку                                                                       |
+
+DNS и соединения требуют VPN-сайдкара сессии. Типичная проверка того, с кем
+общалось приложение:
+
+```sh
+X=https://android.example.com/wd/hub/session/$SESSION_ID/holtdroid
+CURSOR=$(curl -s -u "ci:$HOLTDROID_TOKEN" "$X/dns/log" | jq .last)
+SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+# … the test logs in …
+curl -s -u "ci:$HOLTDROID_TOKEN" "$X/dns/log?after=$CURSOR" | jq -r '.items[].name'
+curl -s -u "ci:$HOLTDROID_TOKEN" "$X/connections?since=$SINCE" | jq -r '.items[] | "\(.host) \(.outbound)"'
+```
+
+## Записи и маркеры
+
+Если сервер записывает сессии, WebDriver-сессия записывается как любая
+другая: экран, logcat, трафик DevTools, DNS и соединения на одной временной
+шкале. Ссылка на запись приходит в `holtdroid:recording` и из
+`GET recording`; `POST recording {"share": true}` добавляет ссылку, которая
+открывает запись без входа, — для баг-репорта или сводки CI.
+
+Маркеры отмечают моменты на этой шкале. `kind` задаёт их иконку в плеере;
+подпись — до 120 символов.
+
+| `kind`  | Иконка | Когда                                        |
+| ------- | ------ | -------------------------------------------- |
+| `start` | флаг   | тест начался, с его именем                   |
+| `pass`  | галка  | он прошёл                                    |
+| `fail`  | жук    | он упал, с сообщением проверки               |
+| `skip`  | alert  | он пропущен или прерван                      |
+| `end`   | пин    | он закончился, когда pass и fail не подходят |
+| `note`  | звезда | что-то ещё, к чему стоит вернуться           |
+
+В записи помещается до 200 маркеров.
+
+## Несколько тестов на одном устройстве
+
+Устройство стартует около полуминуты, поэтому тестовый класс (или весь
+прогон) может пользоваться одной WebDriver-сессией вместо устройства на
+каждый тест:
+
+- держите один драйвер открытым на весь класс и закрывайте после
+  последнего теста;
+- обрамляйте каждый тест маркером `start` и маркером `pass` или `fail`, тогда
+  запись читается как список тестов;
+- сбрасывайте то, что оставил тест, перед следующим: для браузера
+  `driver.manage().deleteAllCookies()`, очистка `localStorage` и
+  `sessionStorage` или `Storage.clearDataForOrigin` в DevTools.
+
+Сессия живёт не дольше, чем позволяет лимит аккаунта, и останавливается
+после простоя; каждая команда WebDriver и каждый вызов расширения считаются
+активностью. Перезапуск или переустановка приложения завершают
+WebDriver-сессию, поэтому тесту с чистым приложением нужна новая сессия.
+
+## Интеграция с JUnit 5 и Selenide
+
+Пример держит одно устройство на тестовый класс, отмечает каждый тест на
+записи и добавляет ссылку на запись в отчёт Allure. Нужны Selenide 7,
+Selenium 4, JUnit 5 и Allure — больше ничего.
+
+Провайдер драйвера Selenide, который открывает сессии Holtdroid:
+
+```java
+public class HoltdroidDriverProvider implements WebDriverProvider {
+    static final String HUB = System.getenv().getOrDefault("HOLTDROID_HUB", "https://android.example.com/wd/hub");
+    static final String TOKEN = System.getenv("HOLTDROID_TOKEN");
+
+    @Override
+    public WebDriver createDriver(Capabilities capabilities) {
+        var options = new ChromeOptions().merge(capabilities);
+        options.setCapability("holtdroid:options", Map.of(
+            "target", "chrome",
+            "build", "stable",
+            "location", System.getenv().getOrDefault("HOLTDROID_LOCATION", ""),
+            "record", true,
+            "name", System.getProperty("holtdroid.name", "autotests")));
+        try {
+            return RemoteWebDriver.builder()
+                .oneOf(options)
+                .config(ClientConfig.defaultConfig()
+                    .baseUrl(new URL(HUB))
+                    .authenticateAs(new UsernameAndPassword("ci", TOKEN))
+                    .readTimeout(Duration.ofMinutes(5)))
+                .build();
+        } catch (MalformedURLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
+```
+
+Небольшой клиент для расширений:
+
+```java
+public final class Holtdroid {
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final String AUTH = "Basic " + Base64.getEncoder()
+        .encodeToString(("ci:" + HoltdroidDriverProvider.TOKEN).getBytes(StandardCharsets.UTF_8));
+
+    public static String call(String method, String path, String json) {
+        var id = ((RemoteWebDriver) WebDriverRunner.getWebDriver()).getSessionId();
+        var request = HttpRequest.newBuilder(URI.create(HoltdroidDriverProvider.HUB + "/session/" + id + "/holtdroid/" + path))
+            .header("Authorization", AUTH)
+            .header("Content-Type", "application/json")
+            .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json))
+            .build();
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString()).body();
+        } catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static void marker(String kind, String label) {
+        call("POST", "markers", "{\"kind\":\"" + kind + "\",\"label\":" + quote(label) + "}");
+    }
+
+    public static void location(String location) {
+        call("PUT", "network/location", "{\"location\":" + quote(location) + "}");
+    }
+
+    public static String recordingUrl() {
+        var recording = ((HasCapabilities) WebDriverRunner.getWebDriver()).getCapabilities().getCapability("holtdroid:recording");
+        return recording instanceof Map<?, ?> m ? String.valueOf(m.get("url")) : null;
+    }
+
+    private static String quote(String s) {
+        return "\"" + (s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")) + "\"";
+    }
+}
+```
+
+Расширение JUnit 5, которое отмечает каждый тест и прикладывает ссылку на
+запись:
+
+```java
+public class HoltdroidMarkers implements BeforeEachCallback, TestWatcher, AfterAllCallback {
+    @Override
+    public void beforeEach(ExtensionContext context) {
+        WebDriverRunner.getAndCheckWebDriver();
+        Holtdroid.marker("start", testName(context));
+        var url = Holtdroid.recordingUrl();
+        if (url != null) {
+            Allure.link("Holtdroid recording", url);
+        }
+    }
+
+    @Override
+    public void testSuccessful(ExtensionContext context) {
+        Holtdroid.marker("pass", testName(context));
+    }
+
+    @Override
+    public void testFailed(ExtensionContext context, Throwable cause) {
+        Holtdroid.marker("fail", testName(context) + ": " + cause.getMessage());
+    }
+
+    @Override
+    public void testAborted(ExtensionContext context, Throwable cause) {
+        Holtdroid.marker("skip", testName(context));
+    }
+
+    @Override
+    public void afterAll(ExtensionContext context) {
+        Selenide.closeWebDriver(); // quit: the device stops
+    }
+
+    private static String testName(ExtensionContext context) {
+        return context.getRequiredTestClass().getSimpleName() + "." + context.getDisplayName();
+    }
+}
+```
+
+И тестовый класс:
+
+```java
+@ExtendWith(HoltdroidMarkers.class)
+class CheckoutTest {
+    @BeforeAll
+    static void setUp() {
+        Configuration.browser = HoltdroidDriverProvider.class.getName();
+        Configuration.timeout = 10_000;
+    }
+
+    @AfterEach
+    void cleanUp() {
+        Selenide.clearBrowserCookies();
+        Selenide.clearBrowserLocalStorage();
+    }
+
+    @Test
+    void paysInPoland() {
+        Holtdroid.location("pl");
+        open("https://shop.example.com/");
+        $("#pay").click();
+        $(".receipt").shouldHave(text("PLN"));
+    }
+
+    @Test
+    void paysOnASlowNetwork() {
+        Holtdroid.call("PATCH", "device", "{\"networkProfile\":\"gprs\"}");
+        open("https://shop.example.com/");
+        $("#pay").click();
+        $(".receipt").shouldBe(visible);
+    }
+}
+```
+
+`TestWatcher` срабатывает после `@AfterEach` теста, пока драйвер ещё открыт,
+так что маркер результата ложится сразу после теста. При параллельном
+запуске JUnit у каждого потока свой драйвер и значит своё устройство;
+сколько их работает одновременно, ограничивает лимит устройств аккаунта.
+
+## Ошибки
+
+| Что видно                                               | Почему                                                                                     |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `401` на `/wd/hub`                                      | Нет токена, он отозван или истёк, либо у него нет scope `webdriver` (`403`)                |
+| `session not created` … `no free slot`                  | Все устройства заняты, а `queue` выключен, или ожидание превысило `webdriver.startTimeout` |
+| `session not created` … `unable to discover open pages` | `app`: приложение не показало WebView-страницу; откройте её deep link'ом в `url`           |
+| `invalid session id` через какое-то время               | Сессию остановили: `quit`, простой, лимит сессии или кто-то остановил её в портале         |
+| `400` от `dns/log` или `connections`                    | Сессия работает без VPN-сайдкара                                                           |

@@ -360,9 +360,9 @@ deployment"):
    live (`webdriver.enabled` on the maintainer's deployment, checked
    end to end on 2026-11-30), `se:cdp`, `target: webview` and `target: app`
    too, and the extensions under `/wd/hub/session/{sid}/holtdroid/`
-   (network, location, conditions, DNS, connections, device); next is the
-   integration in the first consumer's suite (phase 6) and the public docs
-   page (phase 5).
+   (network, location, conditions, DNS, connections, device); recording links,
+   test markers and the public docs page `tools/webdriver` too; next is the
+   integration in the first consumer's suite (phase 6).
 6. Planned, each starting with a decisions.md entry: Phase 4.7 traffic
    inspection proxy, Phase 4.8 MCP server. Both optional and off by
    default; each adds its own audit events and metrics (decision #44).
