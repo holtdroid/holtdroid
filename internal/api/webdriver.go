@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -226,6 +228,12 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 	out := maps.Clone(ds.Capabilities)
 	if out == nil {
 		out = map[string]any{}
+	}
+	if cdp, ok := s.cdpURL(ctx, who, wdID{v.Provider, v.ID, ds.SessionID}); ok {
+		out["se:cdp"] = cdp
+		if version, ok := ds.Capabilities["browserVersion"].(string); ok {
+			out["se:cdpVersion"] = version
+		}
 	}
 	out["holtdroid:session"] = map[string]string{
 		"provider": v.Provider, "id": v.ID, "url": strings.TrimRight(s.cfg.PublicURL, "/") + "/session/" + v.Provider + "/" + v.ID,
@@ -494,4 +502,94 @@ func (s *Server) getJSON(ctx context.Context, u string, out any) error {
 		return errors.New(resp.Status)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
+}
+
+type cdpGrant struct {
+	Provider string `json:"p"`
+	Session  string `json:"s"`
+	Driver   string `json:"d"`
+	User     string `json:"u"`
+	Admin    bool   `json:"a,omitempty"`
+	Expires  int64  `json:"e"`
+}
+
+// cdpURL is se:cdp: Selenium connects to it on its own, without the hub's
+// credentials, so the URL carries a grant signed with a key derived from
+// auth.sessionKey, valid as long as the session may live.
+func (s *Server) cdpURL(ctx context.Context, who auth.Identity, id wdID) (string, bool) {
+	key, ok := s.auth.DataKey("webdriver-cdp")
+	if !ok {
+		return "", false
+	}
+	raw, _ := json.Marshal(cdpGrant{
+		Provider: id.provider, Session: id.id, Driver: id.driver, User: who.User, Admin: who.Admin,
+		Expires: s.now().Add(s.limits(ctx, who.User).MaxSessionTTL).Unix(),
+	})
+	payload := base64.RawURLEncoding.EncodeToString(raw)
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(payload))
+	base := strings.TrimRight(s.cfg.PublicURL, "/")
+	base = strings.Replace(strings.Replace(base, "https://", "wss://", 1), "http://", "ws://", 1)
+	return base + "/wd/cdp/" + payload + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), true
+}
+
+func (s *Server) cdpGrant(token string) (cdpGrant, bool) {
+	key, ok := s.auth.DataKey("webdriver-cdp")
+	payload, sig, found := strings.Cut(token, ".")
+	if !ok || !found {
+		return cdpGrant{}, false
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(payload))
+	got, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil || !hmac.Equal(got, mac.Sum(nil)) {
+		return cdpGrant{}, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(payload)
+	var g cdpGrant
+	if err != nil || json.Unmarshal(raw, &g) != nil || s.now().Unix() >= g.Expires {
+		return cdpGrant{}, false
+	}
+	return g, true
+}
+
+// serveWebDriverCDP connects se:cdp to the browser's DevTools through the
+// session's agent.
+func (s *Server) serveWebDriverCDP(w http.ResponseWriter, r *http.Request) {
+	g, ok := s.cdpGrant(strings.TrimPrefix(r.URL.Path, "/wd/cdp/"))
+	if !ok {
+		http.Error(w, "invalid or expired DevTools link", http.StatusUnauthorized)
+		return
+	}
+	p, err := s.provider(g.Provider)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	sess, err := p.Get(r.Context(), g.Session)
+	if err != nil || (sess.Owner != g.User && !g.Admin) {
+		http.NotFound(w, r)
+		return
+	}
+	key := sessionKey{g.Provider, g.Session}
+	target, err := s.agents.get(r.Context(), key, p)
+	if err != nil {
+		http.Error(w, "device agent unavailable", http.StatusBadGateway)
+		return
+	}
+	s.activity.Mark(key)
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path, pr.Out.URL.RawPath = singleJoin(target.Path, contract.AgentWebDriverPath+"/cdp/"+g.Driver), ""
+			pr.Out.URL.RawQuery = ""
+		},
+		FlushInterval: -1,
+		Transport:     s.agentTransport,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			s.agents.forget(key)
+			http.Error(w, "device agent unavailable", http.StatusBadGateway)
+		},
+	}
+	rp.ServeHTTP(w, r)
 }

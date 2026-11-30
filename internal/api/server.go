@@ -389,6 +389,8 @@ func (s *Server) Handler() http.Handler {
 			protected.ServeHTTP(w, r)
 		case strings.HasPrefix(p, "/api/"), strings.HasPrefix(p, "/s/"):
 			protected.ServeHTTP(w, r)
+		case strings.HasPrefix(p, "/wd/cdp/") && s.cfg.WebDriver.Enabled:
+			s.serveWebDriverCDP(w, r)
 		case strings.HasPrefix(p, "/wd/"):
 			if !s.cfg.WebDriver.Enabled {
 				writeWDError(w, wdErr(http.StatusNotFound, "unknown command", "the WebDriver gateway is off (webdriver.enabled)"))

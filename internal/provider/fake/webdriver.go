@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/coder/websocket"
+
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
@@ -51,6 +53,16 @@ func (d *device) StopWebDriver(context.Context) error {
 func (d *device) serveWebDriver(rw http.ResponseWriter, r *http.Request) {
 	w := &d.wd
 	w.mu.Lock()
+	if cdp, ok := strings.CutPrefix(r.URL.Path, contract.AgentWebDriverPath+"/cdp/"); ok {
+		open := w.session != "" && cdp == w.session
+		w.mu.Unlock()
+		if !open {
+			http.NotFound(rw, r)
+			return
+		}
+		serveCDPEcho(rw, r)
+		return
+	}
 	defer w.mu.Unlock()
 	rest := strings.TrimPrefix(r.URL.Path, contract.AgentWebDriverPath+"/session/")
 	id, cmd, _ := strings.Cut(rest, "/")
@@ -78,5 +90,29 @@ func (d *device) serveWebDriver(rw http.ResponseWriter, r *http.Request) {
 		reply("Fake page")
 	default:
 		reply(nil)
+	}
+}
+
+// serveCDPEcho answers every CDP command with an empty result, which is
+// enough for a client to see its connection reach the browser.
+func serveCDPEcho(rw http.ResponseWriter, r *http.Request) {
+	ws, err := websocket.Accept(rw, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer func() { _ = ws.CloseNow() }()
+	for {
+		_, msg, err := ws.Read(r.Context())
+		if err != nil {
+			return
+		}
+		var cmd struct {
+			ID int `json:"id"`
+		}
+		_ = json.Unmarshal(msg, &cmd)
+		out, _ := json.Marshal(map[string]any{"id": cmd.ID, "result": map[string]any{}})
+		if err := ws.Write(r.Context(), websocket.MessageText, out); err != nil {
+			return
+		}
 	}
 }

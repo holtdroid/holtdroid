@@ -41,11 +41,12 @@ type WebDriver struct {
 	hc     *http.Client
 	log    *slog.Logger
 
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	major   string
-	addr    string
-	session string
+	mu       sync.Mutex
+	cmd      *exec.Cmd
+	major    string
+	addr     string
+	session  string
+	debugger string
 }
 
 func NewWebDriver(dev Device, pkg, serial, adb, cacheDir string, hc *http.Client, log *slog.Logger) *WebDriver {
@@ -104,6 +105,9 @@ func (w *WebDriver) Start(ctx context.Context, in contract.WebDriverStart) (cont
 		return contract.WebDriverSession{}, fmt.Errorf("%w: chromedriver: %s", contract.ErrInvalid, strings.ReplaceAll(resp.Value.Message[:min(len(resp.Value.Message), 600)], "\n", " "))
 	}
 	w.session = resp.Value.SessionID
+	if o, ok := resp.Value.Capabilities["goog:chromeOptions"].(map[string]any); ok {
+		w.debugger, _ = o["debuggerAddress"].(string)
+	}
 	w.log.Info("webdriver session started", "session", w.session, "chromedriver", w.major)
 	return contract.WebDriverSession{SessionID: resp.Value.SessionID, Capabilities: resp.Value.Capabilities}, nil
 }
@@ -115,7 +119,7 @@ func (w *WebDriver) Stop(ctx context.Context) error {
 		return nil
 	}
 	err := w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
-	w.session = ""
+	w.session, w.debugger = "", ""
 	return err
 }
 
@@ -123,9 +127,13 @@ func (w *WebDriver) Stop(ctx context.Context) error {
 // frees the device for the next one.
 func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w.mu.Lock()
-	addr, session := w.addr, w.session
+	addr, session, debugger := w.addr, w.session, w.debugger
 	w.mu.Unlock()
 	rest := strings.TrimPrefix(r.URL.Path, contract.AgentWebDriverPath)
+	if session != "" && debugger != "" && rest == "/cdp/"+session {
+		w.serveCDP(rw, r, debugger)
+		return
+	}
 	if addr == "" || session == "" || !strings.HasPrefix(rest, "/session/"+session) {
 		rw.Header().Set("Content-Type", "application/json")
 		rw.WriteHeader(http.StatusNotFound)
@@ -143,6 +151,41 @@ func (w *WebDriver) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		pr.Out.URL.Path, pr.Out.URL.RawPath = rest, ""
 		pr.Out.Host = addr
 	}}
+	rp.ServeHTTP(rw, r)
+}
+
+// serveCDP connects a WebSocket to the browser target of the session's
+// browser, the endpoint Selenium DevTools (se:cdp) speaks to.
+func (w *WebDriver) serveCDP(rw http.ResponseWriter, r *http.Request, debugger string) {
+	host := strings.Replace(debugger, "localhost:", "127.0.0.1:", 1)
+	var version struct {
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "http://"+host+"/json/version", nil)
+	if err == nil {
+		var resp *http.Response
+		if resp, err = http.DefaultClient.Do(req); err == nil {
+			err = json.NewDecoder(resp.Body).Decode(&version)
+			_ = resp.Body.Close()
+		}
+	}
+	u, perr := url.Parse(version.WebSocketDebuggerURL)
+	if err != nil || perr != nil || u.Path == "" {
+		http.Error(rw, "the browser has no browser-level DevTools target", http.StatusBadGateway)
+		return
+	}
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(&url.URL{Scheme: "http", Host: host})
+			pr.Out.URL.Path, pr.Out.URL.RawPath, pr.Out.URL.RawQuery = u.Path, "", ""
+			pr.Out.Host = "localhost"
+			pr.Out.Header.Del("Origin")
+		},
+		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, err error) {
+			w.log.Warn("webdriver cdp proxy", "err", err)
+			http.Error(rw, "browser DevTools unavailable", http.StatusBadGateway)
+		},
+	}
 	rp.ServeHTTP(rw, r)
 }
 

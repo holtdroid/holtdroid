@@ -8,11 +8,12 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// AgentWebDriverPath prefixes chromedriver's own W3C routes on the agent;
+// AgentWebDriverPath prefixes chromedriver's own W3C routes on the agent
+// (…/session/{id}/…) and the browser's DevTools WebSocket (…/cdp/{id});
 // only the api's WebDriver gateway may reach them.
 const AgentWebDriverPath = "/webdriver"
 
-const webDriverStartTimeout = 3 * time.Minute
+const webDriverStartTimeout = 5 * time.Minute
 
 type WebDriverStart struct {
 	ChromedriverURL string         `json:"chromedriverUrl" format:"uri" doc:"api-internal; {major} is replaced by the major version of the app under test"`

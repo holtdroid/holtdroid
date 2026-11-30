@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/provider/fake"
 	"github.com/holtdroid/holtdroid/internal/source"
@@ -21,7 +23,9 @@ import (
 )
 
 func newWebDriverHarness(t *testing.T, index string) *harness {
+	t.Setenv("TEST_WD_SESSION_KEY", strings.Repeat("w", 40))
 	return newHarnessWith(t, 4, func(c *Config) {
+		c.Auth.SessionKey = "env:TEST_WD_SESSION_KEY"
 		c.WebDriver.Enabled = true
 		c.WebDriver.StartTimeout = 10 * time.Second
 		c.WebDriver.Chromedriver = index
@@ -118,6 +122,30 @@ func TestWebDriverGateway(t *testing.T) {
 		t.Fatalf("capabilities sent to the device = %+v", created.Value.Capabilities)
 	}
 
+	cdp, _ := created.Value.Capabilities["se:cdp"].(string)
+	_, token, ok := strings.Cut(cdp, "/wd/cdp/")
+	if !ok || created.Value.Capabilities["se:cdpVersion"] != "158.0.8127.93" {
+		t.Fatalf("se:cdp = %q, version %v", cdp, created.Value.Capabilities["se:cdpVersion"])
+	}
+	portal := httptest.NewServer(h.handler)
+	t.Cleanup(portal.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(portal.URL, "http")+"/wd/cdp/"+token, nil)
+	if err != nil {
+		t.Fatalf("se:cdp: %v", err)
+	}
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"id":7,"method":"Browser.getVersion"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg, err := ws.Read(ctx); err != nil || !strings.Contains(string(msg), `"id":7`) {
+		t.Fatalf("se:cdp answer %s, %v", msg, err)
+	}
+	_ = ws.Close(websocket.StatusNormalClosure, "")
+	if rec := h.do(http.MethodGet, "/wd/cdp/"+token+"x", "", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("tampered se:cdp: %d", rec.Code)
+	}
+
 	if rec := wd(http.MethodPost, "/session/"+sid+"/url", "ada", map[string]string{"url": "https://example.com/"}); rec.Code != http.StatusOK {
 		t.Fatalf("navigate: %d %s", rec.Code, rec.Body)
 	}
@@ -152,6 +180,9 @@ func TestWebDriverGateway(t *testing.T) {
 	}
 	if _, err := h.provider.Get(context.Background(), id.id); err == nil {
 		t.Fatal("the device is still there after quit")
+	}
+	if rec := h.do(http.MethodGet, "/wd/cdp/"+token, "", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("se:cdp after quit: %d", rec.Code)
 	}
 	if rec := wd(http.MethodGet, "/session/"+sid+"/url", "ada", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("after quit: %d", rec.Code)

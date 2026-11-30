@@ -1,6 +1,6 @@
 # WebDriver gateway
 
-Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens and `target: chrome` (phase 1).
+Decision #196; access tokens #197. Roadmap: Phase 4.14. Built so far: access tokens, `target: chrome` (phase 1) and `se:cdp` for Chrome (phase 2).
 
 ## Goal
 
@@ -178,10 +178,17 @@ session and the DevTools socket. Behind it is a browser-level CDP endpoint
 in the agent (`/devtools/{socket}/json/version`, `/json/list`,
 `WS /devtools/{socket}/browser`), shared with the MCP plan.
 
+The grant is base64url JSON (provider, session, chromedriver id, user,
+expiry: the user's session TTL) and an HMAC; nothing is stored. Behind it
+the agent reads `/json/version` at chromedriver's `debuggerAddress` (its own
+adb forward of the browser's DevTools socket) and proxies the WebSocket to
+`webSocketDebuggerUrl`.
+
 Chrome has a browser target. Where a WebView's socket has none, the agent
-serves a browser shim over the page connections: `Target.getTargets`,
+will serve a browser shim over the page connections: `Target.getTargets`,
 `Target.setDiscoverTargets`, `Target.attachToTarget` with `flatten` — what
-Selenium DevTools uses.
+Selenium DevTools uses. It lands with `target: webview` and `app` (phase 3),
+the first targets that can need it.
 
 ## Extensions: `/wd/hub/session/{sid}/holtdroid/…`
 

@@ -224,6 +224,12 @@ such as `stable` or `beta`, or `latest`; `stable` by default), or a
 by default: wait for a free slot within `startTimeout`). The response's
 `holtdroid:session.url` opens the session page with the live screen.
 
+Selenium DevTools work as with a local Chrome
+(`((HasDevTools) new Augmenter().augment(driver)).getDevTools()`): the
+response carries `se:cdp`, a link to the browser's DevTools signed for that
+session, so Selenium connects to it without the token. It needs
+`auth.sessionKey`.
+
 The api downloads chromedriver for each Chromium milestone once, from
 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/),
 and keeps it in its storage; agents fetch it from the api. Point
