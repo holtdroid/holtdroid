@@ -36,7 +36,9 @@ HTTPS:
   one `CONNECT` line with its host, address and times.
 - **Decrypt HTTPS on**: the agent installs the session's CA into Android's
   system store (on Android 14 and later into the Conscrypt store every app
-  reads), and the proxy decrypts every new HTTPS connection, so its requests,
+  reads) and among the user-added CAs, which Chrome and other Chromium
+  browsers trust next to their own root store, and the proxy decrypts every
+  new HTTPS connection, so its requests,
   responses and `wss://` sockets show in full. Apps don't need to be rebuilt
   or restarted. Turning it off again passes new connections through; the CA
   stays trusted until the session ends.
@@ -53,6 +55,12 @@ Apps that pin their server certificates, or trust only their own CAs in a
 network security config, refuse the proxy's certificate while decryption is
 on: their requests fail, and the [Routes](/session-tools/routes/) tab still
 shows their connections. Turn decryption off for those apps.
+
+Android then shows its usual "Network may be monitored" warning sign in the
+status bar. A browser that was already open when you turned decryption on
+may still show **Your connection is not private** until you restart it
+(**Restart app** in the app card). Firefox keeps a store of its own and needs
+**Use third party CA certificates** in its settings.
 
 ## Requests
 

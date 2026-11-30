@@ -121,7 +121,7 @@ func TestTrafficKeepsBoundedFlows(t *testing.T) {
 
 func TestInstallCAScript(t *testing.T) {
 	s := installCA("1a2b3c4d.0", "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n")
-	for _, want := range []string{"$s/1a2b3c4d.0", "mount -t tmpfs tmpfs $s", "nsenter --mount=/proc/$p/ns/mnt -- mount --bind $s $a", "BEGIN CERTIFICATE"} {
+	for _, want := range []string{"$s/1a2b3c4d.0", "mount -t tmpfs tmpfs $s", "nsenter --mount=/proc/$p/ns/mnt -- mount --bind $s $a", "BEGIN CERTIFICATE", "$u/cacerts-added/1a2b3c4d.0"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("script lacks %q:\n%s", want, s)
 		}

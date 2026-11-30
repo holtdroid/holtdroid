@@ -196,7 +196,9 @@ func (t *traffic) install(ctx context.Context) error {
 // installCA puts the CA into Android's system store as root: a tmpfs over
 // /system/etc/security/cacerts with the system CAs and ours, and on Android
 // 14 and later, where conscrypt reads its APEX, that directory bound over
-// the APEX one in zygote's and every app's mount namespace.
+// the APEX one in zygote's and every app's mount namespace. It also goes
+// into every user's added CAs: Chrome checks servers against its own root
+// store and trusts only those besides it.
 func installCA(name, pem string) string {
 	return `set -e
 s=/system/etc/security/cacerts; a=/apex/com.android.conscrypt/cacerts; d=/data/local/tmp/holtdroid-cacerts
@@ -208,6 +210,12 @@ if ! grep -q " $s tmpfs " /proc/mounts; then
 fi
 printf '%s' '` + pem + `' > $s/` + name + `
 chown root:root $s/*; chmod 644 $s/*; chmod 755 $s; chcon u:object_r:system_file:s0 $s $s/*
+for u in /data/misc/user/*; do
+  [ -d $u ] || continue
+  mkdir -p $u/cacerts-added; cp $s/` + name + ` $u/cacerts-added/` + name + `
+  chown -R system:system $u/cacerts-added; chmod 755 $u/cacerts-added; chmod 644 $u/cacerts-added/*; restorecon -R $u/cacerts-added
+done
+am broadcast -a android.security.action.TRUST_STORE_CHANGED >/dev/null 2>&1 || true
 [ -d $a ] || exit 0
 z=$(pidof zygote zygote64 || true)
 for p in $z $(ps -A -o PID=,PPID= | while read pid ppid; do for q in $z; do [ "$ppid" = "$q" ] && echo $pid; done; done); do

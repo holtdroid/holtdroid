@@ -5946,7 +5946,11 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   Android 14+, where conscrypt reads `/apex/com.android.conscrypt/cacerts`,
   a bind mount of that directory over the APEX one in zygote's and every
   running app's mount namespace (`nsenter`), so apps started later inherit
-  it and running ones see it on their next handshake. Turning it off stops
+  it and running ones see it on their next handshake. It also goes into
+  `/data/misc/user/*/cacerts-added`: Chrome on Android checks servers
+  against its own root store and ignores system CAs it doesn't know, but
+  trusts user-added ones (checked live: without them Chrome showed "Your
+  connection is not private"). Turning it off stops
   decrypting new connections; the CA stays trusted until the session ends.
   Apps that pin certificates or trust only their own CAs in a network
   security config refuse the proxy's certificate: their connections fail
