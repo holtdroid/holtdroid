@@ -81,6 +81,7 @@ export function OpenRecordingPage() {
       ? {
           recording: state.bundle.recording,
           markers: state.bundle.markers,
+          pixel: state.bundle.pixel,
           manifest: state.bundle.manifest,
           shared: false,
         }

@@ -170,6 +170,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/device/insets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How far the status and navigation bars reach in from each edge of each display. */
+        get: operations["systemBars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/device/screenshot": {
         parameters: {
             query?: never;
@@ -1268,6 +1285,31 @@ export interface components {
             vpnTimeZone?: string;
             wifi: boolean;
         };
+        DisplayBars: {
+            /** Format: int64 */
+            bottom: number;
+            /** Format: int64 */
+            height: number;
+            /**
+             * Format: int64
+             * @description the display's id; -1 when the window manager didn't say
+             */
+            id: number;
+            /** Format: int64 */
+            left: number;
+            /** Format: int64 */
+            right: number;
+            /**
+             * Format: int64
+             * @description device pixels the bars cover from this edge
+             */
+            top: number;
+            /**
+             * Format: int64
+             * @description device pixels in the current rotation
+             */
+            width: number;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -1730,6 +1772,10 @@ export interface components {
             recording?: string;
             /** @enum {string} */
             state: "provisioning" | "booting" | "installing" | "restoring" | "instrumenting" | "ready" | "stopping" | "failed";
+        };
+        SystemBars: {
+            /** @description the default display first */
+            displays: components["schemas"]["DisplayBars"][];
         };
         Temperature: {
             /** Format: double */
@@ -2243,6 +2289,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    systemBars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemBars"];
+                };
             };
             /** @description Error */
             default: {

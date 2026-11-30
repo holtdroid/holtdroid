@@ -68,7 +68,7 @@ func TestReferences(t *testing.T) {
 	}
 	v := decode[ReferenceView](t, rec)
 	if v.Name != "Login screen" || v.Width != 360 || v.Height != 800 || v.ContentType != "image/png" || v.Package != "com.example" ||
-		v.Size != int64(len(img)) || v.Placement.Scale != 1 || v.ExpiresAt == nil {
+		v.Size != int64(len(img)) || v.ExpiresAt == nil {
 		t.Fatalf("view: %+v", v)
 	}
 
@@ -87,19 +87,11 @@ func TestReferences(t *testing.T) {
 		t.Fatalf("image: %d %v", rec.Code, rec.Header())
 	}
 
-	body := map[string]any{
-		"name":      "  Login   v2 ",
-		"placement": map[string]any{"x": 4, "y": -2, "scale": 1.5},
-		"ignore":    []map[string]any{{"x": 0, "y": 0.1, "w": 1, "h": 0.4}},
-	}
+	body := map[string]any{"name": "  Login   v2 "}
 	rec = h.do(http.MethodPut, referencesPath+"/"+v.ID, "alice", "", body)
 	u := decode[ReferenceView](t, rec)
-	if u.Name != "Login v2" || u.Placement.X != 4 || u.Placement.Scale != 1.5 || len(u.Ignore) != 1 || u.Size != v.Size {
+	if u.Name != "Login v2" || u.Size != v.Size {
 		t.Fatalf("update: %d %+v", rec.Code, u)
-	}
-	body["ignore"] = []map[string]any{{"x": 0.5, "y": 0, "w": 0.6, "h": 0.2}}
-	if rec := h.do(http.MethodPut, referencesPath+"/"+v.ID, "alice", "", body); rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("area outside the image: %d", rec.Code)
 	}
 	if rec := h.do(http.MethodPut, referencesPath+"/"+v.ID, "bob", "", body); rec.Code != http.StatusNotFound {
 		t.Fatalf("bob updates: %d", rec.Code)

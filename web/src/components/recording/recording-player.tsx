@@ -38,11 +38,9 @@ import { toast } from "sonner"
 import type { RecordingDetail, RecordingManifest, RecordingMarker } from "@/api/client"
 import {
   type RecordingSource,
-  useAuth,
   useKeepRecording,
   useRecordingDevTools,
   useRecordingEvents,
-  useReferences,
   useSetMarkers,
   useShareRecording,
 } from "@/api/queries"
@@ -51,9 +49,6 @@ import { newMarkerId, QuickMarker } from "@/components/recording/markers"
 import { SideCards } from "@/components/recording/side-cards"
 import { type Lanes, screenIcons, Timeline } from "@/components/recording/timeline"
 import { RecordingTools, savedTab } from "@/components/recording/tools-view"
-import { PixelOverlay } from "@/components/session/pixel-perfect/overlay"
-import { recordingSource } from "@/components/session/pixel-perfect/source"
-import { usePixelPerfectOf } from "@/components/session/pixel-perfect/state"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -66,7 +61,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useNow } from "@/hooks/use-now"
 import { download } from "@/lib/adb"
-import { formatDuration, formatRelative } from "@/lib/format"
+import { formatRelative } from "@/lib/format"
 import { bakingSupported } from "@/lib/recording/bake"
 import { DevToolsLog, toHar } from "@/lib/recording/devtools"
 import { remoteFiles } from "@/lib/recording/files"
@@ -138,24 +133,14 @@ export function RecordingPlayer({
   const [player] = useState(() => new Player(files, manifest))
   const [scan] = useState(() => new CrashScan(files, r.package))
   const state = useSyncExternalStore(player.subscribe, player.getState)
-  const pp = usePixelPerfectOf(() => recordingSource(player), r.screen)
-  const identity = useAuth().data?.identity
-  const pixelEnabled = useReferences(!!identity && !identity.pending).data?.enabled === true
   const pixel = useMemo(
-    () =>
-      pixelEnabled
-        ? {
-            pp,
-            target: {
-              package: r.package,
-              label: r.title || r.label,
-              versionName: r.versionName,
-              display: r.screen,
-              moment: () => `recording at ${formatDuration(player.getState().time)}`,
-            },
-          }
-        : undefined,
-    [pixelEnabled, pp, player, r.package, r.title, r.label, r.versionName, r.screen],
+    () => ({
+      frames: detail.pixel ?? [],
+      files,
+      recording: source.kind === "own" ? source.id : undefined,
+      target: { label: r.title || r.label || r.package, versionName: r.versionName, device: r.screen?.label },
+    }),
+    [detail.pixel, files, source, r.title, r.label, r.package, r.versionName, r.screen?.label],
   )
   const growing = r.state === "recording"
   const [idle, setIdle] = useState(false)
@@ -173,7 +158,6 @@ export function RecordingPlayer({
     staleTime: Infinity,
     enabled: idle,
   }).data
-  const canvas = useRef<HTMLCanvasElement | null>(null)
   const clocks = useMemo(
     () => ({
       startedAt,
@@ -217,7 +201,6 @@ export function RecordingPlayer({
   const now = useNow(60_000)
   const attach = useCallback(
     (c: HTMLCanvasElement | null) => {
-      canvas.current = c
       player.attach(c)
       return () => player.attach(null)
     },
@@ -507,7 +490,6 @@ export function RecordingPlayer({
                     onClick={() => player.toggle()}
                     className="block size-full cursor-pointer bg-black"
                   />
-                  {pixel && <PixelOverlay pp={pp} canvasRef={canvas} />}
                 </div>
                 {!state.playing && (
                   <button

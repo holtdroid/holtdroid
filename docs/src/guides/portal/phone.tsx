@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import type { PortalState } from "../types"
-import { app, issues, locationOf, places, zones } from "./data"
+import { app, locationOf, places, zones } from "./data"
 
 const copy = {
   en: {
@@ -209,21 +209,6 @@ function CrashDialog() {
   )
 }
 
-function Reference({ s }: { s: PortalState }) {
-  return (
-    <div className="pointer-events-none absolute inset-0" style={{ opacity: s.ppOpacity / 100 }}>
-      <div className="absolute inset-x-4 top-[60px] h-6 rounded bg-fuchsia-500/60" />
-      <div className="absolute inset-x-4 top-[100px] h-9 rounded-full bg-fuchsia-500/50" />
-      <div className="absolute inset-x-4 top-[200px] grid h-48 grid-cols-2 gap-2.5">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="rounded-2xl bg-fuchsia-500/40" />
-        ))}
-      </div>
-      <div className="absolute inset-x-4 bottom-[54px] h-10 rounded-full bg-fuchsia-500/60" />
-    </div>
-  )
-}
-
 export function PhoneScreen({ s }: { s: PortalState }) {
   const dark = s.dark
   return (
@@ -238,19 +223,6 @@ export function PhoneScreen({ s }: { s: PortalState }) {
       {s.phoneUrl === "dev" ? <DevPage /> : s.appRunning ? <Shop s={s} /> : <Launcher />}
       <NavBar />
       {s.crashed && <CrashDialog />}
-      {s.ppReference && <Reference s={s} />}
-      {s.ppCompare &&
-        issues.map((issue, i) => (
-          <div
-            key={issue.title}
-            data-g={`pp-issue-${i}`}
-            className={cn(
-              "absolute rounded-sm border-2",
-              i === s.ppIssue ? "border-red-500 bg-red-500/20" : "border-amber-400/80",
-            )}
-            style={{ left: `${issue.x}%`, top: `${issue.y}%`, width: `${issue.w}%`, height: `${issue.h}%` }}
-          />
-        ))}
       {s.battery <= 15 && s.appRunning && !s.crashed && (
         <div className="absolute inset-x-3 top-8 flex items-center gap-2 rounded-2xl bg-neutral-800/95 p-3 text-xs text-white shadow-lg">
           <BatteryLowIcon className="size-4 text-red-400" />

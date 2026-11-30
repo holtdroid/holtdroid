@@ -37,7 +37,7 @@ export function SessionPage({ provider, id }: { provider: string; id: string }) 
   const [tab, setTab] = useState("devtools")
   const [network, setNetwork] = useState<{ open: boolean; tab: NetworkTab }>({ open: false, tab: "networks" })
   const live = useLiveScreen()
-  const pp = usePixelPerfect(live, provider, id, session?.capabilities?.screen)
+  const pp = usePixelPerfect(provider, id)
   const adbInfo = useADBInfo()
 
   const agentUp = session !== undefined && session.state !== "provisioning"
@@ -149,7 +149,6 @@ export function SessionPage({ provider, id }: { provider: string; id: string }) 
                     label={session.label || session.package}
                     appRunning={appRunning}
                     adb={adbAllowed ? adb : null}
-                    pp={pp}
                     onTab={setTab}
                   />
                   <ToolTabs
@@ -158,6 +157,7 @@ export function SessionPage({ provider, id }: { provider: string; id: string }) 
                     adb={adbAllowed ? adb : null}
                     session={session}
                     pp={pp}
+                    recording={status?.recording}
                     devtools={!!caps?.devtools}
                   >
                     {caps?.devtools ? (

@@ -38,37 +38,16 @@ var (
 
 var referenceTypes = map[string]string{"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}
 
-type Rect struct {
-	X float64 `json:"x" minimum:"0" maximum:"1" doc:"left edge as a fraction of the image width"`
-	Y float64 `json:"y" minimum:"0" maximum:"1" doc:"top edge as a fraction of the image height"`
-	W float64 `json:"w" minimum:"0" maximum:"1"`
-	H float64 `json:"h" minimum:"0" maximum:"1"`
-}
-
-type Placement struct {
-	X     float64 `json:"x" doc:"shift right in the image's own pixels"`
-	Y     float64 `json:"y" doc:"shift down in the image's own pixels"`
-	Scale float64 `json:"scale" minimum:"0.05" maximum:"20" doc:"1 fits the image to the screen's width without overflowing its height"`
-}
-
 // referenceMeta is written only by the api: on upload and on every update.
 type referenceMeta struct {
-	ID          string           `json:"id"`
-	Owner       string           `json:"owner"`
-	Name        string           `json:"name"`
-	Package     string           `json:"package,omitempty"`
-	ContentType string           `json:"contentType"`
-	Width       int              `json:"width"`
-	Height      int              `json:"height"`
-	Placement   Placement        `json:"placement"`
-	Ignore      []Rect           `json:"ignore,omitempty"`
-	CreatedAt   time.Time        `json:"createdAt"`
-	Revision    int              `json:"revision,omitempty"`
-	Figma       *FigmaSource     `json:"figma,omitempty"`
-	Layers      int              `json:"layers,omitempty"`
-	Components  int              `json:"components,omitempty"`
-	Hidden      []string         `json:"hidden,omitempty"`
-	Layout      *ReferenceLayout `json:"layout,omitempty"`
+	ID          string    `json:"id"`
+	Owner       string    `json:"owner"`
+	Name        string    `json:"name"`
+	Package     string    `json:"package,omitempty"`
+	ContentType string    `json:"contentType"`
+	Width       int       `json:"width"`
+	Height      int       `json:"height"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // referenceStore lays a user's reference images out as
@@ -77,8 +56,6 @@ type referenceMeta struct {
 //	<user>/<id>.img   the image
 //	<user>/<id>.thumb a small JPEG (or the browser's picture of an SVG) for lists
 //	<user>/<id>.used  rewritten when the image is opened; its time is the last use
-//	<user>/<id>.layers FigmaLayers of a frame imported from Figma
-//	<user>/<id>.part-<n> the picture of its component n
 //
 // so one listing gives sizes and last uses without reading anything.
 type referenceStore struct {
@@ -123,12 +100,12 @@ func (r *referenceStore) list(ctx context.Context, user string) ([]*referenceEnt
 			byID[u+"/"+id] = e
 			order = append(order, e)
 		}
-		switch {
-		case ext == "img", strings.HasPrefix(ext, "part-"):
+		switch ext {
+		case "img":
 			e.size += o.Size
-		case ext == "json":
+		case "json":
 			e.meta = true
-		case ext == "thumb":
+		case "thumb":
 			e.thumb = true
 		}
 		if (ext == "used" || ext == "json") && o.Modified.After(e.lastUsed) {
@@ -139,18 +116,12 @@ func (r *referenceStore) list(ctx context.Context, user string) ([]*referenceEnt
 }
 
 func (r *referenceStore) remove(ctx context.Context, user, id string) error {
-	return r.removeMatching(ctx, user, id, func(string) bool { return true })
-}
-
-// removeMatching deletes a reference's objects whose extension matches.
-func (r *referenceStore) removeMatching(ctx context.Context, user, id string, match func(ext string) bool) error {
 	objs, err := r.store.List(ctx, r.key(user, id, "."))
 	if err != nil {
 		return err
 	}
 	for _, o := range objs {
-		ext := strings.TrimPrefix(o.Key, r.key(user, id, "."))
-		if strings.Contains(ext, "/") || !match(ext) {
+		if strings.Contains(strings.TrimPrefix(o.Key, r.key(user, id, ".")), "/") {
 			continue
 		}
 		if err := r.store.Delete(ctx, o.Key); err != nil && !errors.Is(err, storage.ErrNotExist) {
@@ -165,25 +136,18 @@ func (r *referenceStore) touch(ctx context.Context, user, id string) error {
 }
 
 type ReferenceView struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Package     string          `json:"package,omitempty" doc:"the app it was added for"`
-	ContentType string          `json:"contentType"`
-	Width       int             `json:"width"`
-	Height      int             `json:"height"`
-	Size        int64           `json:"size" doc:"bytes"`
-	Placement   Placement       `json:"placement"`
-	Ignore      []Rect          `json:"ignore" doc:"areas the comparison skips, such as a video under the interface"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	LastUsedAt  time.Time       `json:"lastUsedAt"`
-	ExpiresAt   *time.Time      `json:"expiresAt,omitempty" doc:"deleted then unless it is opened again"`
-	ImageURL    string          `json:"imageUrl" doc:"opening it counts as a use"`
-	ThumbURL    string          `json:"thumbnailUrl,omitempty" doc:"a small picture for lists, at most 160 px wide; opening it is not a use"`
-	Figma       *FigmaSource    `json:"figma,omitempty" doc:"the Figma frame it was imported from"`
-	Layers      int             `json:"layers" doc:"design layers stored with it (GET …/layers); 0 for an image added by hand"`
-	Components  int             `json:"components" doc:"parts of a Figma frame that can be hidden (listed with the layers)"`
-	Hidden      []string        `json:"hidden" doc:"ids of the components left out of the reference"`
-	Layout      ReferenceLayout `json:"layout" doc:"the work area it is laid out in, with its grid and guides"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Package     string     `json:"package,omitempty" doc:"the app it was added for"`
+	ContentType string     `json:"contentType"`
+	Width       int        `json:"width"`
+	Height      int        `json:"height"`
+	Size        int64      `json:"size" doc:"bytes"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	LastUsedAt  time.Time  `json:"lastUsedAt"`
+	ExpiresAt   *time.Time `json:"expiresAt,omitempty" doc:"deleted then unless it is opened again"`
+	ImageURL    string     `json:"imageUrl" doc:"opening it counts as a use"`
+	ThumbURL    string     `json:"thumbnailUrl,omitempty" doc:"a small picture for lists, at most 160 px wide; opening it is not a use"`
 }
 
 type ReferenceList struct {
@@ -192,29 +156,16 @@ type ReferenceList struct {
 	Used        int64           `json:"used" doc:"bytes the caller's references take"`
 	MaxAge      int64           `json:"maxAge" doc:"seconds a reference is kept after it was last opened, 0 for no limit"`
 	MaxFileSize int64           `json:"maxFileSize" doc:"bytes"`
-	FigmaToken  bool            `json:"figmaToken" doc:"the server has a Figma token of its own; without one, importing from Figma needs the user's"`
-	FigmaSaved  bool            `json:"figmaSaved" doc:"the caller has a Figma token saved with their account"`
 	Items       []ReferenceView `json:"items"`
 }
 
 func (s *Server) referenceView(m referenceMeta, e *referenceEntry) ReferenceView {
 	v := ReferenceView{
 		ID: m.ID, Name: m.Name, Package: m.Package, ContentType: m.ContentType, Width: m.Width, Height: m.Height,
-		Placement: m.Placement, Ignore: m.Ignore, CreatedAt: m.CreatedAt, LastUsedAt: m.CreatedAt,
-		ImageURL: referencesPath + "/" + m.ID + "/image" + revisionQuery(m.Revision), Figma: m.Figma, Layers: m.Layers,
-		Components: m.Components, Hidden: m.Hidden, Layout: defaultLayout(),
-	}
-	if m.Layout != nil {
-		v.Layout = *m.Layout
-	}
-	if v.Hidden == nil {
-		v.Hidden = []string{}
-	}
-	if v.Ignore == nil {
-		v.Ignore = []Rect{}
+		CreatedAt: m.CreatedAt, LastUsedAt: m.CreatedAt, ImageURL: referencesPath + "/" + m.ID + "/image",
 	}
 	if m.ContentType != svgType || e != nil && e.thumb {
-		v.ThumbURL = referencesPath + "/" + m.ID + "/thumbnail" + revisionQuery(m.Revision)
+		v.ThumbURL = referencesPath + "/" + m.ID + "/thumbnail"
 	}
 	if e != nil {
 		v.Size = e.size
@@ -227,13 +178,6 @@ func (s *Server) referenceView(m referenceMeta, e *referenceEntry) ReferenceView
 		v.ExpiresAt = &at
 	}
 	return v
-}
-
-func revisionQuery(rev int) string {
-	if rev == 0 {
-		return ""
-	}
-	return "?v=" + strconv.Itoa(rev)
 }
 
 func (s *Server) referenceUsage(entries []*referenceEntry) int64 {
@@ -268,18 +212,6 @@ func cleanReferenceName(name string) string {
 	return name
 }
 
-func validRects(rects []Rect) error {
-	if len(rects) > 64 {
-		return fmt.Errorf("%w: at most 64 ignored areas", contract.ErrInvalid)
-	}
-	for _, r := range rects {
-		if r.W <= 0 || r.H <= 0 || r.X+r.W > 1.0001 || r.Y+r.H > 1.0001 {
-			return fmt.Errorf("%w: an ignored area lies outside the image", contract.ErrInvalid)
-		}
-	}
-	return nil
-}
-
 type referenceUploadInput struct {
 	RawBody huma.MultipartFormFiles[struct {
 		File      huma.FormFile `form:"file" contentType:"image/png,image/jpeg,image/webp,image/svg+xml,application/octet-stream" required:"true"`
@@ -296,11 +228,7 @@ type referencePath struct {
 type referenceUpdateInput struct {
 	ID   string `path:"id"`
 	Body struct {
-		Name      string           `json:"name" maxLength:"120"`
-		Placement Placement        `json:"placement"`
-		Ignore    []Rect           `json:"ignore" maxItems:"64"`
-		Hidden    *[]string        `json:"hidden,omitempty" maxItems:"64" doc:"ids of the components to leave out; unchanged when missing"`
-		Layout    *ReferenceLayout `json:"layout,omitempty" doc:"the work area, grid and guides; unchanged when missing"`
+		Name string `json:"name" minLength:"1" maxLength:"120"`
 	}
 }
 
@@ -343,7 +271,7 @@ func (s *Server) uploadReference(ctx context.Context, in *referenceUploadInput) 
 	}
 	m := referenceMeta{
 		ID: newAppDataID(now), Owner: who.User, Name: cmp.Or(name, "Reference"), Package: strings.TrimSpace(form.Package),
-		ContentType: contentType, Width: cfg.Width, Height: cfg.Height, Placement: Placement{Scale: 1}, CreatedAt: now,
+		ContentType: contentType, Width: cfg.Width, Height: cfg.Height, CreatedAt: now,
 	}
 	var thumb []byte
 	if form.Thumbnail.IsSet {
@@ -352,42 +280,24 @@ func (s *Server) uploadReference(ctx context.Context, in *referenceUploadInput) 
 			thumb = b
 		}
 	}
-	return s.saveReference(ctx, m, raw, thumb, nil, nil, 0)
+	return s.saveReference(ctx, m, raw, thumb)
 }
 
-// saveReference stores a new image, or a new revision of one that took
-// previous bytes, with its metadata within the owner's quota.
-func (s *Server) saveReference(ctx context.Context, m referenceMeta, raw, thumb []byte, layers *FigmaLayers, parts [][]byte, previous int64) (ReferenceView, error) {
+// saveReference stores a new image with its metadata within the owner's quota.
+func (s *Server) saveReference(ctx context.Context, m referenceMeta, raw, thumb []byte) (ReferenceView, error) {
 	user := userDir(m.Owner)
 	if quota := s.limits(ctx, m.Owner).ReferencesQuota; quota > 0 {
 		entries, err := s.references.list(ctx, user)
 		if err != nil {
 			return ReferenceView{}, err
 		}
-		added := int64(len(raw))
-		for _, p := range parts {
-			added += int64(len(p))
-		}
-		if s.referenceUsage(entries)-previous+added > quota {
+		if s.referenceUsage(entries)+int64(len(raw)) > quota {
 			return ReferenceView{}, errReferenceQuota
 		}
 	}
 	if err := s.references.store.Put(ctx, s.references.key(user, m.ID, ".img"), bytes.NewReader(raw), int64(len(raw))); err != nil {
 		return ReferenceView{}, err
 	}
-	if m.Revision > 0 {
-		if err := s.references.removeMatching(ctx, user, m.ID, func(ext string) bool { return strings.HasPrefix(ext, "part-") }); err != nil {
-			return ReferenceView{}, err
-		}
-	}
-	size := int64(len(raw))
-	for i, p := range parts {
-		if err := s.references.store.Put(ctx, s.references.key(user, m.ID, partExt(i)), bytes.NewReader(p), int64(len(p))); err != nil {
-			return ReferenceView{}, err
-		}
-		size += int64(len(p))
-	}
-	m.Components = len(parts)
 	if thumb == nil && m.ContentType != svgType {
 		thumb, _ = makeThumbnail(raw)
 	}
@@ -397,22 +307,12 @@ func (s *Server) saveReference(ctx context.Context, m referenceMeta, raw, thumb 
 			thumb = nil
 		}
 	}
-	if layers != nil {
-		if err := writeJSON(ctx, s.references.store, s.references.key(user, m.ID, ".layers"), layers); err != nil {
-			return ReferenceView{}, err
-		}
-		m.Layers = len(layers.Layers)
-	}
 	if err := writeJSON(ctx, s.references.store, s.references.key(user, m.ID, ".json"), m); err != nil {
-		if m.Revision == 0 {
-			_ = s.references.remove(ctx, user, m.ID)
-		}
+		_ = s.references.remove(ctx, user, m.ID)
 		return ReferenceView{}, err
 	}
-	return s.referenceView(m, &referenceEntry{size: size, lastUsed: s.now().UTC(), thumb: thumb != nil}), nil
+	return s.referenceView(m, &referenceEntry{size: int64(len(raw)), lastUsed: s.now().UTC(), thumb: thumb != nil}), nil
 }
-
-func partExt(i int) string { return fmt.Sprintf(".part-%02d", i) }
 
 func (s *Server) sweepReferences(ctx context.Context) {
 	if s.cfg.PixelPerfect.MaxAge <= 0 {
@@ -466,8 +366,6 @@ func (s *Server) registerReferences(api huma.API) {
 		who, _ := auth.FromContext(ctx)
 		cfg := s.cfg.PixelPerfect
 		l.Enabled, l.Quota, l.MaxAge, l.MaxFileSize = true, s.limits(ctx, who.User).ReferencesQuota, int64(cfg.MaxAge/time.Second), int64(cfg.MaxFileSize)
-		ft := s.figmaTokenView(ctx)
-		l.FigmaToken, l.FigmaSaved = ft.Server, ft.Saved
 		user := userDir(who.User)
 		entries, err := s.references.list(ctx, user)
 		if err != nil {
@@ -506,30 +404,14 @@ func (s *Server) registerReferences(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "updateReference", Method: http.MethodPut, Path: referencesPath + "/{id}", Tags: tags,
-		Description: "Renames the reference and stores where it sits over the screen and which areas the comparison skips.",
+		Description: "Renames the reference.",
 	}, func(ctx context.Context, in *referenceUpdateInput) (*out[ReferenceView], error) {
 		m, user, err := s.ownReference(ctx, in.ID)
-		if err == nil {
-			err = validRects(in.Body.Ignore)
-		}
 		if err != nil {
 			return nil, httpError(err)
 		}
 		if name := cleanReferenceName(in.Body.Name); name != "" {
 			m.Name = name
-		}
-		m.Placement, m.Ignore = in.Body.Placement, in.Body.Ignore
-		if in.Body.Hidden != nil {
-			m.Hidden = slices.Compact(slices.Sorted(slices.Values(*in.Body.Hidden)))
-		}
-		if l := in.Body.Layout; l != nil {
-			if err := validLayout(*l); err != nil {
-				return nil, httpError(err)
-			}
-			if l.Guides == nil {
-				l.Guides = []Guide{}
-			}
-			m.Layout = l
 		}
 		if err := writeJSON(ctx, s.references.store, s.references.key(user, m.ID, ".json"), m); err != nil {
 			return nil, httpError(err)
@@ -543,8 +425,6 @@ func (s *Server) registerReferences(api huma.API) {
 		}
 		return &out[ReferenceView]{s.referenceView(m, e)}, nil
 	})
-
-	s.registerFigma(api)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "deleteReference", Method: http.MethodDelete, Path: referencesPath + "/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
@@ -572,7 +452,7 @@ func (s *Server) serveReferenceImage(w http.ResponseWriter, r *http.Request) {
 			s.log.Warn("reference: marking as used failed", "reference", m.ID, "err", err)
 		}
 	}
-	etag := `"` + m.ID + "-" + strconv.Itoa(m.Revision) + `"`
+	etag := `"` + m.ID + `"`
 	h := w.Header()
 	h.Set("ETag", etag)
 	h.Set("Cache-Control", "private, no-cache")
@@ -592,30 +472,6 @@ func (s *Server) serveReferenceImage(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:")
 	}
 	h.Set("Content-Length", strconv.FormatInt(size, 10))
-	_, _ = io.Copy(w, rc)
-}
-
-// serveReferenceComponent sends the picture of one of a Figma reference's
-// components. It doesn't count as a use: the reference's image does.
-func (s *Server) serveReferenceComponent(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	m, user, err := s.ownReference(ctx, r.PathValue("id"))
-	n, nerr := strconv.Atoi(r.PathValue("n"))
-	if err != nil || nerr != nil || n < 0 || n >= m.Components {
-		http.NotFound(w, r)
-		return
-	}
-	rc, size, err := s.references.store.Get(ctx, s.references.key(user, m.ID, partExt(n)))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	defer rc.Close()
-	h := w.Header()
-	h.Set("Content-Type", "image/png")
-	h.Set("Content-Length", strconv.FormatInt(size, 10))
-	h.Set("Cache-Control", "private, max-age=31536000, immutable")
-	h.Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, rc)
 }
 

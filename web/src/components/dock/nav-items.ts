@@ -44,7 +44,7 @@ export function useNavItems() {
       id: "pixel-perfect",
       to: "/pixel-perfect",
       label: "Pixel perfect",
-      tip: "Pixel perfect: references and Figma",
+      tip: "Pixel perfect: your reference images",
       icon: FrameIcon,
     })
   if (recordings.data?.enabled)

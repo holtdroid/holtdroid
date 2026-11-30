@@ -14,9 +14,9 @@ import type { Issue } from "@/lib/recording/lanes"
 import { type PlayerView, type ToolTab, toolTabs } from "@/lib/recording/link"
 import type { At } from "@/lib/recording/timeline"
 import type { Player } from "@/lib/recording/player"
-import { PixelPerfectPanel } from "@/components/session/pixel-perfect/panel"
-import type { PixelTarget } from "@/components/session/pixel-perfect/source"
-import type { PixelPerfect } from "@/components/session/pixel-perfect/state"
+import type { PixelFrame } from "@/api/client"
+import { type FramesTarget, RecordingFrames } from "@/components/session/pixel-perfect/recording-frames"
+import type { RecordingFiles } from "@/lib/recording/files"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 
@@ -64,11 +64,11 @@ export function RecordingTools({
   clocks: Clocks
   view: PlayerView
   onView: (patch: PlayerView) => void
-  /** Pixel perfect over the recording, when the viewer has references. */
-  pixel?: { pp: PixelPerfect; target: PixelTarget }
+  /** The Pixel perfect comparisons saved into the recording. */
+  pixel: { frames: PixelFrame[]; files: RecordingFiles; recording?: string; target: FramesTarget }
   issues: Issue[]
 }) {
-  const tab = view.tab === "pixel-perfect" && !pixel ? "findings" : (view.tab ?? "findings")
+  const tab = view.tab ?? "findings"
   const pick = (t: Tab) => {
     onView({ tab: t })
     try {
@@ -116,7 +116,7 @@ export function RecordingTools({
       alert: queries.filter((e) => e.v.query?.result === "failed").length,
     })
   }
-  if (pixel) tabs.push({ id: "pixel-perfect", label: "Pixel perfect" })
+  tabs.push({ id: "pixel-perfect", label: "Pixel perfect", count: pixel.frames.length || undefined })
   if (conns.length > 0) {
     tabs.push({
       id: "routes",
@@ -133,7 +133,7 @@ export function RecordingTools({
           <div className="flex min-h-0 flex-1 flex-col">
             {tab === "findings" && <IssuesView issues={issues} log={log} time={time} onSeek={seek} onView={onView} />}
             {tab === "logcat" && <LogcatView player={player} time={time} />}
-            {pixel && tab === "pixel-perfect" && <PixelPerfectPanel pp={pixel.pp} target={pixel.target} active />}
+            {tab === "pixel-perfect" && <RecordingFrames {...pixel} onSeek={seek} />}
             {tab === "network" && (
               <NetworkView
                 log={log}

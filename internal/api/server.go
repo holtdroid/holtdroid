@@ -57,7 +57,6 @@ type Server struct {
 	ui             fs.FS
 	lookupHost     func(ctx context.Context, host string) ([]string, error)
 	sshHTTP        *http.Client
-	figmaHTTP      *http.Client
 	webdriverHTTP  *http.Client
 	drivers        chromedrivers
 	scripts        *scriptStore
@@ -108,7 +107,6 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 		now:            time.Now,
 		lookupHost:     net.DefaultResolver.LookupHost,
 		sshHTTP:        &http.Client{Timeout: 10 * time.Second, Transport: telemetry.Transport(nil)},
-		figmaHTTP:      &http.Client{Timeout: 2 * time.Minute, Transport: telemetry.Transport(nil)},
 		webdriverHTTP:  &http.Client{Timeout: 2 * time.Minute, Transport: telemetry.Transport(nil)},
 		launches:       newLaunches(),
 		queue:          newLaunchQueue(2 * time.Second),
@@ -374,7 +372,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/recordings/{id}/export", s.serveRecordingExport)
 	mux.HandleFunc("GET "+referencesPath+"/{id}/image", s.serveReferenceImage)
 	mux.HandleFunc("GET "+referencesPath+"/{id}/thumbnail", s.serveReferenceThumbnail)
-	mux.HandleFunc("GET "+referencesPath+"/{id}/components/{n}", s.serveReferenceComponent)
 	mux.HandleFunc("GET /api/v1/shared/{token}/files/{file}", s.serveRecordingFile)
 	mux.HandleFunc("GET /api/v1/shared/{token}/logcat.txt", s.serveRecordingLogcat)
 	mux.HandleFunc("GET /api/v1/shared/{token}/logcat.log", s.serveRecordingLogcat)

@@ -223,25 +223,15 @@ deployment"):
   the player shows them in tabs next to logcat, and the video download no
   longer has logcat. Tested with a fake CDP server and the fake provider;
   not yet tried against a real WebView.
-- Pixel perfect (decisions #106, #109, Phase 4.13): a tab next to DevTools with
+- Pixel perfect (decisions #106, #109, #201, Phase 4.13): a tab next to DevTools with
   per-user reference images (SVG, PNG, JPEG, WebP; small thumbnails for the list) in storage (1 GiB, deleted after 30 days
-  unused), an overlay over the screen (opacity, difference, invert, drag),
-  freeze frame, differences found in the browser (regions with guesses,
-  video skipped by motion, ignored areas), the views of image diffs and a
-  PNG report. In WebViews, behind an experimental switch that is off by
-  default (decision #107), differences name their element
-  with selector, CSS shift and styles and highlight it on the device, and
-  video, canvas and frames are skipped. Native views read with uiautomator
-  name differences everywhere else (decision #138), and frames imported from
-  Figma by link bring their layers, so a difference names the layer and how
-  far its view is off in dp (decision #139). Covered by api, agent and web
-  unit tests against fakes; not yet tried on a redroid session or against
-  the real Figma API. Figma tokens are saved encrypted with the account
-  (decision #141); the Pixel perfect page manages references, the token and
-  the tab's defaults. Frames import as PNG 4× with up to 20 components that
-  can be hidden, the frame redrawn without them (decision #145). The tab has
-  a toolbar and Layout / Components / Differences tabs, a work area in dp
-  with column and baseline grids and guides, and presets (decision #147).
+  unused). It shows a screenshot about once a second (Pause keeps one) with the reference fitted over it inside a
+  padding that starts as the status and navigation bars (`GET /v1/device/insets`, `dumpsys window`), opacity and
+  difference/invert blends, a loupe, hand-drawn marked areas and a large PNG export. While recording, Save to
+  recording keeps the comparison with the recording, whose player lists such frames on its Pixel perfect tab.
+  Figma imports and tokens, the overlay over the device, the work area, automatic differences and comparisons at
+  the playhead were removed. Covered by api, agent (the `dumpsys window` parser against a redroid dump) and web unit
+  tests; not yet tried on the live deployment.
 - Session load (decision #40), shown in the cards next to the phone since
   decision #94: the app card has fps, jank and CPU/PSS per process, the
   device card the device, storage, temperatures and the session Pod's

@@ -443,6 +443,22 @@ type UIHierarchy struct {
 	Nodes    []UINode `json:"nodes" doc:"depth first"`
 }
 
+// SystemBars are the insets of the status and navigation bars of each
+// display, read from the window manager.
+type SystemBars struct {
+	Displays []DisplayBars `json:"displays" doc:"the default display first"`
+}
+
+type DisplayBars struct {
+	ID     int `json:"id" doc:"the display's id; -1 when the window manager didn't say"`
+	Width  int `json:"width" doc:"device pixels in the current rotation"`
+	Height int `json:"height"`
+	Top    int `json:"top" doc:"device pixels the bars cover from this edge"`
+	Right  int `json:"right"`
+	Bottom int `json:"bottom"`
+	Left   int `json:"left"`
+}
+
 type UINode struct {
 	Parent      int    `json:"parent" doc:"index of the parent in nodes, -1 for a window's root"`
 	Class       string `json:"class"`

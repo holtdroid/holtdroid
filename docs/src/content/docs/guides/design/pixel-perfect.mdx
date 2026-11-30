@@ -1,6 +1,6 @@
 ---
 title: Compare the screen with the design mockup
-description: Lay a Figma mockup over the phone screen, let Holtdroid find every difference and send the designer a report.
+description: Lay a mockup over a picture of the phone screen, mark what is off and send the designer one picture with everything.
 sidebar:
   order: 1
 tableOfContents: false
@@ -9,38 +9,39 @@ tableOfContents: false
 import Guide from "../../../../components/Guide.astro"
 import Hint from "../../../../components/Hint.astro"
 
-**Why:** “the button looks a bit off” is hard to argue about. Laying the mockup over the real screen shows exactly
-what is off and by how many pixels, and the report settles it.
+**Why:** “the button looks a bit off” is hard to argue about. The mockup over a real picture of the screen shows
+exactly what is off and by how many pixels, and one exported picture settles it.
 
 <Guide id="pixel-perfect" />
 
 ## What happens
 
-1. Open the <Hint to="tab-pixel-perfect" step={1}>Pixel perfect</Hint> tab next to DevTools.
-2. <Hint to="pp-drop" step={2}>Add the mockup</Hint>: drop an image, choose a file or paste it with Cmd+V (Ctrl+V). It becomes a <Hint to="pp-ref" step={3}>reference</Hint>
-   and lies over the <Hint to="phone" step={4}>screen</Hint>.
-3. Use <Hint to="pp-opacity" step={5}>Opacity</Hint> to see more of the app or more of the design.
-4. Press <Hint to="pp-compare" step={6}>Find differences</Hint>. Each one gets a <Hint to="pp-item-0" step={7}>plain explanation</Hint>: shifted, another colour, missing.
-5. Click a difference to <Hint to="pp-issue-1" step={8}>find it on the screen</Hint>.
-6. <Hint to="pp-export" step={10}>Export report</Hint>
-   saves a picture to attach to the task.
+1. Open the <Hint to="tab-pixel-perfect" step={1}>Pixel perfect</Hint> tab next to DevTools. It takes a picture of the
+   screen every second.
+2. <Hint to="pp-drop" step={2}>Add the mockup</Hint>: paste it with Cmd+V (Ctrl+V), drop a file or pick one you added
+   before. It becomes a <Hint to="pp-ref" step={3}>reference</Hint>.
+3. It lies over the <Hint to="pp-view" step={4}>picture</Hint>, fitted between the system bars. The
+   <Hint to="pp-padding" step={5}>padding</Hint> shows what is left out.
+4. Use <Hint to="pp-opacity" step={6}>Opacity</Hint> and the blend to see more of the app or more of the design.
+5. <Hint to="pp-pause" step={7}>Pause</Hint> keeps the current picture.
+6. Drag over the picture to <Hint to="pp-view" step={8}>mark a problem</Hint>; the
+   <Hint to="pp-loupe" step={9}>loupe</Hint> shows every pixel.
+7. <Hint to="pp-save" step={10}>Save to recording</Hint> keeps the comparison with the session's recording, and
+   <Hint to="pp-export" step={11}>Export</Hint> draws one large picture to attach to the task.
 
 ## Good to know
 
 - From Figma, SVG is the best format: select the frame and **Copy as → Copy as SVG**, then paste it into the tab. It
-  stays sharp at any size. Keep the frame the size of the phone screen in dp (for example 360 × 800). If a frame
-  can't be SVG, export PNG at 3×.
+  stays sharp at any size. If a frame can't be SVG, export PNG at 3×.
+- The mockup is never stretched: it is as large as fits between the paddings and centred. **Width** fills the width
+  from the top instead, for a mockup taller than the screen.
 - References belong to you, not to the session: they are there in every session, the current app's first.
-- The phone keeps working under the mockup: taps go through it.
-- Something on the screen is gone in a second (a toast, an animation)? **Freeze** keeps the current picture so you
-  can compare it calmly.
-- A blend called **Difference** turns matching pixels black and lights up what is off: a quick check by eye.
+- Nothing is drawn over the phone itself: it keeps working as usual while you compare in the tab.
 
 ## If it doesn't work
 
-- **The mockup is blurry or the wrong size**: it was probably a PNG at 1×. Use SVG, or PNG at 3×.
-- **Everything is a difference**: the mockup isn't lined up. Turn on **Move**, drag it into place, then compare again.
-- **A video or map always differs**: hide that part of the mockup or skip that area of the screen in the tab, so it
-  isn't compared.
+- **The mockup is blurry**: it was probably a PNG at 1×. Use SVG, or PNG at 3×.
+- **The mockup is shifted down**: it already has a status bar. Set the top padding to 0.
+- **Save to recording is greyed out**: the session isn't recording. Start the recording first.
 
 More details: [Pixel perfect](/session-tools/pixel-perfect/).

@@ -353,7 +353,7 @@ export interface paths {
         /** @description Replace a user's name, email, role (empty: waiting for approval) and own limits (null: role default). A technical account ignores the email and can't wait for approval. */
         put: operations["updateUser"];
         post?: never;
-        /** @description Delete a user, their passkeys, access tokens and Figma token; they are signed out on their next request. Their devices keep running until reaped. */
+        /** @description Delete a user, their passkeys and access tokens; they are signed out on their next request. Their devices keep running until reaped. */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
@@ -968,59 +968,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/pixel-perfect/figma": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Adds a Figma frame as a reference: its picture and its layers with their boxes, colours, fonts and auto layout spacing. Fails with 507 over the caller's quota. */
-        post: operations["importFigmaReference"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/pixel-perfect/figma-token": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Whether the caller has a Figma token with their account and where the UI should keep one. Never returns the token. */
-        get: operations["getFigmaToken"];
-        /** @description Checks a Figma personal access token with Figma (GET /v1/me) and, where storage is account, keeps it encrypted with the caller's account. With browser storage it is only checked. */
-        put: operations["putFigmaToken"];
-        post?: never;
-        delete: operations["deleteFigmaToken"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/pixel-perfect/presets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description The caller's saved work areas with their grids and guides, for any reference and device. */
-        get: operations["getLayoutPresets"];
-        /** @description Replaces the caller's saved work areas. */
-        put: operations["putLayoutPresets"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/pixel-perfect/{id}": {
         parameters: {
             query?: never;
@@ -1029,44 +976,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Renames the reference and stores where it sits over the screen and which areas the comparison skips. */
+        /** @description Renames the reference. */
         put: operations["updateReference"];
         post?: never;
         delete: operations["deleteReference"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/pixel-perfect/{id}/figma": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Fetches the reference's Figma frame again, keeping where it sits and the ignored areas. */
-        post: operations["refreshFigmaReference"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/pixel-perfect/{id}/layers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description The design layers of a reference imported from Figma. */
-        get: operations["referenceLayers"];
-        put?: never;
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1201,6 +1114,22 @@ export interface paths {
         put: operations["renameRecording"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recordings/{id}/pixel-perfect/{frame}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deletePixelFrame"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1420,6 +1349,23 @@ export interface paths {
         put?: never;
         /** @description Puts a marker on the session's recording at this moment, by the agent's own clock. */
         post: operations["addSessionMarker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{provider}/{id}/recording/pixel-perfect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Saves a Pixel perfect comparison into the session's running recording at this moment. 422 when nothing is being recorded. */
+        post: operations["addPixelFrame"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2730,146 +2676,6 @@ export interface components {
              */
             type: string;
         };
-        FigmaComponent: {
-            /** Format: double */
-            h: number;
-            id: string;
-            /**
-             * Format: int64
-             * @description its index in layers, -1 when it isn't listed
-             */
-            layer: number;
-            /** @description looks like live content (an image or video fill, or a name like video, player, camera, map), which the app shows differently every time */
-            live?: boolean;
-            name: string;
-            type: string;
-            /** @description its picture, a PNG at the frame's scale */
-            url: string;
-            /** Format: double */
-            w: number;
-            /**
-             * Format: double
-             * @description where its picture goes, in the frame's units: its rendered bounds, shadows included
-             */
-            x: number;
-            /** Format: double */
-            y: number;
-        };
-        FigmaFont: {
-            family: string;
-            /** Format: double */
-            letterSpacing?: number;
-            /**
-             * Format: double
-             * @description in the frame's units
-             */
-            lineHeight?: number;
-            /** Format: double */
-            size: number;
-            /** Format: double */
-            weight?: number;
-        };
-        FigmaImportInputBody: {
-            /** @description defaults to the frame's name */
-            name?: string;
-            package?: string;
-            /** @description a Figma personal access token kept in the browser; when empty, the one saved with the caller's account, then the server's pixelPerfect.figma.token. Used for this request only */
-            token?: string;
-            /** @description a link to a frame: Copy link to selection in Figma */
-            url: string;
-        };
-        FigmaLayer: {
-            /** @description the top solid fill, #rrggbb or #rrggbbaa */
-            fill?: string;
-            font?: components["schemas"]["FigmaFont"];
-            /**
-             * Format: double
-             * @description auto layout: space between items
-             */
-            gap?: number;
-            /** Format: double */
-            h: number;
-            id: string;
-            name: string;
-            /**
-             * Format: double
-             * @description set when below 1
-             */
-            opacity?: number;
-            /** @description auto layout: top, right, bottom, left */
-            padding?: number[];
-            /**
-             * Format: int64
-             * @description index in layers, -1 under the frame
-             */
-            parent: number;
-            /** @description one value, or top left, top right, bottom right, bottom left */
-            radius?: number[];
-            stroke?: string;
-            /** Format: double */
-            strokeWeight?: number;
-            text?: string;
-            type: string;
-            /** Format: double */
-            w: number;
-            /** Format: double */
-            x: number;
-            /** Format: double */
-            y: number;
-        };
-        FigmaLayers: {
-            /** @description the frame's own fill, #rrggbb or #rrggbbaa; empty for none */
-            background?: string;
-            components: components["schemas"]["FigmaComponent"][];
-            /** @description the frame can be redrawn from its components; false when its fill isn't plain colour or a mask spans them */
-            composable: boolean;
-            /** Format: double */
-            height: number;
-            /** @description depth first, the frame itself left out */
-            layers: components["schemas"]["FigmaLayer"][];
-            /**
-             * Format: double
-             * @description pixels per frame unit of the components' pictures
-             */
-            scale: number;
-            /** Format: double */
-            width: number;
-        };
-        FigmaRefreshInputBody: {
-            token?: string;
-        };
-        FigmaSource: {
-            fileKey: string;
-            nodeId: string;
-            /**
-             * Format: double
-             * @description pixels per frame unit of the PNG and the components
-             */
-            scale?: number;
-            /** Format: date-time */
-            syncedAt: string;
-            url: string;
-        };
-        FigmaTokenPutBody: {
-            token: string;
-        };
-        FigmaTokenView: {
-            /** @description the Figma account the token belongs to */
-            handle?: string;
-            /** @description the token's last four characters */
-            hint?: string;
-            /** @description the server keeps a token for the caller */
-            saved: boolean;
-            /** @description the server has a token of its own for everyone (pixelPerfect.figma.token) */
-            server: boolean;
-            /**
-             * @description account: the server keeps the caller's token, encrypted; browser: the database is in memory or auth.sessionKey isn't set, so the UI keeps it in the browser
-             * @enum {string}
-             */
-            storage: "account" | "browser";
-            /** Format: date-time */
-            updatedAt?: string;
-        };
         GeoPoint: {
             /** Format: double */
             latitude: number;
@@ -2907,34 +2713,6 @@ export interface components {
              * @description metres covered in the current pass
              */
             travelled: number;
-        };
-        Grid: {
-            /**
-             * Format: double
-             * @description rows every so many dp, 0 for none
-             */
-            baseline: number;
-            /**
-             * Format: int64
-             * @description 0 for no column grid
-             */
-            columns: number;
-            /** Format: double */
-            gutter: number;
-            /** Format: double */
-            margin: number;
-        };
-        Guide: {
-            /**
-             * @description x: a vertical line at pos from the area's left edge; y: a horizontal one from its top
-             * @enum {string}
-             */
-            axis: "x" | "y";
-            /**
-             * Format: double
-             * @description dp
-             */
-            pos: number;
         };
         HeartbeatInputBody: {
             /** @description The user interacted with the session page since the last heartbeat */
@@ -3033,16 +2811,6 @@ export interface components {
             picture?: string;
             user: string;
         };
-        Insets: {
-            /** Format: double */
-            bottom: number;
-            /** Format: double */
-            left: number;
-            /** Format: double */
-            right: number;
-            /** Format: double */
-            top: number;
-        };
         InstallInputBody: {
             artifactId: string;
             /** @description Install over the current build, upgrade or downgrade, keeping the app's data; otherwise uninstall it first */
@@ -3114,16 +2882,6 @@ export interface components {
         };
         KeepInputBody: {
             keep: boolean;
-        };
-        LayoutPreset: {
-            area: components["schemas"]["WorkArea"];
-            grid: components["schemas"]["Grid"];
-            guides: components["schemas"]["Guide"][];
-            id: string;
-            name: string;
-        };
-        LayoutPresets: {
-            items: components["schemas"]["LayoutPreset"][];
         };
         LocalPort: {
             /** Format: int64 */
@@ -3510,21 +3268,59 @@ export interface components {
         PinAppInputBody: {
             pinned: boolean;
         };
-        Placement: {
+        PixelFrame: {
+            /** @enum {string} */
+            blend: "normal" | "difference" | "invert";
             /**
-             * Format: double
-             * @description 1 fits the image to the screen's width without overflowing its height
+             * @description how the padding is drawn
+             * @enum {string}
              */
-            scale: number;
+            color: "blue" | "red";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            height: number;
+            id: string;
+            /** @description areas marked as problems */
+            marks: components["schemas"]["PixelMark"][];
+            /** @description the reference's name */
+            name: string;
+            /** Format: double */
+            opacity: number;
+            /** @description pixels kept clear of the reference along each edge */
+            padding: components["schemas"]["PixelInsets"];
+            referenceUrl?: string;
+            screenUrl?: string;
             /**
-             * Format: double
-             * @description shift right in the image's own pixels
+             * Format: int64
+             * @description milliseconds since the recording started
              */
+            t: number;
+            /**
+             * Format: int64
+             * @description pixels of both pictures
+             */
+            width: number;
+        };
+        PixelInsets: {
+            /** Format: int64 */
+            bottom: number;
+            /** Format: int64 */
+            left: number;
+            /** Format: int64 */
+            right: number;
+            /** Format: int64 */
+            top: number;
+        };
+        PixelMark: {
+            /** Format: int64 */
+            h: number;
+            note?: string;
+            /** Format: int64 */
+            w: number;
+            /** Format: int64 */
             x: number;
-            /**
-             * Format: double
-             * @description shift down in the image's own pixels
-             */
+            /** Format: int64 */
             y: number;
         };
         ProcessLoad: {
@@ -3594,6 +3390,8 @@ export interface components {
             manifest?: components["schemas"]["RecordingManifest"];
             /** @description pins on the timeline */
             markers: components["schemas"]["RecordingMarker"][];
+            /** @description Pixel perfect comparisons saved during the recording */
+            pixel: components["schemas"]["PixelFrame"][];
             recording: components["schemas"]["RecordingView"];
             /** @description opened through a share link */
             shared: boolean;
@@ -3819,33 +3617,8 @@ export interface components {
             /** @description shown only once */
             link: string;
         };
-        Rect: {
-            /** Format: double */
-            h: number;
-            /** Format: double */
-            w: number;
-            /**
-             * Format: double
-             * @description left edge as a fraction of the image width
-             */
-            x: number;
-            /**
-             * Format: double
-             * @description top edge as a fraction of the image height
-             */
-            y: number;
-        };
-        ReferenceLayout: {
-            area: components["schemas"]["WorkArea"];
-            grid: components["schemas"]["Grid"];
-            guides: components["schemas"]["Guide"][];
-        };
         ReferenceList: {
             enabled: boolean;
-            /** @description the caller has a Figma token saved with their account */
-            figmaSaved: boolean;
-            /** @description the server has a Figma token of its own; without one, importing from Figma needs the user's */
-            figmaToken: boolean;
             items: components["schemas"]["ReferenceView"][];
             /**
              * Format: int64
@@ -3869,20 +3642,9 @@ export interface components {
             used: number;
         };
         ReferenceUpdateInputBody: {
-            /** @description ids of the components to leave out; unchanged when missing */
-            hidden?: string[];
-            ignore: components["schemas"]["Rect"][];
-            /** @description the work area, grid and guides; unchanged when missing */
-            layout?: components["schemas"]["ReferenceLayout"];
             name: string;
-            placement: components["schemas"]["Placement"];
         };
         ReferenceView: {
-            /**
-             * Format: int64
-             * @description parts of a Figma frame that can be hidden (listed with the layers)
-             */
-            components: number;
             contentType: string;
             /** Format: date-time */
             createdAt: string;
@@ -3891,30 +3653,16 @@ export interface components {
              * @description deleted then unless it is opened again
              */
             expiresAt?: string;
-            /** @description the Figma frame it was imported from */
-            figma?: components["schemas"]["FigmaSource"];
             /** Format: int64 */
             height: number;
-            /** @description ids of the components left out of the reference */
-            hidden: string[];
             id: string;
-            /** @description areas the comparison skips, such as a video under the interface */
-            ignore: components["schemas"]["Rect"][];
             /** @description opening it counts as a use */
             imageUrl: string;
             /** Format: date-time */
             lastUsedAt: string;
-            /**
-             * Format: int64
-             * @description design layers stored with it (GET …/layers); 0 for an image added by hand
-             */
-            layers: number;
-            /** @description the work area it is laid out in, with its grid and guides */
-            layout: components["schemas"]["ReferenceLayout"];
             name: string;
             /** @description the app it was added for */
             package?: string;
-            placement: components["schemas"]["Placement"];
             /**
              * Format: int64
              * @description bytes
@@ -4354,15 +4102,6 @@ export interface components {
             size: number;
             title: string;
             version: string;
-        };
-        WorkArea: {
-            box: components["schemas"]["Rect"];
-            insets: components["schemas"]["Insets"];
-            /**
-             * @description screen: all of it; insets: the screen less these dp; box: a rectangle as fractions of the screen
-             * @enum {string}
-             */
-            kind: "screen" | "insets" | "box";
         };
     };
     responses: never;
@@ -6713,190 +6452,6 @@ export interface operations {
             };
         };
     };
-    importFigmaReference: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FigmaImportInputBody"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReferenceView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    getFigmaToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FigmaTokenView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    putFigmaToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FigmaTokenPutBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FigmaTokenView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    deleteFigmaToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    getLayoutPresets: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LayoutPresets"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    putLayoutPresets: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LayoutPresets"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LayoutPresets"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     updateReference: {
         parameters: {
             query?: never;
@@ -6949,72 +6504,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    refreshFigmaReference: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FigmaRefreshInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReferenceView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    referenceLayers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FigmaLayers"];
-                };
             };
             /** @description Error */
             default: {
@@ -7300,6 +6789,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RecordingView"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deletePixelFrame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                frame: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -7946,6 +7465,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionMarker"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    addPixelFrame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** @description a PixelFrame as JSON; id, t and createdAt are set by the server */
+                    frame: string;
+                    /**
+                     * Format: binary
+                     * @description the reference laid out over a picture of the screen's size, transparent around it
+                     */
+                    reference: string;
+                    /**
+                     * Format: binary
+                     * @description the screen as compared
+                     */
+                    screen: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PixelFrame"];
                 };
             };
             /** @description Error */

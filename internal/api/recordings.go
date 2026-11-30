@@ -298,7 +298,7 @@ func (r *recordingStore) remove(ctx context.Context, ref recordingRef) error {
 			return err
 		}
 	}
-	for _, ext := range []string{".share", ".keep", ".markers.json", ".state.json", ".json"} {
+	for _, ext := range []string{".share", ".keep", ".markers.json", ".pixel.json", ".state.json", ".json"} {
 		if err := r.store.Delete(ctx, r.metaKey(ref, ext)); err != nil && !errors.Is(err, storage.ErrNotExist) {
 			return err
 		}
@@ -546,7 +546,7 @@ func (s *Server) dropIfTooShort(ctx context.Context, ref recordingRef, duration 
 	if min <= 0 || time.Duration(duration)*time.Millisecond >= min {
 		return false
 	}
-	if s.recordings.exists(ctx, s.recordings.metaKey(ref, ".keep")) || len(s.recordings.markers(ctx, ref)) > 0 {
+	if s.recordings.exists(ctx, s.recordings.metaKey(ref, ".keep")) || len(s.recordings.markers(ctx, ref)) > 0 || len(s.recordings.pixelFrames(ctx, ref)) > 0 {
 		return false
 	}
 	if err := s.recordings.remove(context.WithoutCancel(ctx), ref); err != nil {
@@ -700,6 +700,7 @@ type RecordingList struct {
 type RecordingDetail struct {
 	Recording RecordingView               `json:"recording"`
 	Markers   []RecordingMarker           `json:"markers" doc:"pins on the timeline"`
+	Pixel     []PixelFrame                `json:"pixel" doc:"Pixel perfect comparisons saved during the recording"`
 	Manifest  *contract.RecordingManifest `json:"manifest,omitempty" doc:"absent until the agent uploads its first one"`
 	Shared    bool                        `json:"shared" doc:"opened through a share link"`
 }
@@ -789,6 +790,7 @@ func (s *Server) sharedRecording(ctx context.Context, token string) (*recordingE
 
 func (s *Server) recordingDetail(ctx context.Context, e *recordingEntry, base string, shared bool) RecordingDetail {
 	d := RecordingDetail{Recording: s.recordingView(ctx, e, base), Markers: s.recordings.markers(ctx, e.ref), Shared: shared}
+	d.Pixel = pixelFrameViews(s.recordings.pixelFrames(ctx, e.ref), d.Recording.FilesURL)
 	if shared {
 		d.Recording.Share, d.Recording.Provider, d.Recording.Session = nil, "", ""
 	}
@@ -973,6 +975,7 @@ func (s *Server) registerRecordings(api huma.API) {
 	})
 
 	s.registerMarkers(api)
+	s.registerPixelFrames(api)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "renameRecording", Method: http.MethodPut, Path: "/api/v1/recordings/{id}/name", Tags: tags,
@@ -1146,7 +1149,7 @@ func (s *Server) serveRecordingFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("file")
-	if name != "icon.png" && !contract.RecordingFile(name) {
+	if name != "icon.png" && !contract.RecordingFile(name) && !pixelFile.MatchString(name) {
 		http.NotFound(w, r)
 		return
 	}
@@ -1166,7 +1169,7 @@ func (s *Server) serveRecordingFile(w http.ResponseWriter, r *http.Request) {
 	case name == "thumb.jpg":
 		h.Set("Content-Type", "image/jpeg")
 		h.Set("Cache-Control", "private, max-age=60")
-	case name == "icon.png":
+	case name == "icon.png", pixelFile.MatchString(name):
 		h.Set("Content-Type", "image/png")
 		h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	case strings.HasSuffix(name, ".gz"):

@@ -27,9 +27,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
-import { useReferences } from "@/api/queries"
 import { AccessTokensSection } from "@/components/access-tokens"
-import { FigmaTokenSection } from "@/components/figma-token"
 import { ListPanel, PageHeader, Panel, SectionLabel } from "@/components/page"
 import { UserAvatar } from "@/components/user-avatar"
 import { useNow } from "@/hooks/use-now"
@@ -37,7 +35,6 @@ import { formatBytes, formatRelative, formatSpan } from "@/lib/format"
 
 export function AccountPage() {
   const account = useAccount()
-  const references = useReferences()
   const now = useNow(30_000)
   const data = account.data
   const user = data?.user
@@ -47,7 +44,7 @@ export function AccountPage() {
       <div className="mx-auto grid max-w-3xl content-start gap-6 p-4 lg:px-8 lg:py-7">
         <PageHeader
           title="Account"
-          description="Your profile, the passkeys you sign in with, access tokens for tests and your Figma token."
+          description="Your profile, the passkeys you sign in with, and access tokens for tests."
         />
         {account.isError && (
           <Alert variant="destructive">
@@ -96,20 +93,6 @@ export function AccountPage() {
               </p>
             </section>
             <AccessTokensSection now={now} />
-            {references.data?.enabled && (
-              <section className="grid gap-3">
-                <div className="grid gap-1">
-                  <SectionLabel>Figma</SectionLabel>
-                  <p className="text-muted-foreground text-sm">
-                    A personal access token lets you import frames from Figma into the Pixel perfect tab, with their
-                    layers.
-                  </p>
-                </div>
-                <Panel className="p-5">
-                  <FigmaTokenSection />
-                </Panel>
-              </section>
-            )}
           </>
         )}
       </div>

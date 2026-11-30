@@ -3309,6 +3309,8 @@ for. The api doesn't check that an image decodes beyond its header.
 
 ## 107. Pixel perfect reads WebView pages through their own DevTools connection
 
+**Status:** superseded by #201.
+
 Extends #106.
 
 **Context.** Differences found by pixels say where, not what: "a box at
@@ -4145,6 +4147,8 @@ launch. A package may sit under one location only (validated).
 
 ## 138. Pixel perfect names differences by native views, read with uiautomator
 
+**Status:** superseded by #201 for Pixel perfect; `GET /v1/device/ui` stays.
+
 Extends #106 and #107.
 
 **Context.** #107 ties a difference to its element only inside a WebView.
@@ -4180,6 +4184,8 @@ test framework using it at the same moment (Appium, Espresso's UiDevice)
 can fail that call.
 
 ## 139. Pixel perfect imports frames from Figma with their layers
+
+**Status:** superseded by #201.
 
 Extends #106 and #109.
 
@@ -4244,6 +4250,8 @@ lean on the one before, so each 10 s segment, decoded by itself, starts
 with one frame of decoder warm-up.
 
 ## 141. Figma tokens are kept with the account, encrypted
+
+**Status:** superseded by #201.
 
 Extends #139.
 
@@ -4349,6 +4357,8 @@ The choice is per browser, not per account.
 
 ## 145. Figma frames come as PNG with components that can be hidden
 
+**Status:** superseded by #201.
+
 Extends #139.
 
 **Context.** Figma's SVG export turns corner smoothing (iOS-style
@@ -4440,6 +4450,8 @@ Android 15's `virtual_camera` is in the status).
 
 ## 147. Pixel perfect lays references out in a work area, with grids and guides
 
+**Status:** superseded by #201.
+
 Extends #106.
 
 **Context.** The reference always filled the whole screen's width, while
@@ -4480,6 +4492,8 @@ references laid out with it.
 
 ## 148. Figma frames are always imported as PNG
 
+**Status:** superseded by #201.
+
 Supersedes the SVG option of #139 and #145.
 
 **Context.** Since #145 components are rendered as PNG and the frame is
@@ -4496,6 +4510,8 @@ instead of drawn at it, a pixel or two at most, which the comparison's
 anti-aliasing tolerance absorbs.
 
 ## 149. Figma components follow what the design means as one thing
+
+**Status:** superseded by #201.
 
 Refines #145.
 
@@ -4605,6 +4621,8 @@ moved since the recording is shown where it is now. The tab exists only
 where a sidecar reports connections; sessions without a VPN have none.
 
 ## 152. Pixel perfect works on recordings
+
+**Status:** superseded by #201.
 
 Extends #96 and #106.
 
@@ -6024,3 +6042,44 @@ meant recreating a table that three others reference with `ON DELETE
 CASCADE`; storing the id keeps the migration a single `ADD COLUMN`. A
 technical admin token can manage users through the API, which is what an
 admin role means. The CLI still creates only people.
+
+## 201. Pixel perfect compares pictures of the screen, without Figma or automatic differences
+
+**Status:** accepted. Supersedes #107, #138 (for Pixel perfect; `GET /v1/device/ui` stays for other clients), #139,
+#141, #145, #147, #148, #149 and #152, and the overlay, freeze frame, ignored areas and comparison of #106.
+
+**Context.** Pixel perfect had grown into an overlay over the live screen, Figma imports with layers and components,
+tokens kept with the account, a work area with grids, guides and presets, automatic differences named by WebView
+elements, native views and Figma layers, and comparisons on recordings. Testers used little of it: what they did was
+lay a mockup over the screen, look closely, and send the designer a picture. The automatic differences were noisy
+on real apps, and each part had its own failure modes and settings.
+
+**Decision.**
+
+- **The tab shows a picture, not an overlay**: about once a second while it is shown, a lossless screenshot from
+  the agent, with the reference drawn over it on a canvas. Nothing is drawn over the device's screen. **Pause** keeps
+  the picture. Opacity, the three blends (normal, difference, invert) and a loupe (10×, pixel grid, coordinates,
+  colour) are the ways to look.
+- **The reference is fitted, never placed**: as large as fits inside the padding, centred, or filling the width
+  from the top. There is no moving or scaling, so a reference has no placement to save.
+- **Padding instead of a work area**: four edges in device pixels, drawn as translucent hatched bands, blue or red.
+  It starts as the status and navigation bars, which a new agent endpoint `GET /v1/device/insets` reads from
+  `dumpsys window` (`InsetsSource` lines with `visible=true`, per display, the default display first). The browser
+  takes the display whose shape matches the screenshot.
+- **Marked areas instead of found differences**: rectangles drawn by hand, moved, resized, deleted and noted. They
+  live in the browser until saved with a recording or exported.
+- **Export is one large PNG**: the device with padding and marks, the reference, the difference, the reference over
+  the device at 25, 50 and 75%, and every mark magnified with the pixel grid, under the logo.
+- **Comparisons are saved into the recording**, not compared on it: `POST …/recording/pixel-perfect` stores the
+  screenshot and the reference already laid out over a picture of the same size (so the player needs no layout and
+  no access to the owner's references), plus the padding, marks and view settings, at the agent's recording time.
+  The files sit with the recording's own (`pixel-<id>-screen.png`, `-reference.png`) and the list in
+  `<rec>.pixel.json` next to its markers, so share links, exports, quota and deletion cover them. The player's tab
+  shows them as cards and opens one read-only.
+- **Figma is gone**: the import, components, layers, the `pixelPerfect.figma` keys and the `figma_tokens` table
+  (dropped by a new migration). SVG pasted as text, which Figma's Copy as SVG gives, is still the recommended way.
+
+**Consequences.** The api stores only images and their names; the browser does everything else on small pictures.
+A frame taken from a screenshot lags the device by up to a second, and a transient element needs Pause at the right
+moment. Comparing by eye relies on the tester; the export makes what they marked easy to check. Recordings no
+longer offer a comparison at an arbitrary moment, only the ones saved while recording.

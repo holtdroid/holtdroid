@@ -118,14 +118,14 @@ export const bento: Tile[] = [
   },
   {
     title: "Pixel perfect",
-    text: "Lay the design mockup over the screen, find where the app differs and export a report.",
+    text: "Lay the design mockup over a picture of the screen, mark what is off and export one picture with everything.",
     href: "/session-tools/pixel-perfect/",
     size: "m",
     wipe: true,
     scene: {
-      state: { ...ready, tab: "pixel-perfect", ppReference: true, ppOpacity: 50, ppCompare: true, ppIssue: 1 },
+      state: { ...ready, tab: "pixel-perfect", ppReference: true, ppOpacity: 50, ppPaused: true, ppMarked: true },
       view: [305, 104, 864, 540],
-      label: "A design mockup laid over the screen with the differences found",
+      label: "A design mockup over a picture of the screen, with a marked area and the loupe",
     },
   },
   {

@@ -4,8 +4,6 @@ import { type Display, type Screen, sessionBase } from "@/api/client"
 import type { AdbSession } from "@/components/session/adb-session"
 import { CutoutOverlay } from "@/components/session/cutout-overlay"
 import { displayURL, type LiveScreen, useDecodableCodecs } from "@/components/session/live-screen"
-import { PixelOverlay } from "@/components/session/pixel-perfect/overlay"
-import type { PixelPerfect } from "@/components/session/pixel-perfect/state"
 import { AppClosed, AppCrashed, Connecting, Locked, Reconnecting, ScreenOff } from "@/components/session/screen-states"
 import { StageToolbar, toolSize } from "@/components/session/stage-toolbar"
 import { useDevice, useRestartApp, useRunDeviceAction } from "@/components/session/use-device"
@@ -48,7 +46,6 @@ export function DeviceScreen({
   label,
   appRunning,
   adb,
-  pp,
   onTab,
 }: {
   provider: string
@@ -59,7 +56,6 @@ export function DeviceScreen({
   label: string
   appRunning: boolean
   adb: AdbSession | null
-  pp: PixelPerfect
   onTab: (tab: string) => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -285,7 +281,6 @@ export function DeviceScreen({
               onBlur={() => live.connection?.control.releaseKeys()}
               onContextMenu={(e) => e.preventDefault()}
             />
-            <PixelOverlay pp={pp} canvasRef={canvasRef} />
             {shape?.cutout && shape.cutout !== "none" && <CutoutOverlay canvasRef={canvasRef} screen={shape} />}
             {top}
             {bottom}

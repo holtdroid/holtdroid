@@ -33,6 +33,7 @@ type Agent interface {
 	DeviceAction(ctx context.Context, action DeviceAction) error
 	Screenshot(ctx context.Context) ([]byte, error)
 	UIHierarchy(ctx context.Context) (UIHierarchy, error)
+	SystemBars(ctx context.Context) (SystemBars, error)
 	Tunnels(ctx context.Context) (Tunnels, error)
 	WatchTunnels(ctx context.Context, probe bool, send func(Tunnels) error) error
 	WatchMetrics(ctx context.Context, send func(Metrics) error) error
@@ -442,6 +443,17 @@ func RegisterAgent(api huma.API, a Agent) {
 			return nil, toHuma(err)
 		}
 		return &body[UIHierarchy]{h}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "systemBars", Method: http.MethodGet, Path: "/v1/device/insets", Tags: tags,
+		Description: "How far the status and navigation bars reach in from each edge of each display.",
+	}, func(ctx context.Context, _ *struct{}) (*body[SystemBars], error) {
+		b, err := a.SystemBars(ctx)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[SystemBars]{b}, nil
 	})
 }
 

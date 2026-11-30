@@ -1,5 +1,6 @@
 import type {
   DevToolsEntry,
+  PixelFrame,
   RecordingChunk,
   RecordingEvent,
   RecordingManifest,
@@ -141,6 +142,7 @@ export type Bundle = {
   recording: RecordingView
   manifest: RecordingManifest
   markers: RecordingMarker[]
+  pixel: PixelFrame[]
   exportedAt: string
   /** a URL for the app's icon, which the page owns and should revoke */
   iconUrl?: string
@@ -153,6 +155,7 @@ type Meta = {
   exportedAt?: string
   recording?: Partial<RecordingView>
   markers?: RecordingMarker[]
+  pixel?: PixelFrame[]
 }
 
 /** Opens a .holtdroid file: only its index, the small description and the manifest are read. */
@@ -194,6 +197,7 @@ export async function openBundle(file: Blob): Promise<Bundle> {
     recording,
     manifest,
     markers: meta.markers ?? [],
+    pixel: meta.pixel ?? [],
     exportedAt: meta.exportedAt ?? "",
     iconUrl,
     size: file.size,

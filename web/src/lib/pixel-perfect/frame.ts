@@ -1,0 +1,246 @@
+import type { SystemBars } from "@/api/client"
+import type { Size } from "@/lib/pixel-perfect/capture"
+
+export type Box = { x: number; y: number; w: number; h: number }
+export type Insets = { top: number; right: number; bottom: number; left: number }
+export type Mark = Box & { note?: string }
+export type Blend = "normal" | "difference" | "invert"
+export type Fit = "contain" | "width"
+export type PadColor = "blue" | "red"
+
+export const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 }
+
+export const padColors: Record<PadColor, string> = { blue: "37, 99, 235", red: "220, 38, 38" }
+export const markColor = "245, 158, 11"
+
+/** The part of the frame the padding leaves, never empty. */
+export function contentBox(size: Size, p: Insets): Box {
+  const left = Math.max(0, Math.min(p.left, size.w - 1))
+  const top = Math.max(0, Math.min(p.top, size.h - 1))
+  const w = Math.max(1, size.w - left - Math.max(0, p.right))
+  const h = Math.max(1, size.h - top - Math.max(0, p.bottom))
+  return { x: left, y: top, w, h }
+}
+
+/** Where an image lands in the area: as large as fits without distortion, centred; "width" fills the width from the top. */
+export function fitBox(area: Box, image: Size, fit: Fit): Box {
+  const k = fit === "width" ? area.w / image.w : Math.min(area.w / image.w, area.h / image.h)
+  const w = image.w * k
+  const h = image.h * k
+  return { x: area.x + (area.w - w) / 2, y: fit === "width" ? area.y : area.y + (area.h - h) / 2, w, h }
+}
+
+function canvas(size: Size) {
+  const c = new OffscreenCanvas(Math.max(1, Math.round(size.w)), Math.max(1, Math.round(size.h)))
+  const ctx = c.getContext("2d", { willReadFrequently: true })
+  if (!ctx) throw new Error("This browser can't draw offscreen")
+  return { c, ctx }
+}
+
+/** The reference drawn where it lies over a frame of this size, transparent around it. An SVG is drawn at that size. */
+export function layoutReference(image: CanvasImageSource, natural: Size, size: Size, padding: Insets, fit: Fit) {
+  const { c, ctx } = canvas(size)
+  const area = contentBox(size, padding)
+  const b = fitBox(area, natural, fit)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(area.x, area.y, area.w, area.h)
+  ctx.clip()
+  ctx.imageSmoothingQuality = "high"
+  ctx.drawImage(image, b.x, b.y, b.w, b.h)
+  ctx.restore()
+  return c
+}
+
+/** The same picture with its colours inverted and its transparency kept. */
+export function invert(src: OffscreenCanvas) {
+  const { c, ctx } = canvas({ w: src.width, h: src.height })
+  ctx.drawImage(src, 0, 0)
+  const img = ctx.getImageData(0, 0, c.width, c.height)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) {
+    d[i] = 255 - d[i]!
+    d[i + 1] = 255 - d[i + 1]!
+    d[i + 2] = 255 - d[i + 2]!
+  }
+  ctx.putImageData(img, 0, 0)
+  return c
+}
+
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+/** The screen with the reference over it; inverted is the reference's inverse, for the "invert" blend. */
+export function compose(
+  ctx: Ctx,
+  screen: CanvasImageSource,
+  reference: CanvasImageSource | null,
+  o: { w: number; h: number; opacity: number; blend: Blend; inverted?: CanvasImageSource | null },
+) {
+  ctx.save()
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = "source-over"
+  ctx.imageSmoothingEnabled = false
+  ctx.clearRect(0, 0, o.w, o.h)
+  ctx.drawImage(screen, 0, 0, o.w, o.h)
+  const top = o.blend === "invert" ? (o.inverted ?? reference) : reference
+  if (top && o.opacity > 0) {
+    ctx.globalAlpha = o.opacity
+    if (o.blend === "difference") ctx.globalCompositeOperation = "difference"
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(top, 0, 0, o.w, o.h)
+  }
+  ctx.restore()
+}
+
+const patterns = new Map<string, CanvasPattern | null>()
+
+function hatch(ctx: Ctx, color: PadColor, step: number) {
+  const key = `${color}:${step}`
+  if (patterns.has(key)) return patterns.get(key) ?? null
+  const size = Math.max(4, Math.round(step))
+  const { c, ctx: p } = canvas({ w: size, h: size })
+  p.strokeStyle = `rgba(${padColors[color]}, 0.55)`
+  p.lineWidth = Math.max(1, size / 5)
+  p.beginPath()
+  for (const o of [-size, 0, size]) {
+    p.moveTo(o, size)
+    p.lineTo(o + size, 0)
+  }
+  p.stroke()
+  const pattern = ctx.createPattern(c, "repeat")
+  patterns.set(key, pattern)
+  return pattern
+}
+
+/** The padding as translucent hatched bands along the edges; k is canvas pixels per frame pixel. */
+export function drawPadding(ctx: Ctx, size: Size, padding: Insets, color: PadColor, k: number, step = 10) {
+  const area = contentBox(size, padding)
+  const bands: Box[] = [
+    { x: 0, y: 0, w: size.w, h: area.y },
+    { x: 0, y: area.y + area.h, w: size.w, h: size.h - area.y - area.h },
+    { x: 0, y: area.y, w: area.x, h: area.h },
+    { x: area.x + area.w, y: area.y, w: size.w - area.x - area.w, h: area.h },
+  ].filter((b) => b.w > 0 && b.h > 0)
+  if (bands.length === 0) return
+  ctx.save()
+  const pattern = hatch(ctx, color, step)
+  for (const b of bands) {
+    const r = [b.x * k, b.y * k, b.w * k, b.h * k] as const
+    ctx.fillStyle = `rgba(${padColors[color]}, 0.14)`
+    ctx.fillRect(...r)
+    if (pattern) {
+      ctx.fillStyle = pattern
+      ctx.fillRect(...r)
+    }
+  }
+  ctx.strokeStyle = `rgba(${padColors[color]}, 0.9)`
+  ctx.lineWidth = Math.max(1, step / 8)
+  ctx.setLineDash([step / 2, step / 3])
+  ctx.strokeRect(area.x * k, area.y * k, area.w * k, area.h * k)
+  ctx.restore()
+}
+
+/** The marked areas outlined and numbered; k is canvas pixels per frame pixel, unit the size of a line. */
+export function drawMarks(ctx: Ctx, marks: Mark[], k: number, unit: number, selected: number | null = null) {
+  ctx.save()
+  marks.forEach((m, i) => {
+    const on = i === selected
+    ctx.fillStyle = `rgba(${markColor}, ${on ? 0.22 : 0.1})`
+    ctx.fillRect(m.x * k, m.y * k, m.w * k, m.h * k)
+    ctx.strokeStyle = `rgb(${markColor})`
+    ctx.lineWidth = unit * (on ? 2.5 : 1.5)
+    ctx.strokeRect(m.x * k, m.y * k, m.w * k, m.h * k)
+    const label = String(i + 1)
+    ctx.font = `600 ${Math.round(unit * 11)}px system-ui, sans-serif`
+    const tw = ctx.measureText(label).width + unit * 8
+    const th = unit * 16
+    const lx = m.x * k
+    const ly = m.y * k - th >= 0 ? m.y * k - th : m.y * k
+    ctx.fillStyle = `rgb(${markColor})`
+    ctx.fillRect(lx, ly, tw, th)
+    ctx.fillStyle = "#111"
+    ctx.textBaseline = "middle"
+    ctx.fillText(label, lx + unit * 4, ly + th / 2 + unit * 0.5)
+    if (on) {
+      const hs = unit * 7
+      ctx.fillStyle = "#fff"
+      ctx.strokeStyle = `rgb(${markColor})`
+      ctx.lineWidth = unit * 1.5
+      ctx.fillRect((m.x + m.w) * k - hs / 2, (m.y + m.h) * k - hs / 2, hs, hs)
+      ctx.strokeRect((m.x + m.w) * k - hs / 2, (m.y + m.h) * k - hs / 2, hs, hs)
+    }
+  })
+  ctx.restore()
+}
+
+/** Lines between the source pixels of a picture magnified z times, from (x0, y0) on the canvas. */
+export function drawPixelGrid(ctx: Ctx, x0: number, y0: number, w: number, h: number, z: number) {
+  if (z < 6) return
+  ctx.save()
+  ctx.strokeStyle = "rgba(128, 128, 128, 0.35)"
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let x = x0; x <= x0 + w + 0.5; x += z) {
+    ctx.moveTo(Math.round(x) + 0.5, y0)
+    ctx.lineTo(Math.round(x) + 0.5, y0 + h)
+  }
+  for (let y = y0; y <= y0 + h + 0.5; y += z) {
+    ctx.moveTo(x0, Math.round(y) + 0.5)
+    ctx.lineTo(x0 + w, Math.round(y) + 0.5)
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** A mark kept whole inside the frame, at least a pixel each way. */
+export function clampMark(m: Mark, size: Size): Mark {
+  const w = Math.max(1, Math.min(Math.round(m.w), size.w))
+  const h = Math.max(1, Math.min(Math.round(m.h), size.h))
+  return {
+    ...m,
+    x: Math.max(0, Math.min(Math.round(m.x), size.w - w)),
+    y: Math.max(0, Math.min(Math.round(m.y), size.h - h)),
+    w,
+    h,
+  }
+}
+
+/** Two corners in any order as a box. */
+export function spanBox(ax: number, ay: number, bx: number, by: number): Box {
+  return { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(bx - ax), h: Math.abs(by - ay) }
+}
+
+/** The index of the topmost mark under the point, or -1. */
+export function markAt(marks: Mark[], x: number, y: number) {
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const m = marks[i]!
+    if (x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h) return i
+  }
+  return -1
+}
+
+/** The system bars of the display a frame of this size shows, in the frame's pixels; null when none matches. */
+export function barsFor(bars: SystemBars | null | undefined, size: Size): Insets | null {
+  const displays = bars?.displays ?? []
+  const aspect = size.w / size.h
+  const shaped = displays.filter((x) => Math.abs(x.width / x.height - aspect) < 0.02)
+  const d = shaped.find((x) => x.id === 0) ?? shaped[0] ?? null
+  if (!d) return null
+  const k = size.w / d.width
+  return {
+    top: Math.round(d.top * k),
+    right: Math.round(d.right * k),
+    bottom: Math.round(d.bottom * k),
+    left: Math.round(d.left * k),
+  }
+}
+
+/** A region around a mark worth magnifying: the mark with some of what surrounds it, inside the frame. */
+export function cropAround(m: Box, size: Size): Box {
+  const margin = Math.max(6, Math.round(Math.max(m.w, m.h) * 0.25))
+  const x0 = Math.max(0, m.x - margin)
+  const y0 = Math.max(0, m.y - margin)
+  const x1 = Math.min(size.w, m.x + m.w + margin)
+  const y1 = Math.min(size.h, m.y + m.h + margin)
+  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
+}

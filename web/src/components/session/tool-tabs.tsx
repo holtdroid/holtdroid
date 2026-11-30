@@ -53,6 +53,7 @@ export function ToolTabs({
   adb,
   session,
   pp,
+  recording,
   devtools,
   children,
 }: {
@@ -61,6 +62,7 @@ export function ToolTabs({
   adb: AdbSession | null
   session: SessionView
   pp: PixelPerfect
+  recording?: string
   devtools: boolean
   children: ReactNode
 }) {
@@ -73,8 +75,9 @@ export function ToolTabs({
       label: session.label,
       versionName: session.versionName,
       display: session.capabilities?.screen,
+      recording,
     }),
-    [session.package, session.label, session.versionName, session.capabilities?.screen],
+    [session.package, session.label, session.versionName, session.capabilities?.screen, recording],
   )
   const dns = useDNS(session.provider, session.id).data?.available === true
   const routes = useConnectionsState(session.provider, session.id).data?.available === true
@@ -189,7 +192,13 @@ export function ToolTabs({
         )}
         {mounted("pixel-perfect") && (
           <TabsContent value="pixel-perfect" forceMount className={content}>
-            <PixelPerfectPanel pp={pp} target={target} active={current === "pixel-perfect"} />
+            <PixelPerfectPanel
+              pp={pp}
+              target={target}
+              provider={session.provider}
+              id={session.id}
+              active={current === "pixel-perfect"}
+            />
           </TabsContent>
         )}
       </Tabs>

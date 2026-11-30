@@ -922,36 +922,28 @@ browser ─PUT /api/v1/apps/{package}─▶ api ──▶ apps.storage (or stora
 
 ## Pixel perfect
 
-Design mockups over the screen (decision #106, `internal/api/pixelperfect.go`,
-`web/src/lib/pixel-perfect`, `web/src/components/session/pixel-perfect`):
+Design mockups compared with pictures of the screen (decisions #106, #201, `internal/api/pixelperfect.go`,
+`internal/api/recpixel.go`, `web/src/lib/pixel-perfect`, `web/src/components/session/pixel-perfect`):
 
 ```
-browser ─POST/PUT/DELETE /api/v1/pixel-perfect─▶ api ──▶ storage: pixel-perfect/<user>/<id>.json|.img|.thumb|.used|.layers|.part-NN
-        ─POST /api/v1/pixel-perfect/figma {url, token?}─▶ api ─GET /v1/files/{key}/nodes, /v1/images/{key}─▶ Figma
-                                                              (frame picture + layers, decision #139)
-        ◀─GET /api/v1/pixel-perfect/{id}/layers── the frame's layers: boxes, fills, fonts, auto layout,
-                                                    and its components (#145)
-        ─GET/PUT /api/v1/pixel-perfect/presets─▶ api ──▶ storage: pixel-perfect/<user>/presets.json
-                                                    (work areas, grids and guides, decision #147)
-        ◀─GET /api/v1/pixel-perfect/{id}/components/{n}── a component's PNG; the browser redraws the frame
-                                                    from the background and the visible ones
-        ─GET/PUT/DELETE /api/v1/pixel-perfect/figma-token─▶ api ─GET /v1/me─▶ Figma; database: figma_tokens
-                                                              (AES-GCM, key from auth.sessionKey, decision #141)
+browser ─POST/PUT/DELETE /api/v1/pixel-perfect─▶ api ──▶ storage: pixel-perfect/<user>/<id>.json|.img|.thumb|.used
         ◀─GET /api/v1/pixel-perfect/{id}/image── api (rewrites .used at most hourly)
         ◀─GET /api/v1/pixel-perfect/{id}/thumbnail── 160 px JPEG for lists, from the browser or made by the api (#109)
-browser: <img> over the screen canvas (opacity, difference, invert); Freeze frame = the decoder's snapshot;
-         Find differences = GET /s/…/v1/device/screenshot (or the frozen frame) + a burst of stream frames
-         for the motion mask → pixelmatch → regions → views and a PNG report;
-         WS /s/…/devtools/{socket}/page/{id} (its own CDP client): an element snapshot and
-         Page.captureScreenshot per page, found on the screen by image search, names the regions,
-         skips <video>/<canvas>/<iframe> and highlights elements on the device (decision #107);
-         GET /s/…/v1/device/ui: native views from uiautomator name the regions (decision #138);
-         Figma layers placed with the reference name the regions and measure their implementation (#139)
+        ─GET /s/…/v1/device/screenshot (about once a second while the tab is shown and not paused)─▶ agent
+        ─GET /s/…/v1/device/insets─▶ agent ─dumpsys window─▶ status and navigation bars: the default padding
+browser: the screenshot with the reference laid out over it (fitted inside the padding, never stretched),
+         opacity and blend on a canvas, the padding hatched, marked areas, a loupe; Export draws one PNG
+        ─POST /api/v1/sessions/{p}/{id}/recording/pixel-perfect (screen.png, reference.png, frame JSON)─▶ api
+             ─GET /v1/recording─▶ agent (which recording, its time)
+             ──▶ recordings: files/<user>/<rec>/pixel-<id>-screen.png|-reference.png, meta/<user>/<rec>.pixel.json
+player:  RecordingDetail.pixel → the recording's Pixel perfect tab: the frames read through its files
+         (or the .holtdroid bundle), viewed with opacity, blend and the loupe, exported the same way
 ```
 
-The api only stores and imports from Figma; quota (`pixelPerfect.quota`, per user) is checked on
-upload and import, and a sweep every `pixelPerfect.sweepInterval` deletes references not
-opened for `pixelPerfect.maxAge`.
+The api only stores; quota (`pixelPerfect.quota`, per user) is checked on upload, and a sweep every
+`pixelPerfect.sweepInterval` deletes references not opened for `pixelPerfect.maxAge`. Frames saved
+into a recording belong to it: they count against `recordings.quota`, keep a short recording from
+being dropped, and go with its share link, its export and its deletion.
 
 ## Microphone
 

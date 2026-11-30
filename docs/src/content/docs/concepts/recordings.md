@@ -130,7 +130,7 @@ A recording opens on a page of its own:
   the corner on your own recordings;
 - **the tools on the right**: **Findings**, Logcat, and, when the app had
   WebViews, Network, Console, WebSockets and Cache, plus DNS and Routes when
-  the session had them and Pixel perfect for signed-in viewers. The tabs
+  the session had them, and Pixel perfect. The tabs
   that don't fit in the column's width go under **More**, the open one always
   stays in view. Every tab shows what had happened up to the moment you are
   at.
@@ -310,17 +310,15 @@ on the Network tab.
 
 ### Pixel perfect
 
-Signed-in viewers get a **Pixel perfect** tab next to the others, with the
-same panel as in a session (see [Pixel perfect](/session-tools/pixel-perfect/)):
-the reference is laid over the video, and **Find differences** pauses
-playback and compares the frame at the playhead. **Skip what moves** takes
-the next few frames of the recording. A recording has no device behind it,
-so differences aren't named by native views or WebView elements, Detect only
-finds plain bars, and there is no Freeze: the paused frame is already still.
-Frames come from the stream's video, so a higher stream quality while
-recording gives a cleaner comparison. Recordings made since this was added
-keep the device's screen size and density, so dp are exact; older ones take
-the screen as 360 dp wide.
+The **Pixel perfect** tab holds the comparisons saved with **Save to
+recording** on a session's Pixel perfect tab while it recorded, as a stack of
+cards, or says there are none. Opening one seeks to its moment and shows the
+screenshot with the reference over it, its padding and marked areas; the
+opacity, the blend and the loupe work as in a session, but nothing can be
+moved. **Save as image** exports the same large picture as the session's
+**Export** (see [Pixel perfect](/session-tools/pixel-perfect/#export)). The
+owner can delete a frame. Share links and downloaded `.holtdroid` files carry
+them too.
 
 ### DNS and Routes
 

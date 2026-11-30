@@ -29,6 +29,7 @@ type bundleMeta struct {
 	ExportedAt time.Time         `json:"exportedAt"`
 	Recording  RecordingView     `json:"recording"`
 	Markers    []RecordingMarker `json:"markers"`
+	Pixel      []PixelFrame      `json:"pixel"`
 }
 
 // serveRecordingExport streams every file of a recording as one ZIP, the
@@ -47,6 +48,7 @@ func (s *Server) serveRecordingExport(w http.ResponseWriter, r *http.Request) {
 	view.Keep, view.ExpiresAt, view.Share = false, nil, nil
 	meta, err := json.Marshal(bundleMeta{
 		Format: bundleFormat, Version: bundleVersion, ExportedAt: s.now().UTC(), Recording: view, Markers: s.recordings.markers(ctx, e.ref),
+		Pixel: s.recordings.pixelFrames(ctx, e.ref),
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -74,7 +76,7 @@ func (s *Server) serveRecordingExport(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, o := range objs {
 		name := path.Base(o.Key)
-		if name != "icon.png" && !contract.RecordingFile(name) {
+		if name != "icon.png" && !contract.RecordingFile(name) && !pixelFile.MatchString(name) {
 			continue
 		}
 		rc, _, err := s.recordings.store.Get(ctx, o.Key)

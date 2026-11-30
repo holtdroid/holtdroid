@@ -56,6 +56,7 @@ const (
 	RecordingStop     Action = "recording.stop"
 	RecordingDelete   Action = "recording.delete"
 	RecordingMarker   Action = "recording.marker"
+	RecordingPixel    Action = "recording.pixel"
 	RecordingRename   Action = "recording.rename"
 	RecordingShare    Action = "recording.share"
 	RecordingUnshare  Action = "recording.unshare"

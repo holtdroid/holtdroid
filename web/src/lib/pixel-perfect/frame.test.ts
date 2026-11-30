@@ -1,0 +1,75 @@
+import { describe, expect, test } from "bun:test"
+import { barsFor, clampMark, contentBox, cropAround, fitBox, markAt } from "@/lib/pixel-perfect/frame"
+
+describe("contentBox", () => {
+  test.each([
+    [
+      { top: 0, right: 0, bottom: 0, left: 0 },
+      { x: 0, y: 0, w: 1080, h: 2400 },
+    ],
+    [
+      { top: 136, right: 0, bottom: 63, left: 0 },
+      { x: 0, y: 136, w: 1080, h: 2201 },
+    ],
+    [
+      { top: 3000, right: 0, bottom: 0, left: 0 },
+      { x: 0, y: 2399, w: 1080, h: 1 },
+    ],
+  ])("%o", (padding, want) => {
+    expect(contentBox({ w: 1080, h: 2400 }, padding)).toEqual(want)
+  })
+})
+
+describe("fitBox", () => {
+  const area = { x: 0, y: 100, w: 1080, h: 2000 }
+  test("a narrower mockup is centred across", () => {
+    expect(fitBox(area, { w: 360, h: 800 }, "contain")).toEqual({ x: 90, y: 100, w: 900, h: 2000 })
+  })
+  test("a wider mockup is centred down", () => {
+    expect(fitBox(area, { w: 1080, h: 1000 }, "contain")).toEqual({ x: 0, y: 600, w: 1080, h: 1000 })
+  })
+  test("width fills it from the top", () => {
+    expect(fitBox(area, { w: 360, h: 1600 }, "width")).toEqual({ x: 0, y: 100, w: 1080, h: 4800 })
+  })
+})
+
+describe("marks", () => {
+  test("clampMark keeps it inside and whole", () => {
+    expect(clampMark({ x: 1070.4, y: -5, w: 30, h: 0.2 }, { w: 1080, h: 2400 })).toEqual({ x: 1050, y: 0, w: 30, h: 1 })
+  })
+  test("markAt finds the topmost", () => {
+    const marks = [
+      { x: 0, y: 0, w: 100, h: 100 },
+      { x: 50, y: 50, w: 100, h: 100 },
+    ]
+    expect(markAt(marks, 60, 60)).toBe(1)
+    expect(markAt(marks, 10, 10)).toBe(0)
+    expect(markAt(marks, 300, 300)).toBe(-1)
+  })
+  test("cropAround adds context inside the frame", () => {
+    expect(cropAround({ x: 2, y: 10, w: 40, h: 8 }, { w: 100, h: 100 })).toEqual({ x: 0, y: 0, w: 52, h: 28 })
+  })
+})
+
+describe("barsFor", () => {
+  const bars = {
+    displays: [
+      { id: 14, width: 720, height: 1280, top: 0, right: 0, bottom: 0, left: 0 },
+      { id: 0, width: 1080, height: 1920, top: 72, right: 0, bottom: 72, left: 0 },
+    ],
+  }
+  test("the display of the frame's shape, scaled to it", () => {
+    expect(barsFor({ displays: [bars.displays[1]!] }, { w: 540, h: 960 })).toEqual({
+      top: 36,
+      right: 0,
+      bottom: 36,
+      left: 0,
+    })
+  })
+  test("the default display when two have that shape", () => {
+    expect(barsFor(bars, { w: 1080, h: 1920 })?.top).toBe(72)
+  })
+  test("none of that shape", () => {
+    expect(barsFor(bars, { w: 1080, h: 2400 })).toBeNull()
+  })
+})

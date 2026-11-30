@@ -16,7 +16,7 @@ import {
   type MarkerIcon,
   type RecordingManifest,
   type RecordingMarker,
-  type LayoutPreset,
+  type PixelFrame,
   type ReferenceView,
   type ArtifactView,
   type ArtifactsEvent,
@@ -43,9 +43,6 @@ export const keys = {
   map: ["map"] as const,
   references: ["pixel-perfect"] as const,
   media: ["media"] as const,
-  figmaToken: ["pixel-perfect", "figma-token"] as const,
-  layoutPresets: ["pixel-perfect", "presets"] as const,
-  referenceLayers: (ref: ReferenceView) => ["pixel-perfect", ref.id, "layers", ref.imageUrl] as const,
   apps: ["apps"] as const,
 }
 
@@ -546,6 +543,47 @@ export function useAddSessionMarker() {
   })
 }
 
+export function useSavePixelFrame() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      provider,
+      id,
+      screen,
+      reference,
+      frame,
+    }: {
+      provider: string
+      id: string
+      screen: Blob
+      reference: Blob
+      frame: Omit<PixelFrame, "id" | "t" | "createdAt" | "screenUrl" | "referenceUrl">
+    }) => {
+      const form = new FormData()
+      form.append("screen", screen, "screen.png")
+      form.append("reference", reference, "reference.png")
+      form.append("frame", JSON.stringify(frame))
+      return unwrap(
+        api.POST("/api/v1/sessions/{provider}/{id}/recording/pixel-perfect", {
+          params: { path: { provider, id } },
+          body: { screen: "", reference: "", frame: "" },
+          bodySerializer: () => form,
+        }),
+      )
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["recordings"] }),
+  })
+}
+
+export function useDeletePixelFrame(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (frame: string) =>
+      unwrap(api.DELETE("/api/v1/recordings/{id}/pixel-perfect/{frame}", { params: { path: { id, frame } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.recording(id) }),
+  })
+}
+
 export function useSessionRecording() {
   return useRecordingMutation(({ provider, id, on }: { provider: string; id: string; on: boolean }) =>
     on
@@ -560,21 +598,6 @@ export function useReferences(enabled = true) {
     queryFn: () => unwrap(api.GET("/api/v1/pixel-perfect")),
     staleTime: 30_000,
     enabled,
-  })
-}
-
-export function referenceLayersQuery(ref: ReferenceView) {
-  return {
-    queryKey: keys.referenceLayers(ref),
-    queryFn: () => unwrap(api.GET("/api/v1/pixel-perfect/{id}/layers", { params: { path: { id: ref.id } } })),
-    staleTime: Infinity,
-  }
-}
-
-export function useReferenceLayers(ref: ReferenceView | null) {
-  return useQuery({
-    ...referenceLayersQuery(ref ?? ({ id: "", imageUrl: "" } as ReferenceView)),
-    enabled: !!ref?.layers,
   })
 }
 
@@ -605,13 +628,8 @@ export function useUploadReference() {
 export function useUpdateReference() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ ref, name, hidden }: { ref: ReferenceView; name: string; hidden?: string[] }) =>
-      unwrap(
-        api.PUT("/api/v1/pixel-perfect/{id}", {
-          params: { path: { id: ref.id } },
-          body: { name, placement: ref.placement, ignore: ref.ignore, hidden },
-        }),
-      ),
+    mutationFn: ({ ref, name }: { ref: ReferenceView; name: string }) =>
+      unwrap(api.PUT("/api/v1/pixel-perfect/{id}", { params: { path: { id: ref.id } }, body: { name } })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.references }),
   })
 }
@@ -620,57 +638,6 @@ export function useDeleteReference() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/pixel-perfect/{id}", { params: { path: { id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.references }),
-  })
-}
-
-export function useImportFigma() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { url: string; pkg: string; token: string }) =>
-      unwrap(
-        api.POST("/api/v1/pixel-perfect/figma", {
-          body: { url: body.url, package: body.pkg || undefined, token: body.token || undefined },
-        }),
-      ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.references }),
-  })
-}
-
-export function useRefreshFigma() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, token }: { id: string; token: string }) =>
-      unwrap(
-        api.POST("/api/v1/pixel-perfect/{id}/figma", {
-          params: { path: { id } },
-          body: { token: token || undefined },
-        }),
-      ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.references }),
-  })
-}
-
-export function useFigmaToken() {
-  return useQuery({
-    queryKey: keys.figmaToken,
-    queryFn: () => unwrap(api.GET("/api/v1/pixel-perfect/figma-token")),
-    staleTime: 60_000,
-  })
-}
-
-export function useSaveFigmaToken() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (token: string) => unwrap(api.PUT("/api/v1/pixel-perfect/figma-token", { body: { token } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.references }),
-  })
-}
-
-export function useDeleteFigmaToken() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: () => unwrap(api.DELETE("/api/v1/pixel-perfect/figma-token")),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.references }),
   })
 }
@@ -701,21 +668,5 @@ export function useDeleteMedia() {
   return useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/media/{id}", { params: { path: { id } } })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.media }),
-  })
-}
-
-export function useLayoutPresets() {
-  return useQuery({
-    queryKey: keys.layoutPresets,
-    queryFn: () => unwrap(api.GET("/api/v1/pixel-perfect/presets")),
-    staleTime: 60_000,
-  })
-}
-
-export function useSaveLayoutPresets() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (items: LayoutPreset[]) => unwrap(api.PUT("/api/v1/pixel-perfect/presets", { body: { items } })),
-    onSuccess: (data) => qc.setQueryData(keys.layoutPresets, data),
   })
 }

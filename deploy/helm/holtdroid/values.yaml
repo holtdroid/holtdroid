@@ -59,15 +59,12 @@ config:
   recordings:
     enabled: false
     # mode: always  # always | auto | manual
-  # Design mockups for the Pixel perfect tab (docs: Concepts → Pixel
-  # perfect): 1 GiB per user, deleted after 30 days unused. Without a storage
+  # Design mockups for the Pixel perfect tab (docs: Session tools →
+  # Pixel perfect): 1 GiB per user, deleted after 30 days unused. Without a storage
   # of its own they sit on the cache volume and are lost on restart.
   pixelPerfect:
     enabled: true
     # storage: { type: s3, s3: { endpoint: …, bucket: …, prefix: pixel-perfect, … } }
-    # A Figma personal access token for everyone's imports; without one each
-    # user enters their own in the tab.
-    # figma: { token: env:FIGMA_TOKEN }
   # Audio, video and image files a session's microphone and camera play
   # (docs: Concepts → Microphone, Camera): 5 GiB per user, kept until deleted. Without a storage of
   # its own they sit on the cache volume and are lost on restart.

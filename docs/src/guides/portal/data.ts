@@ -69,8 +69,8 @@ export const defaults: PortalState = {
 
   ppReference: false,
   ppOpacity: 50,
-  ppCompare: false,
-  ppIssue: 0,
+  ppPaused: false,
+  ppMarked: false,
 
   recording: false,
   markers: 0,
@@ -288,10 +288,4 @@ export const logLines = [
     msg: "    at com.example.pinecone.cart.CartFragment.onPay(CartFragment.kt:41)",
     app: true,
   },
-] as const
-
-export const issues = [
-  { title: "Button is 4 px lower", detail: "“Buy” starts at y 612, the mockup at 608.", x: 18, y: 72, w: 64, h: 8 },
-  { title: "Different text colour", detail: "Price uses #0F766E, the mockup #0D9488.", x: 18, y: 36, w: 34, h: 5 },
-  { title: "Missing divider", detail: "The mockup has a 1 px line under the header.", x: 0, y: 11, w: 100, h: 2 },
 ] as const

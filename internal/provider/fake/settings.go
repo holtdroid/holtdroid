@@ -233,6 +233,10 @@ func (d *device) UIHierarchy(context.Context) (contract.UIHierarchy, error) {
 	}}, nil
 }
 
+func (d *device) SystemBars(context.Context) (contract.SystemBars, error) {
+	return contract.SystemBars{Displays: []contract.DisplayBars{{Width: 360, Height: 780, Top: 24, Bottom: 16}}}, nil
+}
+
 func (d *device) clock() time.Time {
 	if d.now == nil {
 		return time.Now()

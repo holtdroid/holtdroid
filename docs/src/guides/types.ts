@@ -104,8 +104,8 @@ export type PortalState = {
 
   ppReference: boolean
   ppOpacity: number
-  ppCompare: boolean
-  ppIssue: number
+  ppPaused: boolean
+  ppMarked: boolean
 
   recording: boolean
   markers: number
