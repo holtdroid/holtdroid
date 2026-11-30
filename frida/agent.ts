@@ -1,5 +1,6 @@
 import Java from "frida-java-bridge"
 import { spoofConnectivity } from "./connectivity"
+import { runUser } from "./user"
 
 function enableDebugging() {
   try {
@@ -47,3 +48,5 @@ Java.perform(() => {
     return this.callApplicationOnCreate(app)
   }
 })
+
+rpc.exports = { runUser }

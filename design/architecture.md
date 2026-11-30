@@ -993,11 +993,11 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
 - Frida scripts (decision #198): users keep scripts with typed parameters
   in the api's storage, personal or global; a launch resolves the chosen
   ones with their values into `scripts/launch/{id}.json` and hands the
-  agent its internal URL (`CreateSession.Scripts`). The agent loads each
-  into every instrumented app start, after Holtdroid's `agent.js` and
-  before resume, in a Frida script of its own built from `frida/user.ts`
-  (the `Java` bridge as a global, `params` frozen, `console.*` mirrored to
-  logcat as `frida:<name>`).
+  agent its internal URL (`CreateSession.Scripts`). The agent runs each
+  in every instrumented app start, after Holtdroid's `agent.js` loads and
+  before resume, inside that script (`runUser` from `frida/user.ts`, so
+  there is one Java bridge per process) with `Java`, frozen `params` and a
+  `console` mirrored to logcat as `frida:<name>`.
 - The WebDriver gateway (decision #196, design/webdriver.md) serves W3C
   `/wd/hub` from the api: a new session launches a device like the UI does,
   waits for `ready` and asks the agent to start chromedriver for the app's

@@ -5883,12 +5883,15 @@ when loaded through the API as it is.
   a URL, not code. Bundles older than a week are removed by the reaper.
 - The agent downloads the list once and loads every script into the app's
   process each time it instruments a start, after Holtdroid's own script
-  and before the process resumes, like `frida -f … -l … --no-pause`. Each
-  runs in its own Frida script built from `frida/user.ts`, which brings
-  `frida-java-bridge` as the global `Java` and evaluates the source with
-  `params` set. `console.*` also goes to logcat with the tag
-  `frida:<script name>`, so output shows in the Logcat tab and recordings.
-  A script that throws is logged and the app keeps running.
+  and before the process resumes, like `frida -f … -l … --no-pause`. The
+  code runs inside Holtdroid's own `agent.js` (`rpc.exports.runUser`,
+  `frida/user.ts`), wrapped in a function that receives `Java`, `params`
+  and a `console`: a second `frida-java-bridge` loaded into the same
+  process as a script of its own crashed the app on the live deployment.
+  `console.*` also goes to logcat with the tag `frida:<script name>`, so
+  output shows in the Logcat tab and recordings. A script that throws is
+  logged and the app keeps running; Frida's global `console` is read-only,
+  hence the parameter.
 - Providers say `Capabilities.Scripts` when their agents instrument apps
   with Frida: the emulator provider. A launch with scripts skips the others.
 
@@ -5911,12 +5914,12 @@ always on, with the switch deciding only whether HTTPS is decrypted.
 
 **Decision.**
 
-- *Engine.* `lqqyt2423/go-mitmproxy` (MIT, Go), embedded in the agent as a
+- _Engine._ `lqqyt2423/go-mitmproxy` (MIT, Go), embedded in the agent as a
   library: its flow hooks, HTTP/1.1, HTTP/2 (decided by the server's ALPN),
   WebSockets and SSE, a CA that mints leaf certificates per SNI. Its own web
   UI is not used. whistle, goproxy and Bettercap are rejected (Node sidecar,
   a UI to build, a network attack framework).
-- *Where it runs and how traffic gets there.* The agent listens on
+- _Where it runs and how traffic gets there._ The agent listens on
   `127.0.0.1:8180`. On redroid sessions with the VPN sidecar (`vpn.mitm`,
   default `true`) sing-box routes the tun's TCP 80 and 443 to an `http`
   outbound pointing at it (bound to `lo` like the DNS forwarder), and rejects
@@ -5929,12 +5932,12 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   it and is visible to them). Sessions without the sidecar (no VPN
   configured, phones, the Android emulator) have no proxy, no MITM tab, and
   keep today's CDP capture.
-- *Without the CA.* sing-box hands the proxy `CONNECT ip:port`, so for HTTPS
+- _Without the CA._ sing-box hands the proxy `CONNECT ip:port`, so for HTTPS
   it sees no SNI unless it decrypts. Plain HTTP is shown in full. An HTTPS
   connection is passed through untouched and shown as one tunnel line (the
   name from the agent's DNS log for that address, the address, open and
   close times), never decrypted.
-- *With the CA ("Decrypt HTTPS").* Each agent creates its own CA at start,
+- _With the CA ("Decrypt HTTPS")._ Each agent creates its own CA at start,
   in memory only, never shared between sessions or written to the api. When
   HTTPS decryption is turned on (at launch with `inspectHttps`, or later from
   the panel) the agent installs it as root through redroid's root adbd: a
@@ -5949,7 +5952,7 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   security config refuse the proxy's certificate: their connections fail
   while decryption is on, and they still show in Routes. Unpinning is left
   to a Frida script (decision #198) and is not built in.
-- *What the proxy can't give.* CDP knows requests answered from the memory
+- _What the proxy can't give._ CDP knows requests answered from the memory
   or disk cache or a service worker (they never reach the network), the
   initiator and page of a request, the browser's own timing breakdown and
   DevTools' Disable cache. The proxy instead covers native code and every
@@ -5961,7 +5964,7 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   are still there for a WebView. While a session has the proxy, the agent's
   CDP client stops writing request, WebSocket and frame lines, so a
   recording doesn't hold every request twice. Console and pages stay.
-- *Recordings.* The proxy is one more producer for the agent's
+- _Recordings._ The proxy is one more producer for the agent's
   `devtoolsWatch` with the target `mitm` (page type `proxy`): finished
   requests, sockets and frames go into the same `devtools-N.jsonl.gz` files
   with the same caps as CDP lines (bodies up to 1 MiB, none for images,
@@ -5970,7 +5973,7 @@ always on, with the switch deciding only whether HTTPS is decrypted.
   `tunnel: true`. The player and the downloaded `.holtdroid` archive need no
   new file: their Network, WebSockets and Cache views read those lines like
   the CDP ones, with the target labelled "Device traffic".
-- *Agent API.* `GET/PUT /v1/mitm` (available, inspectHttps, CA installed),
+- _Agent API._ `GET/PUT /v1/mitm` (available, inspectHttps, CA installed),
   `GET /v1/mitm/ca.pem`, `GET /v1/mitm/flows` (the newest finished flows,
   bodies left out), `GET /v1/mitm/flows/{id}` (one flow with its capped
   bodies), `GET /v1/mitm/live` (SSE of the `mitm` target's lines, the history

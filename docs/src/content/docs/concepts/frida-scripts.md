@@ -105,12 +105,13 @@ a value of the wrong type fails the launch with 422 and says which.
 `console.log`, `console.warn` and `console.error` go to logcat with the tag
 `frida:<script name>`, so they show in the [Logcat](/session-tools/logcat/)
 tab and in [recordings](/concepts/recordings/). A script that throws is
-logged there as an error, and the app keeps running without it. Each script
-runs in a Frida script of its own, so one script can't break another or
-Holtdroid's WebView debugging.
+logged there as an error, and the app keeps running without it. Scripts run
+in order after Holtdroid's own script, sharing its Java bridge (two bridges
+in one process crash the app), each in a function of its own: top-level
+`var`s don't leak from one script into another.
 
 `Java` is the [frida-java-bridge](https://github.com/frida/frida-java-bridge)
-that Holtdroid's own script uses; `Interceptor`, `Module`, `Memory` and the
+of Holtdroid's own script; `Interceptor`, `Module`, `Memory` and the
 rest of Frida's JavaScript API are there as usual.
 
 ## Where it works
