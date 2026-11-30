@@ -229,7 +229,7 @@ locations, emulated networks, DNS and connections. Off by default
 - [x] Agent: `frida/user.ts` runner with the `Java` bridge, `params`, `console.*` to logcat; loaded into every app start before resume
 - [x] UI: Scripts page with a CodeMirror editor, parameter editor and a "From tests" snippet; Frida scripts section in the launch dialog
 - [ ] Phones in root mode (the provider must keep the URL across restarts)
-- [ ] Live check: a script with a parameter rewriting `loadUrl` in a WebView app
+- [x] Live check on 2026-11-30: a saved script with a required `MY_URL` rewrote Holtdroid WebView's `loadUrl` (example.com → example.org), its `console.log` in the agent's log and in logcat as `frida:url-check`. Found on the way: a second `frida-java-bridge` in the process crashes the app, Frida's `console` is read-only
 
 ## Phase 4.9 — Audit log and telemetry
 
