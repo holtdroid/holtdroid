@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils"
 import type { PortalState } from "../types"
 import { app, logLines, requests } from "./data"
 import { Phone } from "./phone"
+import { RecordingPixel } from "./pixel"
 
 export function RecordingsList({ s }: { s: PortalState }) {
   return (
@@ -178,6 +179,7 @@ const recTabs = [
   ["logcat", "Logcat"],
   ["network", "Network"],
   ["console", "Console"],
+  ["pixel-perfect", "Pixel perfect"],
   ["websockets", "WebSockets"],
   ["dns", "DNS"],
 ] as const
@@ -235,29 +237,33 @@ export function Recording({ s }: { s: PortalState }) {
             ))}
           </div>
           <div className="min-h-0 flex-1 p-1 font-mono text-[11px] leading-5">
-            {s.recTab === "network"
-              ? requests.map((r) => (
-                  <div key={r.id} className={cn("flex gap-2 border-b px-1", r.status >= 400 && "text-danger")}>
-                    <span className="w-10">{r.method}</span>
-                    <span className="flex-1 truncate">{r.url}</span>
-                    <span>{r.status}</span>
-                  </div>
-                ))
-              : s.recTab === "console"
-                ? ["price widget ready", "Cart request took 1210 ms"].map((m) => (
-                    <div key={m} className="border-b px-1">
-                      {m}
-                    </div>
-                  ))
-                : shown.map((l) => (
-                    <div
-                      key={`${l.tag}-${l.msg}`}
-                      className={cn("flex gap-2 px-1 whitespace-pre", l.level === "E" && "text-danger")}
-                    >
-                      <span className="w-24 truncate">{l.tag}</span>
-                      <span className="truncate">{l.msg}</span>
-                    </div>
-                  ))}
+            {s.recTab === "pixel-perfect" ? (
+              <RecordingPixel s={s} />
+            ) : s.recTab === "network" ? (
+              requests.map((r) => (
+                <div key={r.id} className={cn("flex gap-2 border-b px-1", r.status >= 400 && "text-danger")}>
+                  <span className="w-10">{r.method}</span>
+                  <span className="flex-1 truncate">{r.url}</span>
+                  <span>{r.status}</span>
+                </div>
+              ))
+            ) : s.recTab === "console" ? (
+              ["price widget ready", "Cart request took 1210 ms"].map((m) => (
+                <div key={m} className="border-b px-1">
+                  {m}
+                </div>
+              ))
+            ) : (
+              shown.map((l) => (
+                <div
+                  key={`${l.tag}-${l.msg}`}
+                  className={cn("flex gap-2 px-1 whitespace-pre", l.level === "E" && "text-danger")}
+                >
+                  <span className="w-24 truncate">{l.tag}</span>
+                  <span className="truncate">{l.msg}</span>
+                </div>
+              ))
+            )}
           </div>
         </section>
       </div>

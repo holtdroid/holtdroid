@@ -70,7 +70,12 @@ export const defaults: PortalState = {
   ppReference: false,
   ppOpacity: 50,
   ppPaused: false,
-  ppMarked: false,
+  ppMarks: 0,
+  ppBlend: "normal",
+  ppRuler: false,
+  ppExport: false,
+  ppSaved: 0,
+  ppFrame: false,
 
   recording: false,
   markers: 0,
@@ -287,5 +292,39 @@ export const logLines = [
     tag: "AndroidRuntime",
     msg: "    at com.example.pinecone.cart.CartFragment.onPay(CartFragment.kt:41)",
     app: true,
+  },
+] as const
+
+/** Differences marked in the Pixel perfect example, in percent of the screen, with the colours their crops show. */
+export const ppIssues = [
+  {
+    note: "Buy button is 4 px lower than in the mockup",
+    x: 4,
+    y: 79.8,
+    w: 92,
+    h: 9,
+    device: "#0d9488",
+    mockup: "#c026d3",
+    half: "#6b5fae",
+  },
+  {
+    note: "Price is #0F766E, the mockup has #0D9488",
+    x: 4,
+    y: 12.8,
+    w: 34,
+    h: 4.4,
+    device: "#0F766E",
+    mockup: "#0D9488",
+    half: "#0E867E",
+  },
+  {
+    note: "Divider under the header is missing",
+    x: 0,
+    y: 10.2,
+    w: 100,
+    h: 2.2,
+    device: "#ffffff",
+    mockup: "#c026d3",
+    half: "#e092ea",
   },
 ] as const

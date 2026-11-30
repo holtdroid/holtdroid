@@ -123,9 +123,17 @@ export const bento: Tile[] = [
     size: "m",
     wipe: true,
     scene: {
-      state: { ...ready, tab: "pixel-perfect", ppReference: true, ppOpacity: 50, ppPaused: true, ppMarked: true },
+      state: {
+        ...ready,
+        tab: "pixel-perfect",
+        ppReference: true,
+        ppOpacity: 50,
+        ppPaused: true,
+        ppMarks: 3,
+        ppRuler: true,
+      },
       view: [305, 104, 864, 540],
-      label: "A design mockup over a picture of the screen, with a marked area and the loupe",
+      label: "A design mockup over a picture of the screen, with three marked differences and the ruler",
     },
   },
   {

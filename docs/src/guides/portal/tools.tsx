@@ -3,10 +3,6 @@ import {
   ArrowDownIcon,
   CableIcon,
   FrameIcon,
-  Grid3x3Icon,
-  RulerIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
   RouteIcon,
   SignalIcon,
   SignpostIcon,
@@ -21,15 +17,11 @@ import {
   FileTextIcon,
   FolderIcon,
   ImageIcon,
-  Link2Icon,
   PauseIcon,
-  PlayIcon,
   RefreshCwIcon,
-  SaveIcon,
   SearchIcon,
   SettingsIcon,
   Trash2Icon,
-  Unlink2Icon,
   UploadIcon,
 } from "lucide-react"
 import type { CSSProperties, ReactNode } from "react"
@@ -39,6 +31,7 @@ import { cn } from "@/lib/utils"
 import type { PortalState, Tab } from "../types"
 import { frames, locationOf, logLines, networkProfiles, requests } from "./data"
 import { Dns, Routes } from "./insights"
+import { PixelPerfect } from "./pixel"
 
 const subwayOutage: CSSProperties = {
   backgroundImage:
@@ -434,154 +427,6 @@ function Terminal() {
       <div>package:com.example.pinecone</div>
       <div>
         <span className="text-emerald-400">redroid:/ $</span> <span className="animate-pulse">▋</span>
-      </div>
-    </div>
-  )
-}
-
-const padHatch: CSSProperties = {
-  backgroundColor: "rgb(37 99 235 / 0.14)",
-  backgroundImage: "repeating-linear-gradient(135deg, rgb(37 99 235 / 0.55) 0 1.5px, transparent 1.5px 7px)",
-}
-
-function PixelPerfect({ s }: { s: PortalState }) {
-  return (
-    <div className="flex h-full flex-col">
-      <Toolbar>
-        <span
-          data-g="pp-ref"
-          className="flex h-7 max-w-44 items-center gap-1.5 rounded-md border px-2 text-xs font-medium"
-        >
-          <ImageIcon className="size-3.5" />
-          <span className="truncate">{s.ppReference ? "Home · 360×800" : "Choose a reference"}</span>
-        </span>
-        <Button data-g="pp-pause" size="sm" variant={s.ppPaused ? "secondary" : "ghost"}>
-          {s.ppPaused ? <PlayIcon /> : <PauseIcon />}
-          {s.ppPaused ? "Paused" : "Live"}
-        </Button>
-        <div data-g="pp-opacity" className="flex w-28 items-center gap-2">
-          <div className="bg-muted relative h-1.5 flex-1 rounded-full">
-            <div className="bg-primary absolute inset-y-0 left-0 rounded-full" style={{ width: `${s.ppOpacity}%` }} />
-            <span
-              className="bg-background border-primary absolute top-1/2 size-3.5 -translate-1/2 rounded-full border-2"
-              style={{ left: `${s.ppOpacity}%` }}
-            />
-          </div>
-          <span className="text-muted-foreground font-mono text-[11px] tabular-nums">{s.ppOpacity}%</span>
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          <Button data-g="pp-save" size="sm" variant="outline" disabled={!s.ppReference}>
-            <SaveIcon />
-            Save to recording
-          </Button>
-          <Button data-g="pp-export" size="sm" disabled={!s.ppReference}>
-            <DownloadIcon />
-            Export
-          </Button>
-        </div>
-      </Toolbar>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_170px]">
-        <div data-g="pp-view" className="relative grid place-items-center p-3">
-          <div className="relative aspect-[9/19] h-full max-h-full overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-black/10">
-            <div className="absolute inset-x-0 top-0 h-[5%] bg-neutral-100" />
-            <div className="absolute inset-x-3 top-[12%] h-[4%] rounded bg-neutral-200" />
-            <div className="absolute inset-x-3 top-[20%] grid h-[38%] grid-cols-2 gap-1.5">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="rounded-lg bg-neutral-200" />
-              ))}
-            </div>
-            <div className="absolute inset-x-3 bottom-[10%] h-[6%] rounded-full bg-teal-600/80" />
-            {s.ppReference && (
-              <div className="absolute inset-0" style={{ opacity: s.ppOpacity / 100 }}>
-                <div className="absolute inset-x-3 top-[12.5%] h-[4%] rounded bg-fuchsia-500/70" />
-                <div className="absolute inset-x-3 top-[20%] grid h-[38%] grid-cols-2 gap-1.5">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="rounded-lg bg-fuchsia-500/50" />
-                  ))}
-                </div>
-                <div className="absolute inset-x-3 bottom-[11%] h-[6%] rounded-full bg-fuchsia-500/70" />
-              </div>
-            )}
-            <div className="absolute inset-x-0 top-0 h-[5%] border-b border-dashed border-blue-600" style={padHatch} />
-            <div
-              className="absolute inset-x-0 bottom-0 h-[4%] border-t border-dashed border-blue-600"
-              style={padHatch}
-            />
-            {s.ppMarked && (
-              <div
-                data-g="pp-mark-0"
-                className="absolute top-[81%] left-[8%] h-[10%] w-[84%] border-2 border-amber-500 bg-amber-500/15"
-              >
-                <span className="absolute -top-4 left-0 bg-amber-500 px-1 text-[10px] font-semibold text-black">1</span>
-              </div>
-            )}
-          </div>
-          {s.ppMarked && (
-            <div
-              data-g="pp-loupe"
-              className="absolute top-[52%] left-[58%] size-20 overflow-hidden rounded-full border-2 border-white shadow-xl ring-1 ring-black/30"
-              style={{
-                background:
-                  "linear-gradient(transparent 45%, rgb(13 148 136 / 0.85) 45%), repeating-linear-gradient(90deg, transparent 0 9px, rgb(128 128 128 / 0.35) 9px 10px), repeating-linear-gradient(0deg, white 0 9px, rgb(128 128 128 / 0.35) 9px 10px)",
-              }}
-            />
-          )}
-          <div className="bg-background/90 absolute right-2 bottom-2 flex items-center gap-1 rounded-md border p-1 shadow-sm">
-            <ZoomOutIcon className="size-3.5" />
-            <span className="font-mono text-[10px]">38%</span>
-            <ZoomInIcon className="size-3.5" />
-            <Grid3x3Icon className="size-3.5" />
-            <RulerIcon className="size-3.5" />
-          </div>
-          {!s.ppReference && (
-            <div
-              data-g="pp-drop"
-              className="bg-background/90 absolute inset-x-3 bottom-3 rounded-lg border p-2 text-center text-xs"
-            >
-              Paste an image with ⌘V, drop a file here, or pick one you added before.
-            </div>
-          )}
-        </div>
-        <div className="grid content-start border-l text-xs">
-          <div data-g="pp-padding" className="grid gap-2 border-b p-2">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              Padding
-              <span className="ml-auto size-3.5 rounded-full bg-blue-600 ring-2 ring-offset-1 ring-neutral-400" />
-              <span className="size-3.5 rounded-full bg-red-600" />
-            </span>
-            {[
-              ["Top", 72, "Bottom", 63, false],
-              ["Left", 0, "Right", 0, true],
-            ].map(([a, av, b, bv, linked]) => (
-              <div key={String(a)} className="flex items-end gap-1">
-                {[
-                  [a, av],
-                  [b, bv],
-                ].map(([label, v], i) => (
-                  <span key={String(label)} className={cn("grid flex-1 gap-0.5", i === 1 && "order-3")}>
-                    <span className="text-muted-foreground">{label}</span>
-                    <span className="rounded border px-1.5 py-0.5 font-mono">{v}</span>
-                  </span>
-                ))}
-                <span className={cn("order-2 grid size-6 place-items-center rounded", linked && "bg-muted")}>
-                  {linked ? <Link2Icon className="size-3.5" /> : <Unlink2Icon className="size-3.5" />}
-                </span>
-              </div>
-            ))}
-            <span className="text-muted-foreground">The status and navigation bars.</span>
-          </div>
-          <div className="grid gap-1.5 p-2">
-            <span className="text-sm font-medium">Marked areas</span>
-            {s.ppMarked ? (
-              <span className="flex items-center gap-1.5 rounded bg-amber-500/15 p-1 ring-1 ring-amber-500/50">
-                <span className="grid size-5 place-items-center rounded bg-amber-500 font-semibold text-black">1</span>
-                Button 4 px lower
-              </span>
-            ) : (
-              <span className="text-muted-foreground">Drag over the picture to mark a problem.</span>
-            )}
-          </div>
-        </div>
       </div>
     </div>
   )

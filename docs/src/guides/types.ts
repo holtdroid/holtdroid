@@ -105,13 +105,18 @@ export type PortalState = {
   ppReference: boolean
   ppOpacity: number
   ppPaused: boolean
-  ppMarked: boolean
+  ppMarks: number
+  ppBlend: "normal" | "difference"
+  ppRuler: boolean
+  ppExport: boolean
+  ppSaved: number
+  ppFrame: boolean
 
   recording: boolean
   markers: number
   recTime: number
   recPlaying: boolean
-  recTab: "findings" | "logcat" | "network" | "console" | "websockets" | "dns"
+  recTab: "findings" | "logcat" | "network" | "console" | "websockets" | "dns" | "pixel-perfect"
 
   bundling: number
 

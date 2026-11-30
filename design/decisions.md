@@ -6075,7 +6075,8 @@ on real apps, and each part had its own failure modes and settings.
   It starts as the status and navigation bars, which a new agent endpoint `GET /v1/device/insets` reads from
   `dumpsys window` (`InsetsSource` lines with `visible=true`, per display, the default display first). The browser
   takes the display whose shape matches the screenshot.
-- **Marked areas instead of found differences**: rectangles drawn by hand, moved, resized, deleted and noted. They
+- **Marked areas instead of found differences**: rectangles drawn by hand, moved, resized by any edge or corner,
+  deleted and noted; the cursor shows what a drag will do. They
   live in the browser until saved with a recording or exported.
 - **Export is one large PNG**, four tiles a row: the device with padding and marks, the reference, the difference
   and the inverted reference at 50%; the reference over the device at 25, 50, 75 and 100%; the difference blend at
