@@ -263,6 +263,7 @@ func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Log
 			a.traffic, a.watch.proxy = t, t.page
 		}
 	}
+	a.webdrv.SetTargets(a.Targets)
 	return a
 }
 

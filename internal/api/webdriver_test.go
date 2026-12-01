@@ -457,7 +457,7 @@ func TestWebDriverNative(t *testing.T) {
 		t.Fatalf("created = %+v", created.Value)
 	}
 	start, _ := h.provider.LastWebDriverStart(id.id)
-	if start.Target != contract.WebDriverNative || start.ChromedriverURL != "" || start.Link != "example://login" {
+	if start.Target != contract.WebDriverNative || !strings.HasSuffix(start.ChromedriverURL, chromedriverPath+"{major}") || start.Link != "example://login" {
 		t.Fatalf("native start = %+v", start)
 	}
 

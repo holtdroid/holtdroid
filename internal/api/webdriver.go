@@ -271,12 +271,10 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := contract.WebDriverStart{
-		Target:       target,
-		Capabilities: caps,
-		Process:      opts.Process,
-	}
-	if target != contract.WebDriverNative {
-		start.ChromedriverURL = strings.TrimRight(s.cfg.InternalURL, "/") + chromedriverPath + "{major}"
+		Target:          target,
+		Capabilities:    caps,
+		Process:         opts.Process,
+		ChromedriverURL: strings.TrimRight(s.cfg.InternalURL, "/") + chromedriverPath + "{major}",
 	}
 	if target == contract.WebDriverApp || target == contract.WebDriverNative {
 		start.Link = opts.URL

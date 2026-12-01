@@ -42,20 +42,27 @@ type WebDriver struct {
 	uia2Dir string
 	hc      *http.Client
 	log     *slog.Logger
+	targets func(context.Context) ([]contract.DevToolsTarget, error)
 
-	mu          sync.Mutex
-	cmd         *exec.Cmd
-	major       string
-	addr        string
-	alias       string
-	session     string
-	debugger    string
-	native      bool
-	u2Installed bool
-	u2Port      int
-	u2          *u2Proc
-	timeouts    wdTimeouts
-	start       contract.WebDriverStart
+	mu            sync.Mutex
+	cmd           *exec.Cmd
+	major         string
+	addr          string
+	alias         string
+	session       string
+	debugger      string
+	native        bool
+	activeContext string
+	wvCmd         *exec.Cmd
+	wvMajor       string
+	wvAddr        string
+	wvSession     string
+	wvProcess     string
+	u2Installed   bool
+	u2Port        int
+	u2            *u2Proc
+	timeouts      wdTimeouts
+	start         contract.WebDriverStart
 }
 
 func NewWebDriver(dev Device, pkg, serial, adb, cacheDir, uia2Dir string, hc *http.Client, log *slog.Logger) *WebDriver {
@@ -64,6 +71,14 @@ func NewWebDriver(dev Device, pkg, serial, adb, cacheDir, uia2Dir string, hc *ht
 		dir: filepath.Join(cacheDir, "chromedriver"), uia2Dir: uia2Dir,
 		hc: hc, log: log,
 	}
+}
+
+// SetTargets supplies live DevTools WebView targets so native sessions can
+// discover and switch to WEBVIEW_* contexts on demand.
+func (w *WebDriver) SetTargets(fn func(context.Context) ([]contract.DevToolsTarget, error)) {
+	w.mu.Lock()
+	w.targets = fn
+	w.mu.Unlock()
 }
 
 var (
@@ -139,6 +154,8 @@ func (w *WebDriver) Reattach(ctx context.Context) (contract.WebDriverSession, er
 		return contract.WebDriverSession{}, fmt.Errorf("%w: no WebDriver session is open on this device", contract.ErrInvalid)
 	}
 	if w.native {
+		w.stopWebViewDriver()
+		w.activeContext = "NATIVE_APP"
 		if w.nativeReady(ctx) {
 			_ = w.call(ctx, http.MethodPost, "/session/"+w.session+"/appium/reset_ax_cache", map[string]any{}, nil)
 			return contract.WebDriverSession{SessionID: w.alias, Capabilities: map[string]any{"platformName": "Android", "automationName": "UiAutomator2", "appPackage": w.pkg}}, nil
@@ -149,7 +166,8 @@ func (w *WebDriver) Reattach(ctx context.Context) (contract.WebDriverSession, er
 	}
 	s, err := w.open(ctx, w.start)
 	if err != nil {
-		w.alias, w.session, w.debugger, w.native = "", "", "", false
+		w.alias, w.session, w.debugger, w.native, w.activeContext = "", "", "", false, ""
+		w.stopWebViewDriver()
 		w.stopNative()
 		return s, err
 	}
@@ -225,12 +243,28 @@ func (w *WebDriver) Stop(ctx context.Context) error {
 	if w.alias == "" {
 		return nil
 	}
+	w.stopWebViewDriver()
 	err := w.call(ctx, http.MethodDelete, "/session/"+w.session, nil, nil)
 	if w.native {
 		w.stopNative()
 	}
-	w.alias, w.session, w.debugger, w.native = "", "", "", false
+	w.alias, w.session, w.debugger, w.native, w.activeContext = "", "", "", false, ""
 	return err
+}
+
+func (w *WebDriver) stopWebViewDriver() {
+	if w.wvAddr != "" && w.wvSession != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = w.callAddr(ctx, w.wvAddr, http.MethodDelete, "/session/"+w.wvSession, nil, nil)
+		cancel()
+	}
+	if w.wvCmd != nil && w.wvCmd.Process != nil {
+		_ = w.wvCmd.Process.Kill()
+	}
+	w.wvCmd, w.wvMajor, w.wvAddr, w.wvSession, w.wvProcess = nil, "", "", "", ""
+	if w.native {
+		w.debugger = ""
+	}
 }
 
 // ServeHTTP proxies /webdriver/… to chromedriver or UiAutomator2; a DELETE of
@@ -312,32 +346,47 @@ func (w *WebDriver) ensure(ctx context.Context, major, source string) error {
 		_ = w.cmd.Process.Kill()
 		w.cmd, w.addr = nil, ""
 	}
+	cmd, addr, err := w.startChromedriver(ctx, major, source)
+	if err != nil {
+		return err
+	}
+	w.cmd, w.major, w.addr = cmd, major, addr
+	return nil
+}
+
+func (w *WebDriver) startChromedriver(ctx context.Context, major, source string) (*exec.Cmd, string, error) {
 	bin := filepath.Join(w.dir, major, "chromedriver")
 	if _, err := os.Stat(bin); err != nil {
-		if err := w.download(ctx, strings.ReplaceAll(source, "{major}", major), bin); err != nil {
-			return fmt.Errorf("chromedriver %s: %w", major, err)
+		if source == "" {
+			return nil, "", fmt.Errorf("%w: chromedriver %s not configured", contract.ErrInvalid, major)
 		}
+		if err := w.download(ctx, strings.ReplaceAll(source, "{major}", major), bin); err != nil {
+			return nil, "", fmt.Errorf("chromedriver %s: %w", major, err)
+		}
+	}
+	if err := os.MkdirAll(w.dir, 0o755); err != nil {
+		return nil, "", err
 	}
 	l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	port := l.Addr().(*net.TCPAddr).Port
 	_ = l.Close()
 	logPath := filepath.Join(w.dir, "chromedriver.log")
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 	defer logFile.Close()
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), bin, "--port="+strconv.Itoa(port), "--adb-port="+cmp.Or(os.Getenv("ANDROID_ADB_SERVER_PORT"), "5037"))
 	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(w.adbPath())+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, "", err
 	}
 	go func() { _ = cmd.Wait() }()
-	w.cmd, w.major, w.addr = cmd, major, net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var st struct {
@@ -345,16 +394,18 @@ func (w *WebDriver) ensure(ctx context.Context, major, source string) error {
 				Ready bool `json:"ready"`
 			} `json:"value"`
 		}
-		if err := w.call(ctx, http.MethodGet, "/status", nil, &st); err == nil && st.Value.Ready {
-			return nil
+		if err := w.callAddr(ctx, addr, http.MethodGet, "/status", nil, &st); err == nil && st.Value.Ready {
+			return cmd, addr, nil
 		}
 		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
 			out, _ := os.ReadFile(logPath)
-			return fmt.Errorf("chromedriver did not start: %s", bytes.TrimSpace(out[max(0, len(out)-500):]))
+			return nil, "", fmt.Errorf("chromedriver did not start: %s", bytes.TrimSpace(out[max(0, len(out)-500):]))
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			_ = cmd.Process.Kill()
+			return nil, "", ctx.Err()
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
@@ -425,6 +476,10 @@ func (w *WebDriver) download(ctx context.Context, src, bin string) error {
 }
 
 func (w *WebDriver) call(ctx context.Context, method, p string, in, out any) error {
+	return w.callAddr(ctx, w.addr, method, p, in, out)
+}
+
+func (w *WebDriver) callAddr(ctx context.Context, addr, method, p string, in, out any) error {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
@@ -433,7 +488,7 @@ func (w *WebDriver) call(ctx context.Context, method, p string, in, out any) err
 		}
 		body = bytes.NewReader(raw)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+w.addr+p, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+addr+p, body)
 	if err != nil {
 		return err
 	}

@@ -89,7 +89,9 @@ For `native`, standard Appium clients (`AndroidDriver`, `UiAutomator2Options`,
 splash screens don't block lookups (`appium:settings[…]` capabilities or
 `POST /appium/settings` override them); `id`, `accessibility id`, `xpath`,
 `class name`, `-android uiautomator` and Selenium CSS `#id` selectors,
-implicit waits, gestures and common `mobile:*` commands are supported:
+implicit waits, gestures, `NATIVE_APP` ↔ `WEBVIEW_<process>` context
+switching (`getContextHandles()` / `context(...)`) and common `mobile:*`
+commands are supported:
 
 ```java
 var options = new UiAutomator2Options()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -403,4 +404,192 @@ func TestNativeWebDriverFlow(t *testing.T) {
 	if !slices.Contains(dev.removedPorts, port) {
 		t.Fatalf("Stop did not remove forward %d: %v", port, dev.removedPorts)
 	}
+}
+
+func TestNativeWebViewContextSwitching(t *testing.T) {
+	apkDir := t.TempDir()
+	for _, f := range []string{"uiautomator2-server.apk", "uiautomator2-server-test.apk"} {
+		if err := os.WriteFile(filepath.Join(apkDir, f), []byte("apk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var (
+		mu            sync.Mutex
+		deletedWV     bool
+		wvCreated     int
+		gotChromeOpts map[string]any
+		gotWVRequests []string
+		gotNativeURLs int
+	)
+	u2Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/status":
+			_, _ = io.WriteString(w, `{"value":{"ready":true}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/session":
+			_, _ = io.WriteString(w, `{"sessionId":"u2-1","value":{"sessionId":"u2-1","capabilities":{"platformName":"Android"}}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/session/u2-1/appium/settings":
+			_, _ = io.WriteString(w, `{"value":null}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/session/u2-1/appium/reset_ax_cache":
+			_, _ = io.WriteString(w, `{"value":null}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/session/u2-1/url":
+			mu.Lock()
+			gotNativeURLs++
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"value":""}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/session/u2-1":
+			_, _ = io.WriteString(w, `{"value":null}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"value":{"error":"unknown command"}}`)
+		}
+	}))
+	defer u2Srv.Close()
+
+	wvSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/session":
+			var body struct {
+				Capabilities struct {
+					AlwaysMatch map[string]any `json:"alwaysMatch"`
+				} `json:"capabilities"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			wvCreated++
+			gotChromeOpts, _ = body.Capabilities.AlwaysMatch["goog:chromeOptions"].(map[string]any)
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"value":{"sessionId":"cd-1","capabilities":{"browserName":"webview","goog:chromeOptions":{"debuggerAddress":"localhost:9222"}}}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/session/cd-1/title":
+			mu.Lock()
+			gotWVRequests = append(gotWVRequests, "GET /title")
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"value":"Game Page"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/session/cd-1/url":
+			_, _ = io.WriteString(w, `{"value":"https://game.example.com/"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/session/cd-1/timeouts":
+			_, _ = io.WriteString(w, `{"value":null}`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/session/cd-1":
+			mu.Lock()
+			deletedWV = true
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"value":null}`)
+		default:
+			mu.Lock()
+			gotWVRequests = append(gotWVRequests, r.Method+" "+r.URL.Path)
+			mu.Unlock()
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"value":{"error":"unknown command"}}`)
+		}
+	}))
+	defer wvSrv.Close()
+
+	u, _ := url.Parse(u2Srv.URL)
+	_, ps, _ := net.SplitHostPort(u.Host)
+	port, _ := strconv.Atoi(ps)
+
+	dev := &nativeTestDevice{
+		forwardPort: port,
+		shellOut: func(cmd string) string {
+			switch {
+			case strings.Contains(cmd, "dumpsys webviewupdate"):
+				return "  Current WebView package (name, version): (com.google.android.webview, 159.0.8154.33)\n"
+			case strings.Contains(cmd, "mCurrentFocus"):
+				return "  mCurrentFocus=Window{1 u0 com.example.app/.GameActivity}\n"
+			case strings.Contains(cmd, "pidof"):
+				return "3\n"
+			default:
+				return ""
+			}
+		},
+	}
+
+	wd := NewWebDriver(dev, "com.example.app", "127.0.0.1:5555", "adb", t.TempDir(), apkDir, http.DefaultClient, slog.New(slog.DiscardHandler))
+	targets := []contract.DevToolsTarget{
+		{Socket: "chrome_devtools_remote", PID: 10, Process: "org.chromium.chrome", Type: "page", URL: "https://ignored"},
+		{Socket: "webview_devtools_remote_42", PID: 42, Process: "com.example.app", Type: "page", URL: "https://game.example.com/"},
+	}
+	wd.SetTargets(func(context.Context) ([]contract.DevToolsTarget, error) {
+		return targets, nil
+	})
+	if _, err := wd.Start(context.Background(), contract.WebDriverStart{Target: contract.WebDriverNative}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	// Pre-bind mock chromedriver endpoint for milestone 159.
+	wd.mu.Lock()
+	wd.wvAddr, wd.wvMajor = strings.TrimPrefix(wvSrv.URL, "http://"), "159"
+	wd.mu.Unlock()
+
+	do := func(method, path string, body any) *httptest.ResponseRecorder {
+		var r io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		}
+		rec := httptest.NewRecorder()
+		wd.ServeHTTP(rec, httptest.NewRequest(method, contract.AgentWebDriverPath+"/session/u2-1"+path, r))
+		return rec
+	}
+
+	// Context discovery returns NATIVE_APP + WebView process only (not standalone Chrome).
+	if rec := do(http.MethodGet, "/contexts", nil); rec.Code != http.StatusOK ||
+		strings.TrimSpace(rec.Body.String()) != `{"value":["NATIVE_APP","WEBVIEW_com.example.app"]}` {
+		t.Fatalf("contexts = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodGet, "/context", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"NATIVE_APP"`) {
+		t.Fatalf("initial context = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodPost, "/context", map[string]string{"name": "WEBVIEW_missing"}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"no such context"`) {
+		t.Fatalf("missing context = %d %s", rec.Code, rec.Body)
+	}
+
+	// Switch to WEBVIEW_com.example.app and verify W3C commands route to chromedriver while /context and /appium stay native.
+	if rec := do(http.MethodPost, "/context", map[string]string{"name": "WEBVIEW_com.example.app"}); rec.Code != http.StatusOK {
+		t.Fatalf("switch to webview = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodGet, "/context", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"WEBVIEW_com.example.app"`) {
+		t.Fatalf("webview context = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodGet, "/title", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"Game Page"`) {
+		t.Fatalf("webview title = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodGet, "/appium/device/current_package", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"com.example.app"`) {
+		t.Fatalf("appium current_package in webview = %d %s", rec.Code, rec.Body)
+	}
+
+	// Switch back to NATIVE_APP and then back again reuses existing cd-1 session.
+	if rec := do(http.MethodPost, "/context", map[string]string{"name": "NATIVE_APP"}); rec.Code != http.StatusOK {
+		t.Fatalf("switch to NATIVE_APP = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodGet, "/url", nil); rec.Code != http.StatusOK {
+		t.Fatalf("native /url = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodPost, "/context", map[string]string{"name": "WEBVIEW_com.example.app"}); rec.Code != http.StatusOK {
+		t.Fatalf("re-switch to webview = %d %s", rec.Code, rec.Body)
+	}
+
+	mu.Lock()
+	if wvCreated != 1 || gotChromeOpts["androidProcess"] != "com.example.app" || gotChromeOpts["androidUseRunningApp"] != true {
+		t.Fatalf("wvCreated=%d chromeOpts=%+v", wvCreated, gotChromeOpts)
+	}
+	if !slices.Contains(gotWVRequests, "GET /title") || gotNativeURLs != 1 {
+		t.Fatalf("wvRequests=%v nativeURLs=%d", gotWVRequests, gotNativeURLs)
+	}
+	mu.Unlock()
+
+	// Reattach tears down WebView chromedriver and resets active context to NATIVE_APP.
+	if _, err := wd.Reattach(context.Background()); err != nil {
+		t.Fatalf("Reattach: %v", err)
+	}
+	if rec := do(http.MethodGet, "/context", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"NATIVE_APP"`) {
+		t.Fatalf("context after Reattach = %d %s", rec.Code, rec.Body)
+	}
+	mu.Lock()
+	if !deletedWV {
+		t.Fatal("Reattach did not close WebView chromedriver session")
+	}
+	mu.Unlock()
+	_ = wd.Stop(context.Background())
 }

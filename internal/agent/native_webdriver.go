@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,7 +93,8 @@ func (w *WebDriver) openNative(ctx context.Context, in contract.WebDriverStart) 
 		w.log.Warn("uiautomator2 default settings", "err", err)
 	}
 
-	w.native, w.session, w.debugger = true, sid, ""
+	w.native, w.session, w.debugger, w.activeContext = true, sid, "", "NATIVE_APP"
+	w.stopWebViewDriver()
 	w.timeouts = defaultWDTimeouts()
 
 	out := maps.Clone(in.Capabilities)
@@ -235,6 +237,40 @@ func (w *WebDriver) serveNative(rw http.ResponseWriter, r *http.Request, addr, s
 	}
 
 	switch {
+	case r.Method == http.MethodGet && tail == "/contexts":
+		writeAgentWD(rw, http.StatusOK, w.nativeContexts(r.Context()))
+		return
+	case r.Method == http.MethodGet && tail == "/context":
+		writeAgentWD(rw, http.StatusOK, w.currentNativeContext())
+		return
+	case r.Method == http.MethodPost && tail == "/context":
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil {
+			writeAgentWDError(rw, http.StatusBadRequest, "invalid argument", err.Error())
+			return
+		}
+		if code, msg := w.switchNativeContext(r.Context(), in.Name); code != "" {
+			status := http.StatusInternalServerError
+			if code == "invalid argument" || code == "no such context" {
+				status = http.StatusBadRequest
+			}
+			writeAgentWDError(rw, status, code, msg)
+			return
+		}
+		writeAgentWD(rw, http.StatusOK, nil)
+		return
+	}
+
+	wvAddr, wvSession, activeCtx := w.activeWebView()
+	isAppium := len(parts) > 0 && parts[0] == "appium"
+	if activeCtx != "NATIVE_APP" && wvAddr != "" && wvSession != "" && !isAppium {
+		w.proxyNative(rw, r, wvAddr, "/session/"+wvSession+tail)
+		return
+	}
+
+	switch {
 	case r.Method == http.MethodPost && len(parts) == 1 && (parts[0] == "element" || parts[0] == "elements"):
 		w.nativeFind(rw, r, addr, session, "", parts[0] == "elements")
 		return
@@ -263,26 +299,6 @@ func (w *WebDriver) serveNative(rw http.ResponseWriter, r *http.Request, addr, s
 		writeAgentWD(rw, http.StatusOK, []string{"NATIVE_APP"})
 		return
 	case r.Method == http.MethodDelete && tail == "/actions":
-		writeAgentWD(rw, http.StatusOK, nil)
-		return
-	case r.Method == http.MethodGet && tail == "/contexts":
-		writeAgentWD(rw, http.StatusOK, []string{"NATIVE_APP"})
-		return
-	case r.Method == http.MethodGet && tail == "/context":
-		writeAgentWD(rw, http.StatusOK, "NATIVE_APP")
-		return
-	case r.Method == http.MethodPost && tail == "/context":
-		var in struct {
-			Name string `json:"name"`
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil {
-			writeAgentWDError(rw, http.StatusBadRequest, "invalid argument", err.Error())
-			return
-		}
-		if in.Name != "NATIVE_APP" {
-			writeAgentWDError(rw, http.StatusBadRequest, "no such context", "only NATIVE_APP is available on native sessions")
-			return
-		}
 		writeAgentWD(rw, http.StatusOK, nil)
 		return
 	case r.Method == http.MethodPost && tail == "/url":
@@ -348,6 +364,158 @@ func (w *WebDriver) serveNative(rw http.ResponseWriter, r *http.Request, addr, s
 	}
 
 	w.proxyNative(rw, r, addr, "/session/"+session+tail)
+}
+
+func (w *WebDriver) currentNativeContext() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return cmp.Or(w.activeContext, "NATIVE_APP")
+}
+
+func (w *WebDriver) activeWebView() (addr, session, activeCtx string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.wvAddr, w.wvSession, cmp.Or(w.activeContext, "NATIVE_APP")
+}
+
+func (w *WebDriver) nativeContexts(ctx context.Context) []string {
+	w.mu.Lock()
+	fn := w.targets
+	active := w.activeContext
+	w.mu.Unlock()
+
+	seen := map[string]struct{}{}
+	if fn != nil {
+		if targets, err := fn(ctx); err == nil {
+			for _, t := range targets {
+				if t.Process == "" {
+					continue
+				}
+				if t.Socket == "" || strings.HasPrefix(t.Socket, "webview_devtools_remote") {
+					seen["WEBVIEW_"+t.Process] = struct{}{}
+				}
+			}
+		}
+	}
+	if active != "" && active != "NATIVE_APP" {
+		seen[active] = struct{}{}
+	}
+	return append([]string{"NATIVE_APP"}, slices.Sorted(maps.Keys(seen))...)
+}
+
+func (w *WebDriver) switchNativeContext(ctx context.Context, name string) (string, string) {
+	if name == "" {
+		return "invalid argument", "context name is required"
+	}
+	if name == "NATIVE_APP" {
+		w.mu.Lock()
+		w.activeContext = "NATIVE_APP"
+		if w.native {
+			w.debugger = ""
+		}
+		w.mu.Unlock()
+		return "", ""
+	}
+	proc, ok := strings.CutPrefix(name, "WEBVIEW_")
+	if !ok || proc == "" {
+		return "no such context", fmt.Sprintf("context %q is not available", name)
+	}
+	if !slices.Contains(w.nativeContexts(ctx), name) {
+		return "no such context", fmt.Sprintf("context %q is not available", name)
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.wvAddr != "" && w.wvSession != "" && w.wvProcess == proc {
+		var probe struct {
+			Value any `json:"value"`
+		}
+		if err := w.callAddr(ctx, w.wvAddr, http.MethodGet, "/session/"+w.wvSession+"/url", nil, &probe); err == nil {
+			if m, isErr := probe.Value.(map[string]any); !isErr || m["error"] == nil {
+				w.activeContext = name
+				return "", ""
+			}
+		}
+		_ = w.callAddr(ctx, w.wvAddr, http.MethodDelete, "/session/"+w.wvSession, nil, nil)
+		w.wvSession, w.wvProcess = "", ""
+		w.debugger = ""
+	} else if w.wvAddr != "" && w.wvSession != "" {
+		_ = w.callAddr(ctx, w.wvAddr, http.MethodDelete, "/session/"+w.wvSession, nil, nil)
+		w.wvSession, w.wvProcess = "", ""
+		w.debugger = ""
+	}
+
+	major, err := w.milestone(ctx, contract.WebDriverWebView)
+	if err != nil {
+		return "unknown error", err.Error()
+	}
+	if w.wvAddr == "" || w.wvMajor != major {
+		if w.wvCmd != nil && w.wvCmd.Process != nil {
+			_ = w.wvCmd.Process.Kill()
+			w.wvCmd, w.wvAddr, w.wvMajor = nil, "", ""
+		}
+		cmd, addr, err := w.startChromedriver(ctx, major, w.start.ChromedriverURL)
+		if err != nil {
+			return "unknown error", err.Error()
+		}
+		w.wvCmd, w.wvMajor, w.wvAddr = cmd, major, addr
+	}
+
+	opts := map[string]any{
+		"androidPackage":       w.pkg,
+		"androidDeviceSerial":  w.serial,
+		"androidUseRunningApp": true,
+		"androidProcess":       proc,
+	}
+	if o, ok := w.start.Capabilities["goog:chromeOptions"].(map[string]any); ok {
+		for k, v := range o {
+			if _, reserved := opts[k]; !reserved {
+				opts[k] = v
+			}
+		}
+	}
+	caps := map[string]any{
+		"goog:chromeOptions": opts,
+	}
+	for _, k := range []string{"acceptInsecureCerts", "pageLoadStrategy"} {
+		if v, ok := w.start.Capabilities[k]; ok {
+			caps[k] = v
+		}
+	}
+	var resp struct {
+		Value struct {
+			SessionID    string         `json:"sessionId"`
+			Capabilities map[string]any `json:"capabilities"`
+			Error        string         `json:"error"`
+			Message      string         `json:"message"`
+		} `json:"value"`
+	}
+	body := map[string]any{"capabilities": map[string]any{"alwaysMatch": caps, "firstMatch": []any{map[string]any{}}}}
+	for range 3 {
+		if err := w.callAddr(ctx, w.wvAddr, http.MethodPost, "/session", body, &resp); err != nil {
+			return "unknown error", err.Error()
+		}
+		if resp.Value.SessionID != "" || !strings.Contains(resp.Value.Message, "chrome not reachable") {
+			break
+		}
+	}
+	if resp.Value.SessionID == "" {
+		msg := cmp.Or(resp.Value.Message, resp.Value.Error, "failed to attach chromedriver to WebView")
+		return "unknown error", msg[:min(len(msg), 600)]
+	}
+	w.wvSession = resp.Value.SessionID
+	w.wvProcess = proc
+	w.activeContext = name
+	if o, ok := resp.Value.Capabilities["goog:chromeOptions"].(map[string]any); ok {
+		w.debugger, _ = o["debuggerAddress"].(string)
+	}
+	_ = w.callAddr(ctx, w.wvAddr, http.MethodPost, "/session/"+w.wvSession+"/timeouts", map[string]any{
+		"implicit": w.timeouts.Implicit,
+		"pageLoad": w.timeouts.PageLoad,
+		"script":   w.timeouts.Script,
+	}, nil)
+	return "", ""
 }
 
 func (w *WebDriver) proxyNative(rw http.ResponseWriter, r *http.Request, addr, outPath string) {

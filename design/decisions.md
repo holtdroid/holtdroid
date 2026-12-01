@@ -6215,6 +6215,8 @@ off-the-shelf `AndroidDriver` or `selenide-appium` against `/wd/hub` and
 keep every Holtdroid feature (recordings, markers, VPN, network profiles,
 DNS, MITM, Frida scripts, `clear-data`), with zero Node.js footprint in the
 session Pod. Exotic Appium plugins and `mobile:*` commands outside the
-supported set return `unsupported operation` until mapped. Context
-switching between `NATIVE_APP` and `WEBVIEW` in one session is left for
-later.
+supported set return `unsupported operation` until mapped. Switching
+between `NATIVE_APP` and `WEBVIEW_<process>` inside the same session is
+supported by attaching an on-demand `chromedriver` process to the live
+WebView DevTools socket reported by the agent (`GET /contexts`,
+`POST /context`).
