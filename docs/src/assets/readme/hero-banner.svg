@@ -35,8 +35,8 @@
     <rect x="0" y="0" width="960" height="276" fill="url(#hero-glow-r)"/>
   </g>
 
-  <!-- Left mascot squircle card -->
-  <path d="M98.7 60H145.3C169.4 60 184 62.8 190.6 69.4C197.2 76 200 90.6 200 114.7V161.3C200 185.4 197.2 200 190.6 206.6C184 213.2 169.4 216 145.3 216H98.7C74.6 216 60 213.2 53.4 206.6C46.8 200 44 185.4 44 161.3V114.7C44 90.6 46.8 76 53.4 69.4C60 62.8 74.6 60 98.7 60Z" fill="#131315" stroke="#27272c" stroke-width="1.5"/>
+  <!-- Left mascot card -->
+  <rect x="44" y="60" width="156" height="156" rx="28" fill="#131315" stroke="#27272c" stroke-width="1.5"/>
   <g class="float">
     <g transform="translate(70 86) scale(1.62)" fill="none">
       <path d="M8 40c0-13.3 10.7-24 24-24s24 10.7 24 24v8H8z" fill="#8a5a3c"/>
