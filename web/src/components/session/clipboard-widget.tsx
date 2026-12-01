@@ -33,7 +33,7 @@ const modes: Record<ClipboardSync, { label: string; hint: string; icon: LucideIc
 export function ClipboardWidget({ provider, id }: { provider: string; id: string }) {
   const { clipboard: on, clipboardSync } = useScreenPrefs()
   const mode = modes[clipboardSync] ? clipboardSync : "both"
-  const { blocked, history } = useClipboardSync(provider, id, on ? mode : null)
+  const { blocked, history, flash } = useClipboardSync(provider, id, on ? mode : null)
   const summary = on ? modes[mode].label : "Off"
 
   return (
@@ -45,18 +45,32 @@ export function ClipboardWidget({ provider, id }: { provider: string; id: string
         changed={!on || mode !== "both"}
         summary={summary}
         aside={
-          <button
-            type="button"
-            aria-pressed={on}
-            aria-label={on ? "Turn clipboard sync off" : "Turn clipboard sync on"}
-            className={cn(
-              "h-5 cursor-pointer rounded-sm px-[7px] text-xs font-medium",
-              on ? "bg-success-soft text-success" : "border bg-muted text-muted-foreground",
+          <span className="flex items-center gap-1.5">
+            {on && flash && (
+              <span
+                key={flash.seq}
+                role="status"
+                aria-label={flash.to ? "Sent to the device clipboard" : "Copied from the device clipboard"}
+                title={flash.to ? "Sent to the device" : "Copied from the device"}
+                className="relative flex size-2 shrink-0"
+              >
+                <span className="absolute inset-0 animate-ping rounded-full bg-success opacity-75" />
+                <span className="relative size-2 rounded-full bg-success" />
+              </span>
             )}
-            onClick={() => setScreenPrefs({ clipboard: !on })}
-          >
-            {on ? "Sync" : "Off"}
-          </button>
+            <button
+              type="button"
+              aria-pressed={on}
+              aria-label={on ? "Turn clipboard sync off" : "Turn clipboard sync on"}
+              className={cn(
+                "h-5 cursor-pointer rounded-sm px-[7px] text-xs font-medium",
+                on ? "bg-success-soft text-success" : "border bg-muted text-muted-foreground",
+              )}
+              onClick={() => setScreenPrefs({ clipboard: !on })}
+            >
+              {on ? "Sync" : "Off"}
+            </button>
+          </span>
         }
       />
       <ShadePanel>
@@ -102,6 +116,14 @@ function useClipboardSync(provider: string, id: string, mode: ClipboardSync | nu
   const pending = useRef<string | null>(null)
   const [blocked, setBlocked] = useState(false)
   const [history, setHistory] = useState<ClipEntry[]>([])
+  const [flash, setFlash] = useState<{ seq: number; to: boolean } | null>(null)
+  const flashTimer = useRef<number | undefined>(undefined)
+  const pulse = (to: boolean) => {
+    clearTimeout(flashTimer.current)
+    setFlash((prev) => ({ seq: (prev?.seq ?? 0) + 1, to }))
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1500)
+  }
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
   const record = (text: string, to: boolean) =>
     setHistory((h) => [{ text, to, at: Date.now() }, ...h.filter((e) => e.text !== text)].slice(0, historySize))
   const toDevice = mode === "both" || mode === "to-device"
@@ -111,14 +133,14 @@ function useClipboardSync(provider: string, id: string, mode: ClipboardSync | nu
     mutationFn: (text: string) => unwrap(client.POST("/v1/clipboard", { body: { text } })),
     onSuccess: (_, text) => {
       record(text, true)
-      toast("Sent to the device clipboard", { id: "clipboard", description: preview(text) })
+      pulse(true)
     },
     onError: (e) => toast.error("Could not set the device clipboard", { id: "clipboard", description: e.message }),
   })
 
   const writeBrowser = (text: string) => {
     navigator.clipboard.writeText(text).then(
-      () => toast("Copied from the device", { id: "clipboard", description: preview(text) }),
+      () => pulse(false),
       () => {
         pending.current = text
       },
@@ -178,7 +200,7 @@ function useClipboardSync(provider: string, id: string, mode: ClipboardSync | nu
     }
   }, [mode])
 
-  return { blocked, history }
+  return { blocked, history, flash }
 }
 
 const historySize = 10

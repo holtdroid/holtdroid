@@ -60,7 +60,11 @@ export function SessionPage({ provider, id }: { provider: string; id: string }) 
     () =>
       adb.logcat.onCrash((crash) =>
         toast.error("The app crashed", {
-          description: <pre className="text-xs whitespace-pre-wrap">{crash.lines.slice(0, 5).join("\n")}</pre>,
+          description: (
+            <pre className="line-clamp-3 font-mono text-xs break-all whitespace-pre-wrap">
+              {crash.lines.slice(0, 5).join("\n")}
+            </pre>
+          ),
           duration: 15_000,
           action: { label: "Logcat", onClick: () => setTab("logcat") },
         }),

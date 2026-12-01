@@ -79,8 +79,8 @@ When your app crashes (a `FATAL EXCEPTION` from `AndroidRuntime`, or a native
 crash's `*** *** ***` from `DEBUG` in the crash buffer) and the report names
 the app's process (`Process: <package>` for Java, `>>> <package> <<<` or
 the app's uid for a native one), a notice
-_The app crashed_ pops up on any tab with the first five lines of the stack
-trace. It stays for 15 seconds; its **Logcat** button opens this tab. A card
+_The app crashed_ pops up on any tab with the start of the stack
+trace (clamped to three lines). It stays for 15 seconds; its **Logcat** button opens this tab. A card
 over the device's screen says _… crashed_ with the exception's line and the
 time until you dismiss it, with **Logcat** and **Reopen**, which starts the
 app again.
