@@ -32,7 +32,7 @@ mcp:
   maxOutputBytes: 24576
 ```
 
-В режиме `users` выпустите [токен доступа](/configuration/authentication/#access-tokens) со скоупом **`mcp`** на странице **Аккаунт и ключи доступа** (там же появится карточка **AI agents (MCP)**).
+В режиме `users` откройте отдельную вкладку **MCP** (`/mcp`) в нижней панели — на ней собраны готовые конфиги для клиентов (Claude Code, Cursor, Codex, Antigravity/Gemini, VS Code/Copilot, Windsurf/Cline, Claude Desktop), загрузка скилла и создание/отзыв [токенов доступа](/configuration/authentication/#access-tokens) со скоупом **`mcp`** (управление токенами также продублировано в профиле **Аккаунт и ключи доступа**).
 
 ### По HTTP (Claude Code, Cursor, Codex)
 

@@ -1,5 +1,6 @@
 import type { LinkProps } from "@tanstack/react-router"
 import {
+  BotIcon,
   ChartColumnIcon,
   ClapperboardIcon,
   DatabaseIcon,
@@ -15,6 +16,7 @@ import {
 import { useAppData, useAuth, useRecordings, useReferences } from "@/api/queries"
 import { useScripts } from "@/api/scripts"
 import { useComputers, useSSHInfo } from "@/api/ssh"
+import { useMCPInfo } from "@/api/users"
 
 export type NavItem = {
   id: string
@@ -33,6 +35,7 @@ export function useNavItems() {
   const scripts = useScripts()
   const sshInfo = useSSHInfo()
   const computers = useComputers()
+  const mcpInfo = useMCPInfo()
   const online = computers.data?.computers.length ?? 0
   const admin = !!auth.data?.identity?.admin
   const mode = auth.data?.mode
@@ -65,6 +68,14 @@ export function useNavItems() {
       tip: online > 0 ? `Computers · ${online} connected` : "Computers: your local ports on the devices",
       icon: LaptopIcon,
       count: online,
+    })
+  if (mcpInfo.data?.enabled)
+    sections.push({
+      id: "mcp",
+      to: "/mcp",
+      label: "MCP",
+      tip: "AI agents (MCP): connect clients & manage tokens",
+      icon: BotIcon,
     })
 
   const adminItems: NavItem[] = []

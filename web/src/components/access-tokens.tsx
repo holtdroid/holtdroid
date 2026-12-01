@@ -49,11 +49,15 @@ export function AccessTokensSection({
   user,
   canCreate = true,
   hideEmpty = false,
+  defaultScopes = ["webdriver"],
+  onCreated,
 }: {
   now: number
   user?: string
   canCreate?: boolean
   hideEmpty?: boolean
+  defaultScopes?: AccessTokenScope[]
+  onCreated?: (secret: string) => void
 }) {
   const tokens = useAccessTokens(user)
   const items = tokens.data?.items ?? []
@@ -66,10 +70,10 @@ export function AccessTokensSection({
           <p className="text-muted-foreground text-sm">
             {user && !canCreate
               ? "Tokens this user made for scripts and test runs. Revoke one that leaked."
-              : "For test runs and scripts without a browser: send one as a bearer token, or as the password in the WebDriver URL."}
+              : "For AI agents (MCP) and test runs without a browser: send one as a bearer token, or as the password in the WebDriver URL."}
           </p>
         </div>
-        {canCreate && <NewToken user={user} />}
+        {canCreate && <NewToken user={user} defaultScopes={defaultScopes} onCreated={onCreated} />}
       </div>
       {tokens.isError && (
         <Alert variant="destructive">
@@ -87,11 +91,19 @@ export function AccessTokensSection({
   )
 }
 
-function NewToken({ user }: { user?: string }) {
+function NewToken({
+  user,
+  defaultScopes,
+  onCreated,
+}: {
+  user?: string
+  defaultScopes: AccessTokenScope[]
+  onCreated?: (secret: string) => void
+}) {
   const create = useCreateAccessToken(user)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
-  const [scopes, setScopes] = useState<AccessTokenScope[]>(["webdriver"])
+  const [scopes, setScopes] = useState<AccessTokenScope[]>(defaultScopes)
   const [days, setDays] = useState<NewAccessToken["expiresInDays"]>(90)
   const secret = create.data?.secret
 
@@ -99,7 +111,7 @@ function NewToken({ user }: { user?: string }) {
     setOpen(next)
     if (!next) {
       setName("")
-      setScopes(["webdriver"])
+      setScopes(defaultScopes)
       setDays(90)
       create.reset()
     }
@@ -108,7 +120,7 @@ function NewToken({ user }: { user?: string }) {
     setScopes((s) => (on ? [...s.filter((x) => x !== scope), scope] : s.filter((x) => x !== scope)))
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    create.mutate({ name, scopes, expiresInDays: days })
+    create.mutate({ name, scopes, expiresInDays: days }, { onSuccess: (res) => onCreated?.(res.secret) })
   }
 
   return (

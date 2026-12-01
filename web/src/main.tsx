@@ -20,6 +20,7 @@ import { HomePage } from "@/pages/home"
 import { InventoryPage } from "@/pages/inventory"
 import { InvitePage } from "@/pages/invite"
 import { LaunchPage, validateLaunchSearch } from "@/pages/launch"
+import { MCPPage } from "@/pages/mcp"
 import { OpenRecordingPage } from "@/pages/open-recording"
 import { RecordingPage } from "@/pages/recording"
 import { RecordingsPage } from "@/pages/recordings"
@@ -122,6 +123,7 @@ const launchRoute = createRoute({
 })
 
 const computersRoute = createRoute({ getParentRoute: () => portalRoute, path: "/computers", component: ComputersPage })
+const mcpRoute = createRoute({ getParentRoute: () => portalRoute, path: "/mcp", component: MCPPage })
 
 const auditRoute = createRoute({
   getParentRoute: () => portalRoute,
@@ -208,6 +210,7 @@ const router = createRouter({
       launchRoute,
       sessionRoute,
       computersRoute,
+      mcpRoute,
       auditRoute,
       usageRoute,
       inventoryRoute,

@@ -32,7 +32,7 @@ mcp:
   maxOutputBytes: 24576
 ```
 
-In `users` mode, issue a personal or technical-account [access token](/configuration/authentication/#access-tokens) with the **`mcp`** scope under **Account and passkeys → Access tokens** (the **AI agents (MCP)** panel appears right below once `mcp.enabled: true`).
+In `users` mode, open the **MCP** tab in the dock (`/mcp`) to copy per-client configs (Claude Code, Cursor, Codex, Antigravity/Gemini, VS Code/Copilot, Windsurf/Cline, Claude Desktop) and create or revoke [access tokens](/configuration/authentication/#access-tokens) scoped to **`mcp`** right on the page (token management is also available on **Account and passkeys → Access tokens**).
 
 ### Direct HTTP (Claude Code, Cursor, Codex)
 

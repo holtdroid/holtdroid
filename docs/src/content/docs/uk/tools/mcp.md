@@ -19,7 +19,7 @@ Holtdroid надає MCP-сервер на `/api/v1/mcp` та локальний
 
 ## Підключення та скіли
 
-MCP-сервер та прямі команди `adb.run` **увімкнені за замовчуванням** (`mcp.enabled: true`, `mcp.allowADB: true`). У режимі `users` випустіть токен доступу зі скоупом **`mcp`** на сторінці облікового запису.
+MCP-сервер та прямі команди `adb.run` **увімкнені за замовчуванням** (`mcp.enabled: true`, `mcp.allowADB: true`). У режимі `users` відкрийте вкладку **MCP** (`/mcp`) — там можна скопіювати готові конфіги (Claude Code, Cursor, Codex, Antigravity/Gemini, VS Code/Copilot, Windsurf/Cline, Claude Desktop) і створити токен зі скоупом **`mcp`** (керування токенами також доступне в профілі).
 
 ```sh
 # HTTP (Claude Code)

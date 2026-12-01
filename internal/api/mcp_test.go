@@ -1,6 +1,8 @@
 package api
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -405,7 +407,17 @@ func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
 		t.Fatalf("read resource holtdroid://skill = %+v, %v", skillRes, err)
 	}
 	skillHTTP := ada.do(http.MethodGet, "/api/v1/mcp/skill?format=markdown", nil)
-	if skillHTTP.Code != http.StatusOK || !strings.Contains(skillHTTP.Body.String(), "investigate-for-tests") {
-		t.Fatalf("/api/v1/mcp/skill = %d %s", skillHTTP.Code, skillHTTP.Body.String())
+	md := skillHTTP.Body.String()
+	if skillHTTP.Code != http.StatusOK || !strings.Contains(md, "investigate-for-tests") ||
+		strings.Contains(md, "(references/") || !strings.Contains(md, "## Reference: debugging-recipes") || !strings.Contains(md, "## Reference: test-authoring") {
+		t.Fatalf("/api/v1/mcp/skill?format=markdown = %d len=%d (broken links or missing inlined refs)", skillHTTP.Code, len(md))
+	}
+	skillZip := ada.do(http.MethodGet, "/api/v1/mcp/skill?format=zip", nil)
+	if skillZip.Code != http.StatusOK {
+		t.Fatalf("/api/v1/mcp/skill?format=zip = %d", skillZip.Code)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(skillZip.Body.Bytes()), int64(skillZip.Body.Len()))
+	if err != nil || len(zr.File) < 3 {
+		t.Fatalf("skill zip = %d files, err=%v", len(zr.File), err)
 	}
 }

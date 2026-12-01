@@ -28,7 +28,6 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { AccessTokensSection } from "@/components/access-tokens"
-import { MCPCard } from "@/components/mcp-card"
 import { ListPanel, PageHeader, Panel, SectionLabel } from "@/components/page"
 import { UserAvatar } from "@/components/user-avatar"
 import { useNow } from "@/hooks/use-now"
@@ -94,7 +93,6 @@ export function AccountPage() {
               </p>
             </section>
             <AccessTokensSection now={now} />
-            <MCPCard />
           </>
         )}
       </div>
