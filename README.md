@@ -87,6 +87,6 @@ Generated avatars use [DiceBear](https://www.dicebear.com) (MIT) with the “Vox
 ---
 
 > [!NOTE]
-> I originally built Holtdroid for myself, delegating most of the coding to AI agents while making the architecture and security decisions myself. Teammates eventually started using it as well, and it grew into a production tool.
+> I ([@kriakiku](https://github.com/kriakiku)) originally built Holtdroid for myself, delegating most of the coding to AI agents while making the architecture and security decisions myself. Teammates eventually started using it as well, and it grew into a production tool.
 >
 > Even though session containers are tightly locked down (unprivileged containers, NRI device scoping, seccomp, egress policies), running Android containers on a shared Linux kernel alongside Frida, ADB, and MITM tooling still carries a meaningful attack surface. Run Holtdroid on dedicated, isolated infrastructure rather than alongside sensitive workloads.

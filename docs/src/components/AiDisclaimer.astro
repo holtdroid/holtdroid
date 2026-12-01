@@ -1,8 +1,9 @@
 <aside class="hd-ai not-content" aria-label="Note on development and security">
   <p class="label">Note on development and security</p>
   <p class="text">
-    I originally built Holtdroid for myself, delegating most of the coding to AI agents while making the architecture
-    and security decisions myself. Teammates eventually started using it as well, and it grew into a production tool.
+    I (<a href="https://github.com/kriakiku">@kriakiku</a>) originally built Holtdroid for myself, delegating most of
+    the coding to AI agents while making the architecture and security decisions myself. Teammates eventually started
+    using it as well, and it grew into a production tool.
   </p>
   <p class="text">
     Even though session containers are tightly locked down (unprivileged containers, NRI device scoping, seccomp, egress
@@ -38,5 +39,10 @@
     color: var(--hd-mu);
     font-size: 0.92rem;
     line-height: 1.6;
+  }
+  .text a {
+    color: var(--hd-tx);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 </style>
