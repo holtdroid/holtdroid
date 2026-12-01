@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
+import { appInfoFor } from "@/lib/apps"
 
 const MAX_LENGTH = 4000
 
@@ -22,10 +23,11 @@ export function paragraphs(text: string) {
     .filter(Boolean)
 }
 
-export function AppDescription({ pkg, title }: { pkg: string; title: string }) {
+export function AppDescription({ pkg, label, title }: { pkg: string; label?: string; title: string }) {
   const apps = useApps()
   const [editing, setEditing] = useState(false)
-  const info = apps.data?.get(pkg)
+  const info = appInfoFor(apps.data, pkg, label)
+  const target = label?.trim() ? `${pkg}:${label.trim()}` : pkg
 
   return (
     <>
@@ -63,7 +65,7 @@ export function AppDescription({ pkg, title }: { pkg: string; title: string }) {
         <DialogContent>
           {editing && (
             <DescriptionForm
-              pkg={pkg}
+              pkg={target}
               title={title}
               initial={info?.description ?? ""}
               onDone={() => setEditing(false)}

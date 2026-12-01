@@ -2,7 +2,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { ArrowLeftIcon } from "lucide-react"
 import { useState } from "react"
 import type { ArtifactView } from "@/api/client"
-import { useArtifact, useArtifacts } from "@/api/queries"
+import { useApps, useArtifact, useArtifacts } from "@/api/queries"
 import { AppDescription } from "@/components/app-description"
 import { AppIcon } from "@/components/app-icon"
 import { appTitle, ArtifactList } from "@/components/artifact-list"
@@ -12,8 +12,9 @@ import { RecentRecordings } from "@/components/recent-recordings"
 import { SessionsPanel } from "@/components/sessions-panel"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { appInfoFor, appLabel } from "@/lib/apps"
 
-export function HomePage({ pkg }: { pkg?: string }) {
+export function HomePage({ pkg, label }: { pkg?: string; label?: string }) {
   const [launching, setLaunching] = useState<ArtifactView | null>(null)
   const search = useSearch({ strict: false })
   const navigate = useNavigate()
@@ -30,7 +31,7 @@ export function HomePage({ pkg }: { pkg?: string }) {
   return (
     <div className="h-full overflow-y-auto pb-(--dock-space)">
       <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-4 pt-6 pb-8 lg:px-8 lg:pt-7">
-        {pkg && <AppHeader pkg={pkg} />}
+        {pkg && <AppHeader pkg={pkg} label={label} />}
         {linked.isError && (
           <Alert variant="destructive">
             <AlertDescription className="flex items-center justify-between gap-2">
@@ -43,6 +44,7 @@ export function HomePage({ pkg }: { pkg?: string }) {
         )}
         <ArtifactList
           pkg={pkg}
+          label={label}
           onLaunch={setLaunching}
           upload={!pkg && search.upload}
           onUploadClose={search.upload ? clearLink : undefined}
@@ -64,10 +66,14 @@ export function HomePage({ pkg }: { pkg?: string }) {
   )
 }
 
-function AppHeader({ pkg }: { pkg: string }) {
+function AppHeader({ pkg, label }: { pkg: string; label?: string }) {
   const artifacts = useArtifacts("")
-  const latest = artifacts.data?.items.find((a) => a.app?.package === pkg)
-  const title = latest ? appTitle(latest) : pkg
+  const apps = useApps()
+  const latest = artifacts.data?.items.find(
+    (a) => a.app?.package === pkg && (label === undefined || appLabel(a) === label),
+  )
+  const resolvedLabel = label ?? (latest ? appLabel(latest) : undefined)
+  const title = appInfoFor(apps.data, pkg, resolvedLabel)?.name || (latest ? appTitle(latest) : label || pkg)
   return (
     <div className="grid gap-3">
       <div className="flex items-center gap-3">
@@ -82,7 +88,7 @@ function AppHeader({ pkg }: { pkg: string }) {
           <p className="text-muted-foreground truncate font-mono text-xs">{pkg}</p>
         </div>
       </div>
-      <AppDescription pkg={pkg} title={title} />
+      <AppDescription pkg={pkg} label={label} title={title} />
     </div>
   )
 }

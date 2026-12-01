@@ -5,6 +5,7 @@ import type { AppDataChoice, AppDataList, ArtifactView, ProviderView, WebViewVie
 import { runsNatively } from "@/lib/abi"
 import { useProviders, useWebViews } from "@/api/queries"
 import { apiLevels } from "@/lib/android"
+import { defaultLocationFor } from "@/lib/apps"
 import { defaultWebView } from "@/lib/webview-kinds"
 import {
   lastAndroid,
@@ -39,6 +40,7 @@ export function useLaunchTarget(
   minSdk = 0,
   restore = true,
   pkg = "",
+  label = "",
 ) {
   const providers = useProviders()
   const usable = useMemo(() => (providers.data ?? []).filter((p) => !p.error), [providers.data])
@@ -48,7 +50,7 @@ export function useLaunchTarget(
   const locations = pool
     .flatMap((p) => p.capabilities.locations)
     .filter((l, i, all) => all.findIndex((o) => o.id === l.id) === i)
-  const appLocation = pkg ? locations.find((l) => l.defaultFor?.includes(pkg))?.id : undefined
+  const appLocation = defaultLocationFor(locations, pkg, label)
   const defaultLocation = appLocation ?? pool.find((p) => p.capabilities.defaultLocation)?.capabilities.defaultLocation
   const location = [
     chosenLocation,

@@ -97,9 +97,13 @@ const homeRoute = createRoute({
 const appRoute = createRoute({
   getParentRoute: () => portalRoute,
   path: "/apps/$pkg",
+  validateSearch: (search: Record<string, unknown>): { label?: string } => ({
+    label: typeof search.label === "string" ? search.label : undefined,
+  }),
   component: function App() {
     const { pkg } = appRoute.useParams()
-    return <HomePage key={pkg} pkg={pkg} />
+    const { label } = appRoute.useSearch()
+    return <HomePage key={`${pkg}\0${label ?? ""}`} pkg={pkg} label={label} />
   },
 })
 

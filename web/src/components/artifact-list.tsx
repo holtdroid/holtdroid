@@ -61,6 +61,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useNow } from "@/hooks/use-now"
 import { groupVariants } from "@/lib/abi"
+import { type AppGroup, appGroupKey, appInfoFor, appInfoKey, appLabel, groupApps, multiLabelPackages } from "@/lib/apps"
 import { formatBytes, formatRelative, safeLink } from "@/lib/format"
 import { pinnedFirst } from "@/lib/pinned"
 import { cn } from "@/lib/utils"
@@ -80,20 +81,6 @@ const newestCode = (builds: ArtifactView[]) => Math.max(...builds.map((b) => b.a
 
 const byNewest = (a: ArtifactView[], b: ArtifactView[]) =>
   newestCode(b) - newestCode(a) || b[0]!.uploadedAt.localeCompare(a[0]!.uploadedAt)
-
-type AppGroup = { key: string; pkg?: string; items: ArtifactView[] }
-
-function groupByPackage(items: ArtifactView[]) {
-  const groups = new Map<string, AppGroup>()
-  for (const a of items) {
-    const pkg = a.app?.package
-    const key = pkg ?? `${a.source}/${a.id}`
-    const group = groups.get(key)
-    if (group) group.items.push(a)
-    else groups.set(key, { key, pkg, items: [a] })
-  }
-  return [...groups.values()]
-}
 
 function matches(a: ArtifactView, q: string) {
   return [
@@ -121,12 +108,14 @@ function editable(target: EventTarget | null) {
 export function ArtifactList({
   onLaunch,
   pkg,
+  label,
   upload,
   onUploadClose,
   aside,
 }: {
   onLaunch: (artifact: ArtifactView) => void
   pkg?: string
+  label?: string
   upload?: boolean
   onUploadClose?: () => void
   aside?: ReactNode
@@ -156,38 +145,57 @@ export function ArtifactList({
   }, [])
 
   const visible = useMemo(
-    () => (artifacts.data?.items ?? []).filter((a) => !pkg || a.app?.package === pkg),
-    [artifacts.data, pkg],
+    () =>
+      (artifacts.data?.items ?? []).filter(
+        (a) => !pkg || (a.app?.package === pkg && (label === undefined || appLabel(a) === label)),
+      ),
+    [artifacts.data, pkg, label],
   )
   const perSource = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const g of groupByPackage(visible)) {
+    for (const g of groupApps(visible)) {
       for (const s of new Set(g.items.map((a) => a.source))) counts.set(s, (counts.get(s) ?? 0) + 1)
     }
     return counts
   }, [visible])
   const all = useMemo(() => visible.filter((a) => source === ALL || a.source === source), [visible, source])
+  const multiLabel = useMemo(() => multiLabelPackages(visible), [visible])
   const q = query.trim().toLowerCase()
   const items = useMemo(() => (q ? all.filter((a) => matches(a, q)) : all), [all, q])
   const rows = useMemo(() => groupVariants(items).toSorted(byNewest), [items])
   const groups = useMemo(
-    () => (pkg ? [] : groupByPackage(all).filter((g) => !q || g.items.some((a) => matches(a, q)))),
-    [all, pkg, q],
+    () =>
+      pkg
+        ? []
+        : groupApps(all).filter(
+            (g) =>
+              !q ||
+              appInfoFor(apps.data, g.pkg, g.label)?.name?.toLowerCase().includes(q) ||
+              g.items.some((a) => matches(a, q)),
+          ),
+    [all, pkg, q, apps.data],
   )
   const ready = useMemo(
     () =>
       pinnedFirst(
         groups.filter((g) => g.pkg),
-        (p) => !!apps.data?.get(p)?.pinned,
+        (p, l) => !!appInfoFor(apps.data, p, l)?.pinned,
       ),
     [groups, apps.data],
   )
   const parsing = useMemo(() => groups.filter((g) => !g.pkg), [groups])
   const running = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const s of sessions.data?.items ?? []) counts.set(s.package, (counts.get(s.package) ?? 0) + 1)
-    return counts
-  }, [sessions.data])
+    const keyByArtifact = new Map<string, string>()
+    for (const a of artifacts.data?.items ?? []) keyByArtifact.set(`${a.source}/${a.id}`, appGroupKey(a))
+    const byKey = new Map<string, number>()
+    const byPkg = new Map<string, number>()
+    for (const s of sessions.data?.items ?? []) {
+      const key = keyByArtifact.get(`${s.source}/${s.artifactId}`)
+      if (key) byKey.set(key, (byKey.get(key) ?? 0) + 1)
+      else byPkg.set(s.package, (byPkg.get(s.package) ?? 0) + 1)
+    }
+    return { byKey, byPkg }
+  }, [artifacts.data, sessions.data])
   const empty = pkg ? items.length === 0 : groups.length === 0
   const buildCount = groupVariants(all).length
   const sourceNames = sources.data?.map((s) => s.name) ?? []
@@ -307,7 +315,8 @@ export function ArtifactList({
                 <AppRow
                   key={g.key}
                   group={g}
-                  running={g.pkg ? (running.get(g.pkg) ?? 0) : 0}
+                  multiLabel={!!g.pkg && multiLabel.has(g.pkg)}
+                  running={(running.byKey.get(g.key) ?? 0) + (g.pkg ? (running.byPkg.get(g.pkg) ?? 0) : 0)}
                   now={now}
                   onLaunch={onLaunch}
                 />
@@ -326,7 +335,7 @@ export function ArtifactList({
                   {showParsing && (
                     <ul className="mt-1 flex flex-col">
                       {parsing.map((g) => (
-                        <AppRow key={g.key} group={g} running={0} now={now} onLaunch={onLaunch} />
+                        <AppRow key={g.key} group={g} multiLabel={false} running={0} now={now} onLaunch={onLaunch} />
                       ))}
                     </ul>
                   )}
@@ -352,12 +361,14 @@ export function ArtifactList({
 }
 
 function AppRow({
-  group: { pkg, items },
+  group: { pkg, label, items },
+  multiLabel,
   running,
   now,
   onLaunch,
 }: {
-  group: AppGroup
+  group: AppGroup<ArtifactView>
+  multiLabel: boolean
   running: number
   now: number
   onLaunch: (a: ArtifactView) => void
@@ -366,10 +377,12 @@ function AppRow({
   const [all, setAll] = useState(false)
   const builds = useMemo(() => groupVariants(items).toSorted(byNewest), [items])
   const latest = builds[0]?.[0] ?? items[0]!
-  const title = appTitle(latest)
-  const sources = [...new Set(items.map((a) => a.source))]
   const apps = useApps()
-  const description = pkg ? apps.data?.get(pkg)?.description : undefined
+  const info = appInfoFor(apps.data, pkg, label)
+  const title = info?.name || appTitle(latest)
+  const appSearch = multiLabel ? { label } : {}
+  const sources = [...new Set(items.map((a) => a.source))]
+  const description = info?.description
   const shown = all ? builds : builds.slice(0, TIMELINE)
   const hidden = builds.length - shown.length
   return (
@@ -382,6 +395,7 @@ function AppRow({
               <Link
                 to="/apps/$pkg"
                 params={{ pkg }}
+                search={appSearch}
                 className="max-w-full truncate text-[15px] font-semibold underline-offset-4 hover:underline"
               >
                 {title}
@@ -423,7 +437,7 @@ function AppRow({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {pkg && <PinButton pkg={pkg} title={title} pinned={!!apps.data?.get(pkg)?.pinned} />}
+          {pkg && <PinButton pkg={appInfoKey(pkg, label, multiLabel)} title={title} pinned={!!info?.pinned} />}
           <QuickLaunchButton artifact={latest} />
           <Button onClick={() => onLaunch(latest)}>
             <PlayIcon />
@@ -461,7 +475,7 @@ function AppRow({
             )}
             {pkg && (
               <Button variant="ghost" size="sm" className="text-muted-foreground" asChild>
-                <Link to="/apps/$pkg" params={{ pkg }}>
+                <Link to="/apps/$pkg" params={{ pkg }} search={appSearch}>
                   Notes and changelogs
                   <ChevronRightIcon />
                 </Link>

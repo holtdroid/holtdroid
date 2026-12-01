@@ -494,7 +494,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 	var vpnConfig []byte
 	switch {
 	case p.cfg.VPN.Enabled():
-		location = cmp.Or(req.Location, p.cfg.VPN.DefaultFor(req.Package))
+		location = cmp.Or(req.Location, p.cfg.VPN.DefaultFor(req.Package, req.Label))
 		var err error
 		if vpnConfig, err = p.cfg.VPN.Render(ctx, p.secrets, location); err != nil {
 			return contract.Session{}, err

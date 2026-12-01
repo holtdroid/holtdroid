@@ -8,6 +8,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { quickAppData, useLaunchTarget, useStartSession } from "@/hooks/use-launch-target"
 import { bestVariant, variantsOf } from "@/lib/abi"
 import { needsAndroid } from "@/lib/android"
+import { sameApp } from "@/lib/apps"
 import { formatRelative } from "@/lib/format"
 import { type QuickLaunchMode, quickLaunchMode, rememberQuickLaunchMode } from "@/lib/launch-prefs"
 import { locationLabel } from "@/lib/location"
@@ -24,11 +25,12 @@ export function QuickLaunchButton({ artifact, size = "icon" }: { artifact: Artif
     artifact.minSdk,
     true,
     artifact.app?.package,
+    artifact.app?.label,
   )
   const launch = useStartSession()
   const appData = useAppData()
   const builds = useArtifacts("").data?.items ?? []
-  const siblings = builds.filter((b) => b.app && b.app.package === artifact.app?.package)
+  const siblings = builds.filter((b) => sameApp(b, artifact))
   const build = provider ? bestVariant(variantsOf(builds, artifact), provider.capabilities.abis, siblings) : artifact
   const [mode, setMode] = useState<QuickLaunchMode>(quickLaunchMode)
   const [open, setOpen] = useState(false)

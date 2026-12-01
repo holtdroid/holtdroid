@@ -6324,3 +6324,29 @@ Account/AI agents UI. This supersedes the draft in `design/mcp-draft.md`.
 Clients with tool-approval UIs can auto-approve `discover` and `inspect` while
 gating `act`. Adding a new agent capability later adds a documented sub-action
 without bloating every prompt with another top-level tool schema.
+
+## 206. Group apps in the UI by `(package, label)`
+
+**Context.** Some Android apps ship distinct flavors (such as release vs. beta
+or dev builds) under the same `applicationId` (`package`) while distinguishing
+them via `android:label` in the APK manifest. Grouping builds solely by
+`package` merged those flavors into a single row on the Apps page and hid the
+lower-`versionCode` flavor from the command palette and launch picker.
+
+**Decision.** Group parsed artifacts in the UI (`web/src/lib/apps.ts`) by
+`(package, trimmed label)` instead of `package` alone, and pass `?label=…` on
+`/apps/$pkg` links when a package has multiple labels. Running-session counts
+on the Apps page match sessions to their artifact's group key (falling back to
+`package` if the artifact is gone). `vpn.locations[].defaultFor` accepts
+`package:label` entries (taking precedence over bare `package`) so individual
+flavors can have their own default VPN location; `CreateSession.Label` carries
+the APK label to providers. `/api/v1/apps/{package}` accepts `package` or
+`package:label` keys (stored URL-escaped so existing `apps/<pkg>.json` files
+stay valid) and an optional `name` display override; the UI resolves flavor
+metadata with fallback to bare `package`. Saved app data, Frida scripts and
+in-session version switching remain keyed by Android `package`.
+
+**Consequences.** Distinct flavors sharing a package name appear as separate
+apps in the Apps list, detail pages and `⌘K` / `+` launch palette without
+configuration or app-specific rules. Single-label packages keep clean
+`/apps/$pkg` URLs.

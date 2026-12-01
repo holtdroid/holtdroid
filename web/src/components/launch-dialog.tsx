@@ -51,6 +51,7 @@ import {
 } from "@/components/launch/scripts-choice"
 import { bestVariant, groupVariants, variantsOf } from "@/lib/abi"
 import { apiLevels, needsAndroid, newestRunnable } from "@/lib/android"
+import { appGroupKey, sameApp } from "@/lib/apps"
 import { formatBytes, formatRelative } from "@/lib/format"
 import {
   recordPreference,
@@ -135,13 +136,7 @@ export function LaunchDialog({
         showCloseButton={false}
         className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1200px]"
       >
-        {shown && (
-          <LaunchFlow
-            key={`${round}/${shown.app?.package ?? `${shown.source}/${shown.id}`}`}
-            artifact={shown}
-            onSwitch={onSwitch}
-          />
-        )}
+        {shown && <LaunchFlow key={`${round}/${appGroupKey(shown)}`} artifact={shown} onSwitch={onSwitch} />}
       </DialogContent>
     </Dialog>
   )
@@ -151,7 +146,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const providers = useProviders()
   const usable = useMemo(() => (providers.data ?? []).filter((p) => !p.error), [providers.data])
   const builds = useArtifacts("").data?.items ?? []
-  const siblings = builds.filter((b) => b.app && b.app.package === artifact.app?.package)
+  const siblings = builds.filter((b) => sameApp(b, artifact))
   const variants = variantsOf(builds, artifact)
   const runsOn = (abis: string[] | undefined) => !!bestVariant(variants, abis, siblings)
   const [picked, setPicked] = useState<string | null>(null)
@@ -195,6 +190,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
     artifact.minSdk,
     false,
     artifact.app?.package,
+    artifact.app?.label,
   )
   const launch = useStartSession()
   const abis = slot?.capabilities?.abis ?? provider?.capabilities.abis

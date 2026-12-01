@@ -16,9 +16,19 @@ import { useTheme } from "next-themes"
 import { toast } from "sonner"
 import { type ReactNode, useEffect, useMemo } from "react"
 import type { ArtifactView } from "@/api/client"
-import { canManage, useArtifacts, useAuth, useMe, useRecordings, useStopSession, useUploads } from "@/api/queries"
+import {
+  canManage,
+  useApps,
+  useArtifacts,
+  useAuth,
+  useMe,
+  useRecordings,
+  useStopSession,
+  useUploads,
+} from "@/api/queries"
 import { AppIcon } from "@/components/app-icon"
 import { appTitle } from "@/components/artifact-list"
+import { appGroupKey, appInfoFor, appLabel } from "@/lib/apps"
 import { recordingName } from "@/components/recording/rename-button"
 import { SessionStateBadge } from "@/components/session-state-badge"
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command"
@@ -48,7 +58,7 @@ export function usePaletteShortcut(onToggle: () => void) {
 export function newestPerApp(items: ArtifactView[]) {
   const apps = new Map<string, ArtifactView>()
   for (const a of items) {
-    const key = a.app?.package ?? `${a.source}/${a.id}`
+    const key = appGroupKey(a)
     const seen = apps.get(key)
     if (!seen || (a.app?.versionCode ?? 0) > (seen.app?.versionCode ?? 0)) apps.set(key, a)
   }
@@ -77,6 +87,7 @@ function PaletteBody({ mode, close }: { mode: PaletteMode; close: () => void }) 
   const me = useMe()
   const stop = useStopSession()
   const artifacts = useArtifacts("")
+  const appMeta = useApps()
   const recordings = useRecordings()
   const uploads = useUploads()
   const { resolvedTheme, setTheme } = useTheme()
@@ -133,24 +144,27 @@ function PaletteBody({ mode, close }: { mode: PaletteMode; close: () => void }) 
         </CommandGroup>
       )}
       <CommandGroup heading={launchOnly ? "Launch an app" : "Apps"} className={group}>
-        {apps.map((a) => (
-          <CommandItem
-            key={`${a.source}/${a.id}`}
-            value={`app ${a.source}/${a.id} ${appTitle(a)} ${a.app?.package ?? a.fileName} ${a.app?.versionName ?? ""}`}
-            className={item}
-            onSelect={run(() => void navigate({ to: "/", search: { source: a.source, launch: a.id } }))}
-          >
-            <AppIcon src={a.iconUrl} className="size-7 rounded-lg" />
-            <span className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{appTitle(a)}</span>
-              {a.app?.versionName && (
-                <span className="text-muted-foreground ml-1.5 font-mono text-xs">{a.app.versionName}</span>
-              )}
-            </span>
-            <span className="text-muted-foreground text-xs">Launch</span>
-            <PlayIcon className="text-muted-foreground size-3.5!" />
-          </CommandItem>
-        ))}
+        {apps.map((a) => {
+          const title = appInfoFor(appMeta.data, a.app?.package, appLabel(a))?.name || appTitle(a)
+          return (
+            <CommandItem
+              key={`${a.source}/${a.id}`}
+              value={`app ${a.source}/${a.id} ${title} ${appTitle(a)} ${a.app?.package ?? a.fileName} ${a.app?.versionName ?? ""}`}
+              className={item}
+              onSelect={run(() => void navigate({ to: "/", search: { source: a.source, launch: a.id } }))}
+            >
+              <AppIcon src={a.iconUrl} className="size-7 rounded-lg" />
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-medium">{title}</span>
+                {a.app?.versionName && (
+                  <span className="text-muted-foreground ml-1.5 font-mono text-xs">{a.app.versionName}</span>
+                )}
+              </span>
+              <span className="text-muted-foreground text-xs">Launch</span>
+              <PlayIcon className="text-muted-foreground size-3.5!" />
+            </CommandItem>
+          )
+        })}
       </CommandGroup>
       {!launchOnly && recordings.data?.enabled && (recordings.data.items.length ?? 0) > 0 && (
         <CommandGroup heading="Recordings" className={group}>

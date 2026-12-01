@@ -258,13 +258,20 @@ func TestOffered(t *testing.T) {
 		t.Fatalf("default while disabled: %q", got)
 	}
 	cfg.Locations[0].DefaultFor = []string{"com.example.bet"}
+	cfg.Locations[1].DefaultFor = []string{"com.example.bet:Bet Prod"}
 	if got := cfg.Offered()[0].DefaultFor; !slices.Equal(got, []string{"com.example.bet"}) {
 		t.Fatalf("offered defaultFor: %v", got)
 	}
-	if got := cfg.DefaultFor("com.example.bet"); got != "de" {
+	if got := cfg.DefaultFor("com.example.bet", ""); got != "de" {
 		t.Fatalf("app default: %q", got)
 	}
-	if got := cfg.DefaultFor("com.example.other"); got != "pl" {
+	if got := cfg.DefaultFor("com.example.bet", "Bet DEV"); got != "de" {
+		t.Fatalf("unmatched label fallback: %q", got)
+	}
+	if got := cfg.DefaultFor("com.example.bet", "Bet Prod"); got != "pl" {
+		t.Fatalf("label-specific default: %q", got)
+	}
+	if got := cfg.DefaultFor("com.example.other", ""); got != "pl" {
 		t.Fatalf("other app: %q", got)
 	}
 }

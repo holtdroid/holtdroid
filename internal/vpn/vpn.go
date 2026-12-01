@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/holtdroid/holtdroid/internal/contract"
@@ -198,8 +199,16 @@ func (c Config) DefaultLocation() string {
 	return offered[0].ID
 }
 
-// DefaultFor is where a session of pkg starts without an explicit choice.
-func (c Config) DefaultFor(pkg string) string {
+// DefaultFor is where a session of pkg (and optional app label) starts without an explicit choice.
+func (c Config) DefaultFor(pkg, label string) string {
+	if label = strings.TrimSpace(label); pkg != "" && label != "" {
+		key := pkg + ":" + label
+		for _, l := range c.Locations {
+			if slices.Contains(l.DefaultFor, key) {
+				return l.ID
+			}
+		}
+	}
 	for _, l := range c.Locations {
 		if slices.Contains(l.DefaultFor, pkg) {
 			return l.ID

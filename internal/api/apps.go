@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +25,8 @@ import (
 const appsPrefix = "apps/"
 
 type AppInfo struct {
-	Package     string    `json:"package"`
+	Package     string    `json:"package" doc:"Android package name, or package:label for one flavor"`
+	Name        string    `json:"name,omitempty" doc:"optional display name shown in place of the APK label"`
 	Description string    `json:"description" doc:"plain text shown above the app's builds; blank lines separate paragraphs"`
 	Pinned      bool      `json:"pinned" doc:"shown before other apps, for everyone"`
 	UpdatedBy   string    `json:"updatedBy,omitempty"`
@@ -38,7 +40,8 @@ type AppList struct {
 type putAppInput struct {
 	Package string `path:"package" maxLength:"255"`
 	Body    struct {
-		Description string `json:"description" maxLength:"4000" doc:"an empty one removes it"`
+		Name        *string `json:"name,omitempty" maxLength:"120" doc:"display name override; empty clears it; omitted leaves it unchanged"`
+		Description *string `json:"description,omitempty" maxLength:"4000" doc:"an empty one removes it; omitted leaves it unchanged"`
 	}
 }
 
@@ -49,6 +52,14 @@ type pinAppInput struct {
 	}
 }
 
+func validAppKey(key string) bool {
+	pkg, label, hasLabel := strings.Cut(key, ":")
+	if !appDataPackage.MatchString(pkg) {
+		return false
+	}
+	return !hasLabel || (strings.TrimSpace(label) != "" && len(label) <= 120)
+}
+
 func (s *Server) listApps(ctx context.Context) ([]AppInfo, error) {
 	objs, err := s.apps.List(ctx, appsPrefix)
 	if err != nil {
@@ -56,8 +67,12 @@ func (s *Server) listApps(ctx context.Context) ([]AppInfo, error) {
 	}
 	items := []AppInfo{}
 	for _, o := range objs {
-		pkg, ok := strings.CutSuffix(strings.TrimPrefix(o.Key, appsPrefix), ".json")
-		if !ok || !appDataPackage.MatchString(pkg) {
+		raw, ok := strings.CutSuffix(strings.TrimPrefix(o.Key, appsPrefix), ".json")
+		if !ok {
+			continue
+		}
+		pkg, err := url.PathUnescape(raw)
+		if err != nil || !validAppKey(pkg) {
 			continue
 		}
 		r, _, err := s.apps.Get(ctx, o.Key)
@@ -81,7 +96,7 @@ func (s *Server) listApps(ctx context.Context) ([]AppInfo, error) {
 	return items, nil
 }
 
-func appKey(pkg string) string { return appsPrefix + pkg + ".json" }
+func appKey(pkg string) string { return appsPrefix + url.PathEscape(pkg) + ".json" }
 
 func (s *Server) readApp(ctx context.Context, pkg string) (AppInfo, error) {
 	info := AppInfo{Package: pkg}
@@ -110,7 +125,7 @@ func (s *Server) changeApp(ctx context.Context, pkg string, edit func(*AppInfo))
 		info.UpdatedBy = cmp.Or(who.Name, who.Email, who.User)
 	}
 	key := appKey(pkg)
-	if info.Description == "" && !info.Pinned {
+	if info.Name == "" && info.Description == "" && !info.Pinned {
 		if err := s.apps.Delete(ctx, key); err != nil && !errors.Is(err, storage.ErrNotExist) {
 			return info, err
 		}
@@ -128,7 +143,7 @@ func (s *Server) registerApps(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "listApps", Method: http.MethodGet, Path: "/api/v1/apps", Tags: tags,
-		Description: "Descriptions and pins of apps by package name. Apps with neither are not listed.",
+		Description: "Display names, descriptions and pins of apps by package name (or package:label). Apps with none are not listed.",
 	}, func(ctx context.Context, _ *struct{}) (*out[AppList], error) {
 		items, err := s.listApps(ctx)
 		if err != nil {
@@ -139,13 +154,20 @@ func (s *Server) registerApps(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "putApp", Method: http.MethodPut, Path: "/api/v1/apps/{package}", Tags: tags,
-		Description: "Sets the description of an app. Anyone signed in may change it.",
+		Description: "Sets the display name and/or description of an app. Anyone signed in may change it.",
 	}, func(ctx context.Context, in *putAppInput) (*out[AppInfo], error) {
 		ev := audit.Event{Action: audit.AppUpdate, Details: map[string]string{"package": in.Package}}
 		var info AppInfo
 		err := contract.ErrInvalid
-		if appDataPackage.MatchString(in.Package) {
-			info, err = s.changeApp(ctx, in.Package, func(a *AppInfo) { a.Description = strings.TrimSpace(in.Body.Description) })
+		if validAppKey(in.Package) {
+			info, err = s.changeApp(ctx, in.Package, func(a *AppInfo) {
+				if in.Body.Name != nil {
+					a.Name = strings.TrimSpace(*in.Body.Name)
+				}
+				if in.Body.Description != nil {
+					a.Description = strings.TrimSpace(*in.Body.Description)
+				}
+			})
 		}
 		s.emitResult(ctx, ev, err)
 		if err != nil {
@@ -161,7 +183,7 @@ func (s *Server) registerApps(api huma.API) {
 		ev := audit.Event{Action: audit.AppUpdate, Details: map[string]string{"package": in.Package, "pinned": strconv.FormatBool(in.Body.Pinned)}}
 		var info AppInfo
 		err := contract.ErrInvalid
-		if appDataPackage.MatchString(in.Package) {
+		if validAppKey(in.Package) {
 			info, err = s.changeApp(ctx, in.Package, func(a *AppInfo) { a.Pinned = in.Body.Pinned })
 		}
 		s.emitResult(ctx, ev, err)

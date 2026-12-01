@@ -20,6 +20,7 @@ export function QuickLauncher({ artifact, onFallback }: { artifact: ArtifactView
     artifact.minSdk,
     true,
     artifact.app?.package,
+    artifact.app?.label,
   )
   const launch = useStartSession()
   const appData = useAppData()

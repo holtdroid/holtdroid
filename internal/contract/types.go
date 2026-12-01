@@ -26,7 +26,7 @@ const DisplayScrcpy DisplayKind = "scrcpy"
 type Location struct {
 	ID         string   `json:"id"`
 	Label      string   `json:"label"`
-	DefaultFor []string `json:"defaultFor,omitempty" doc:"packages that start in this location instead of the default one"`
+	DefaultFor []string `json:"defaultFor,omitempty" doc:"packages (or package:label) that start in this location instead of the default one"`
 }
 
 type Capabilities struct {
@@ -162,6 +162,7 @@ type CreateSession struct {
 	ArtifactURL  string           `json:"artifactUrl" format:"uri"`
 	ArtifactRef  string           `json:"artifactRef" minLength:"1"`
 	Package      string           `json:"package" minLength:"1"`
+	Label        string           `json:"label,omitempty" doc:"app label from the APK manifest, used with package to pick a per-flavor default location"`
 	Owner        string           `json:"owner" minLength:"1"`
 	Location     string           `json:"location,omitempty"`
 	Slot         string           `json:"slot,omitempty" doc:"run on this slot; empty picks any free one"`

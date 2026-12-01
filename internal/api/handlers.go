@@ -547,6 +547,7 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 			ArtifactURL:  s.artifactURL(entry.Key),
 			ArtifactRef:  ref,
 			Package:      entry.Meta.Package,
+			Label:        entry.Meta.Label,
 			Owner:        who.User,
 			Location:     req.location,
 			Slot:         target.slot,

@@ -486,7 +486,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Descriptions and pins of apps by package name. Apps with neither are not listed. */
+        /** @description Display names, descriptions and pins of apps by package name (or package:label). Apps with none are not listed. */
         get: operations["listApps"];
         put?: never;
         post?: never;
@@ -504,7 +504,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Sets the description of an app. Anyone signed in may change it. */
+        /** @description Sets the display name and/or description of an app. Anyone signed in may change it. */
         put: operations["putApp"];
         post?: never;
         delete?: never;
@@ -1685,6 +1685,9 @@ export interface components {
         AppInfo: {
             /** @description plain text shown above the app's builds; blank lines separate paragraphs */
             description: string;
+            /** @description optional display name shown in place of the APK label */
+            name?: string;
+            /** @description Android package name, or package:label for one flavor */
             package: string;
             /** @description shown before other apps, for everyone */
             pinned: boolean;
@@ -2908,7 +2911,7 @@ export interface components {
             process?: string;
         };
         Location: {
-            /** @description packages that start in this location instead of the default one */
+            /** @description packages (or package:label) that start in this location instead of the default one */
             defaultFor?: string[];
             id: string;
             label: string;
@@ -3446,8 +3449,10 @@ export interface components {
             ports: number[];
         };
         PutAppInputBody: {
-            /** @description an empty one removes it */
-            description: string;
+            /** @description an empty one removes it; omitted leaves it unchanged */
+            description?: string;
+            /** @description display name override; empty clears it; omitted leaves it unchanged */
+            name?: string;
         };
         RecordingAudio: {
             /** Format: int64 */

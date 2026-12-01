@@ -113,3 +113,23 @@ func TestPinnedApps(t *testing.T) {
 		t.Fatalf("invalid package: %d", rec.Code)
 	}
 }
+
+func TestAppFlavorsAndNames(t *testing.T) {
+	h := newHarness(t, 1)
+	if rec := h.do(http.MethodPut, "/api/v1/apps/com.example.app:App%20DEV", "alice", "", map[string]string{"name": "Example Beta", "description": "Beta builds"}); rec.Code != http.StatusOK {
+		t.Fatalf("put flavor: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.do(http.MethodPut, "/api/v1/apps/com.example.app:App%20DEV/pin", "alice", "", map[string]bool{"pinned": true}); rec.Code != http.StatusOK {
+		t.Fatalf("pin flavor: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := h.do(http.MethodPut, "/api/v1/apps/com.example.app:App%20DEV", "alice", "", map[string]string{"description": "Updated"}); rec.Code != http.StatusOK {
+		t.Fatalf("update description only: %d %s", rec.Code, rec.Body.String())
+	}
+	got := decode[AppList](t, h.do(http.MethodGet, "/api/v1/apps", "bob", "", nil)).Items
+	if len(got) != 1 || got[0].Package != "com.example.app:App DEV" || got[0].Name != "Example Beta" || got[0].Description != "Updated" || !got[0].Pinned {
+		t.Fatalf("flavor list = %+v", got)
+	}
+	if rec := h.do(http.MethodPut, "/api/v1/apps/com.example.app:%20", "alice", "", map[string]string{"name": "x"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("empty flavor label: %d", rec.Code)
+	}
+}
