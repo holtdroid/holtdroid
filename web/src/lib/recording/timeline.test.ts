@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { RecordingEvent, RecordingManifest } from "@/api/client"
 import {
   clock,
+  markerRowLayout,
   parseLogcat,
   rotationAt,
   runEnd,
@@ -155,5 +156,49 @@ describe("rotation", () => {
     expect(mid?.k).toBeLessThan(0.6)
     expect(rotationAt(changes, 5400)).toBeNull()
     expect(rotationAt(changes, 9100)).toMatchObject({ from: { w: 1600 }, to: { w: 720 } })
+  })
+})
+
+describe("markerRowLayout", () => {
+  test("keeps well-spaced markers on a single row", () => {
+    const out = markerRowLayout(
+      [
+        { id: "a", t: 10_000, label: "Start" },
+        { id: "b", t: 90_000, label: "Checkout" },
+        { id: "c", t: 180_000, label: "End" },
+      ],
+      200_000,
+      960,
+    )
+    expect(out.rowCount).toBe(1)
+    expect(out.rows).toEqual({ a: 0, b: 0, c: 0 })
+  })
+
+  test("stacks close or overlapping markers into separate rows without overlap", () => {
+    const out = markerRowLayout(
+      [
+        { id: "a", t: 1_000, label: "Holtdroid (native) start" },
+        { id: "b", t: 4_000, label: "Holtdroid (native) pass" },
+        { id: "c", t: 6_000, label: "Holtdroid (native) check" },
+      ],
+      100_000,
+      800,
+    )
+    expect(out.rowCount).toBe(3)
+    expect(out.rows).toEqual({ a: 0, b: 1, c: 2 })
+  })
+
+  test("handles empty list and flipped end markers cleanly", () => {
+    expect(markerRowLayout([], 60_000, 800)).toEqual({ rows: {}, rowCount: 1 })
+    const out = markerRowLayout(
+      [
+        { id: "x", t: 55_000, label: "Long label one" },
+        { id: "y", t: 57_000, label: "Long label two" },
+      ],
+      60_000,
+      800,
+    )
+    expect(out.rowCount).toBe(2)
+    expect(out.rows.x).not.toBe(out.rows.y)
   })
 })

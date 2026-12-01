@@ -29,7 +29,7 @@ import {
   thin,
   type Tick,
 } from "@/lib/recording/lanes"
-import { clock } from "@/lib/recording/timeline"
+import { clock, markerFlips, markerRowLayout } from "@/lib/recording/timeline"
 import { cn } from "@/lib/utils"
 
 export type Lanes = {
@@ -74,9 +74,7 @@ const networkTones: Record<NetworkKind, string> = {
 type Change = { t: number; icon: LucideIcon; tone: string; title: string }
 
 /** Pins past this share of the timeline open to the left, so their label stays inside it. */
-export function pinFlips(t: number, duration: number) {
-  return duration > 0 && t / duration > 0.7
-}
+export const pinFlips = markerFlips
 
 function changesOf(lanes: Lanes): Change[] {
   const out: Change[] = lanes.crashes.map((c) => ({
@@ -215,6 +213,8 @@ export function Timeline({
     return () => observer.disconnect()
   }, [])
   const pct = percent(duration)
+  const markerLayout = useMemo(() => markerRowLayout(markers, duration, width), [markers, duration, width])
+  const markerBandHeight = markerLayout.rowCount * 24
   const points = useMemo(
     () => [...lanes.issues, ...changesOf(lanes), ...markers.map((m) => ({ t: m.t, title: m.label || "Marker" }))],
     [lanes, markers],
@@ -255,28 +255,33 @@ export function Timeline({
   const room = share < 0.2 ? 1 - share : share > 0.8 ? share : 2 * Math.min(share, 1 - share)
 
   return (
-    <div className="relative pt-6">
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-6">
-        {markers.map((m) => (
-          <MarkerPin
-            key={m.id}
-            marker={m}
-            left={(m.t / Math.max(1, duration)) * 100}
-            flip={pinFlips(m.t, duration)}
-            open={editing === m.id}
-            highlighted={highlight === m.id}
-            editable={editable}
-            onOpen={(open) => {
-              if (open) onSeek(m.t)
-              onEditing(open ? m.id : null)
-            }}
-            onChange={(next) => onMarkers(markers.map((x) => (x.id === m.id ? next : x)))}
-            onRemove={() => {
-              onEditing(null)
-              onMarkers(markers.filter((x) => x.id !== m.id))
-            }}
-          />
-        ))}
+    <div className="relative" style={{ paddingTop: markerBandHeight }}>
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20" style={{ height: markerBandHeight }}>
+        {markers.map((m) => {
+          const row = markerLayout.rows[m.id] ?? 0
+          return (
+            <MarkerPin
+              key={m.id}
+              marker={m}
+              left={(m.t / Math.max(1, duration)) * 100}
+              top={(markerLayout.rowCount - 1 - row) * 24}
+              row={row}
+              flip={pinFlips(m.t, duration)}
+              open={editing === m.id}
+              highlighted={highlight === m.id}
+              editable={editable}
+              onOpen={(open) => {
+                if (open) onSeek(m.t)
+                onEditing(open ? m.id : null)
+              }}
+              onChange={(next) => onMarkers(markers.map((x) => (x.id === m.id ? next : x)))}
+              onRemove={() => {
+                onEditing(null)
+                onMarkers(markers.filter((x) => x.id !== m.id))
+              }}
+            />
+          )
+        })}
       </div>
       <div
         role="slider"

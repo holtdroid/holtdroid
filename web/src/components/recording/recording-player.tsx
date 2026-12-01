@@ -25,6 +25,7 @@ import {
 } from "lucide-react"
 import {
   type ComponentProps,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   useCallback,
@@ -195,7 +196,6 @@ export function RecordingPlayer({
   const changeView = (patch: PlayerView) => setView((v) => ({ ...v, ...patch }))
   const [showTouches, setShowTouches] = useState(true)
   const box = useRef<HTMLDivElement>(null)
-  const [area, setArea] = useState({ w: 0, h: 0 })
   const keep = useKeepRecording()
   const share = useShareRecording()
   const own = source.kind === "own"
@@ -211,14 +211,6 @@ export function RecordingPlayer({
     },
     [player],
   )
-  const measure = useCallback((el: HTMLDivElement | null) => {
-    const observer = new ResizeObserver(([entry]) => {
-      const rect = entry?.contentRect
-      if (rect) setArea({ w: Math.round(rect.width), h: Math.round(rect.height) })
-    })
-    if (el) observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
 
   useEffect(() => {
     const t = detail.markers.find((m) => m.id === linked.marker)?.t ?? linked.t
@@ -297,10 +289,13 @@ export function RecordingPlayer({
   const ScreenIcon = screen ? (screenIcons[screen.kind] ?? VideoOffIcon) : undefined
   const screenLabel = screen ? screen.label || "No video" : undefined
 
-  const ratio = state.size.w / state.size.h
-  const maxW = Math.max(0, area.w - 2 * (stageMargin + framePad))
-  const maxH = Math.max(0, area.h - 2 * (stageMargin + framePad))
-  const fit = maxH * ratio > maxW ? { w: maxW, h: maxW / ratio } : { w: maxH * ratio, h: maxH }
+  const ratio = state.size.w > 0 && state.size.h > 0 ? state.size.w / state.size.h : 9 / 16
+  const stageInset = 2 * (stageMargin + framePad + 1)
+  const frameStyle = {
+    "--r": ratio,
+    "--sw": `max(0px, min(calc((100cqh - ${stageInset}px) * var(--r)), calc(100cqw - ${stageInset}px)))`,
+    padding: framePad,
+  } as CSSProperties
 
   const errors = lanes.issues.filter((i) => i.level === "error").map((i) => i.t)
   const jumps: { label: string; times: number[]; className?: string }[] = [
@@ -456,7 +451,7 @@ export function RecordingPlayer({
           />
         </aside>
 
-        <section className="order-1 flex min-h-[60dvh] flex-col overflow-hidden rounded-2xl border bg-stage lg:order-none lg:min-h-0">
+        <section className="order-1 flex h-[62dvh] flex-col overflow-hidden rounded-2xl border bg-stage lg:order-none lg:h-auto lg:min-h-0">
           <div className="flex items-center gap-2 px-3.5 py-3">
             {screen && ScreenIcon && (
               <Badge variant="outline" className="h-6 bg-card px-2">
@@ -483,17 +478,21 @@ export function RecordingPlayer({
               <MaximizeIcon />
             </Tool>
           </div>
-          <div ref={measure} className="relative min-h-0 flex-1">
-            <div className="absolute inset-0 grid place-items-center">
-              <div
-                className="relative rounded-[40px] border bg-frame shadow-float"
-                style={{ padding: framePad, width: fit.w + 2 * framePad, height: fit.h + 2 * framePad }}
-              >
-                <div className="relative size-full overflow-hidden rounded-[30px]">
+          <div className="relative min-h-0 flex-1 overflow-hidden" style={{ containerType: "size" }}>
+            <div className="grid size-full place-items-center">
+              <div className="relative rounded-[40px] border bg-frame shadow-float" style={frameStyle}>
+                <div
+                  className="relative overflow-hidden rounded-[30px]"
+                  style={{
+                    width: "var(--sw)",
+                    height: "calc(var(--sw) / var(--r))",
+                    aspectRatio: `${state.size.w} / ${state.size.h}`,
+                  }}
+                >
                   <canvas
                     ref={attach}
                     onClick={() => player.toggle()}
-                    className="block size-full cursor-pointer bg-black"
+                    className="block size-full cursor-pointer bg-black object-contain"
                   />
                 </div>
                 {!state.playing && (

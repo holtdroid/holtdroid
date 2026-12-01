@@ -62,6 +62,8 @@ export function MarkerBadge({ icon, className }: { icon: MarkerIcon; className?:
 export function MarkerPin({
   marker,
   left,
+  top = 0,
+  row = 0,
   flip,
   open,
   highlighted,
@@ -73,6 +75,10 @@ export function MarkerPin({
   marker: RecordingMarker
   /** where on the timeline, 0–100 */
   left: number
+  /** vertical offset inside the marker band (px) */
+  top?: number
+  /** stacking row from the track upward (0 is closest to the track) */
+  row?: number
   /** open to the left of the time, near the end of the timeline */
   flip?: boolean
   open: boolean
@@ -85,15 +91,15 @@ export function MarkerPin({
 }) {
   const m = markerIcons[marker.icon] ?? markerIcons.pin
   const p = Math.min(100, Math.max(0, left))
+  const zIndex = open ? 30 : highlighted ? 25 : Math.max(1, 20 - row)
   return (
     <Popover open={open && editable} onOpenChange={onOpen}>
       <span
         className={cn(
-          "absolute top-0 flex flex-col hover:z-10 focus-within:z-10",
+          "absolute flex flex-col hover:z-30 focus-within:z-30",
           flip ? "-translate-x-[calc(100%-1px)] items-end" : "-translate-x-px items-start",
-          highlighted && "z-10",
         )}
-        style={{ left: `${p}%`, maxWidth: `min(10rem, ${flip ? p : 100 - p}%)` }}
+        style={{ left: `${p}%`, top, zIndex, maxWidth: `min(10rem, ${flip ? p : 100 - p}%)` }}
       >
         <PopoverAnchor asChild>
           <button
@@ -101,20 +107,27 @@ export function MarkerPin({
             title={`${clock(marker.t)}${marker.label ? ` · ${marker.label}` : ""}`}
             aria-label={marker.label || `Marker at ${clock(marker.t)}`}
             className={cn(
-              "pointer-events-auto inline-flex h-5 max-w-full min-w-5 items-center gap-1 px-1.5 text-[11px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "pointer-events-auto relative z-10 inline-flex h-5 max-w-full min-w-5 items-center overflow-hidden bg-card whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring",
               flip ? "rounded-[6px_6px_0_6px]" : "rounded-[6px_6px_6px_0]",
-              m.soft,
               open && "ring-1 ring-current",
               highlighted && "ring-2 ring-current ring-offset-1 ring-offset-background",
             )}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onOpen(!open)}
           >
-            <m.icon className="size-3 shrink-0" />
-            <span className="truncate">{marker.label || clock(marker.t)}</span>
+            <span
+              className={cn("inline-flex h-full max-w-full items-center gap-1 px-1.5 text-[11px] font-medium", m.soft)}
+            >
+              <m.icon className="size-3 shrink-0" />
+              <span className="truncate">{marker.label || clock(marker.t)}</span>
+            </span>
           </button>
         </PopoverAnchor>
-        <span aria-hidden className={cn("pointer-events-none h-10 w-0.5", m.soft, "bg-current")} />
+        <span
+          aria-hidden
+          className={cn("pointer-events-none w-0.5", m.soft, "bg-current")}
+          style={{ height: 40 + row * 24 }}
+        />
       </span>
       <PopoverContent
         side="top"

@@ -41,10 +41,17 @@ function Screen({ blend }: { blend: Blend }) {
   if (blend === "difference") {
     return (
       <div className="absolute inset-0 bg-black">
-        <div className="absolute bg-white/80" style={at(0, 11.2, 100, 0.5)} />
-        <div className="absolute rounded-sm bg-teal-300/40" style={at(6, 13.5, 30, 3)} />
-        <div className="absolute rounded-t-full bg-teal-300/90" style={at(6, 81.2, 88, 0.8)} />
-        <div className="absolute rounded-b-full bg-teal-300/90" style={at(6, 87.2, 88, 0.8)} />
+        <div className="absolute rounded-sm border border-white/10" style={at(6, 6.5, 40, 3)} />
+        <div className="absolute bg-white/90" style={at(0, 11.2, 100, 0.7)} />
+        <div className="absolute rounded-sm border border-teal-300/60 bg-teal-300/35" style={at(6, 13.5, 30, 3)} />
+        <div className="absolute grid grid-cols-2 gap-[4%]" style={at(6, 20, 88, 40)}>
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-lg border border-white/10" />
+          ))}
+        </div>
+        <div className="absolute rounded-full border border-teal-300/20 bg-teal-400/10" style={at(6, 81.2, 88, 6.8)} />
+        <div className="absolute rounded-t-full bg-teal-300" style={at(6, 81.2, 88, 0.9)} />
+        <div className="absolute rounded-b-full bg-teal-300" style={at(6, 87.2, 88, 0.9)} />
       </div>
     )
   }
@@ -61,7 +68,12 @@ function Screen({ blend }: { blend: Blend }) {
       />
       <div className="absolute grid grid-cols-2 gap-[4%]" style={at(6, 20, 88, 40)}>
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className={cn("rounded-lg", inverted ? "bg-neutral-500" : "bg-neutral-200")} />
+          <div key={i} className={cn("rounded-lg p-[10%]", inverted ? "bg-neutral-500" : "bg-neutral-100")}>
+            <div className={cn("h-[55%] rounded", inverted ? "bg-neutral-400/60" : "bg-neutral-200")} />
+            <div
+              className={cn("mt-[12%] h-[12%] w-3/4 rounded-sm", inverted ? "bg-neutral-400/60" : "bg-neutral-300")}
+            />
+          </div>
         ))}
       </div>
       <div
@@ -76,11 +88,11 @@ function Screen({ blend }: { blend: Blend }) {
 function Mockup({ opacity }: { opacity: number }) {
   return (
     <div className="absolute inset-0" style={{ opacity }}>
-      <div className="absolute bg-fuchsia-600" style={at(0, 11.2, 100, 0.5)} />
+      <div className="absolute bg-fuchsia-600" style={at(0, 11.2, 100, 0.7)} />
       <div className="absolute rounded-sm bg-fuchsia-500/80" style={at(6, 13.5, 30, 3)} />
       <div className="absolute grid grid-cols-2 gap-[4%]" style={at(6, 20, 88, 40)}>
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="rounded-lg bg-fuchsia-500/40" />
+          <div key={i} className="rounded-lg bg-fuchsia-500/35" />
         ))}
       </div>
       <div className="absolute rounded-full bg-fuchsia-500/70" style={at(6, 81.2, 88, 6)} />
@@ -191,47 +203,58 @@ function Zoom({ s }: { s: PortalState }) {
 
 export function PixelPerfect({ s }: { s: PortalState }) {
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2">
+    <div className="relative flex h-full min-w-0 flex-col overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
         <span
           data-g="pp-ref"
-          className="flex h-7 max-w-40 items-center gap-1.5 rounded-md border px-2 text-xs font-medium"
+          className="flex h-6 max-w-32 min-w-0 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium"
         >
-          <ImageIcon className="size-3.5" />
+          <ImageIcon className="size-3 shrink-0" />
           <span className="truncate">{s.ppReference ? "Shop · 360×760" : "Choose a reference"}</span>
         </span>
-        <Button data-g="pp-pause" size="sm" variant={s.ppPaused ? "secondary" : "ghost"}>
-          {s.ppPaused ? <PlayIcon /> : <PauseIcon />}
+        <Button
+          data-g="pp-pause"
+          size="xs"
+          variant={s.ppPaused ? "secondary" : "ghost"}
+          className="h-6 px-1.5 text-[11px]"
+        >
+          {s.ppPaused ? <PlayIcon className="size-3" /> : <PauseIcon className="size-3" />}
           {s.ppPaused ? "Paused" : "Live"}
         </Button>
-        <div data-g="pp-opacity" className="flex w-24 items-center gap-2">
+        <div data-g="pp-opacity" className="flex w-20 items-center gap-1.5">
           <div className="bg-muted relative h-1.5 flex-1 rounded-full">
             <div className="bg-primary absolute inset-y-0 left-0 rounded-full" style={{ width: `${s.ppOpacity}%` }} />
             <span
-              className="bg-background border-primary absolute top-1/2 size-3.5 -translate-1/2 rounded-full border-2"
+              className="bg-background border-primary absolute top-1/2 size-3 -translate-1/2 rounded-full border-2"
               style={{ left: `${s.ppOpacity}%` }}
             />
           </div>
-          <span className="text-muted-foreground font-mono text-[11px] tabular-nums">{s.ppOpacity}%</span>
+          <span className="text-muted-foreground font-mono text-[10.5px] tabular-nums">{s.ppOpacity}%</span>
         </div>
-        <span data-g="pp-blend" className="flex h-7 items-center rounded-md border px-2 text-xs">
+        <span data-g="pp-blend" className="flex h-6 items-center rounded-md border px-1.5 text-[11px]">
           {s.ppBlend === "difference" ? "Difference" : "Normal"}
         </span>
         <div className="ml-auto flex items-center gap-1">
-          <Button data-g="pp-save" size="sm" variant="outline" disabled={!s.ppReference}>
-            <SaveIcon />
+          <Button
+            data-g="pp-save"
+            size="xs"
+            variant="outline"
+            disabled={!s.ppReference}
+            className="h-6 px-1.5 text-[11px]"
+          >
+            <SaveIcon className="size-3" />
             Save to recording
           </Button>
-          <Button data-g="pp-export" size="sm" disabled={!s.ppReference}>
-            <DownloadIcon />
+          <Button data-g="pp-export" size="xs" disabled={!s.ppReference} className="h-6 px-1.5 text-[11px]">
+            <DownloadIcon className="size-3" />
             Export
           </Button>
         </div>
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_180px]">
-        <div data-g="pp-view" className="relative grid min-h-0 place-items-center p-3">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_156px] overflow-hidden">
+        <div data-g="pp-view" className="relative grid min-h-0 min-w-0 place-items-center overflow-hidden p-3">
           <PixelPicture
-            className="h-full max-h-full rounded-sm shadow-sm ring-1 ring-black/10"
+            className="h-full max-h-full max-w-full rounded-sm shadow-sm ring-1 ring-black/15"
             reference={s.ppReference}
             opacity={s.ppOpacity / 100}
             blend={s.ppBlend}
@@ -249,7 +272,7 @@ export function PixelPerfect({ s }: { s: PortalState }) {
             </div>
           )}
         </div>
-        <div className="grid content-start overflow-hidden border-l text-xs">
+        <div className="grid min-w-0 content-start overflow-hidden border-l text-[11px]">
           <div data-g="pp-padding" className="grid gap-2 border-b p-2">
             <span className="flex items-center gap-1.5 text-sm font-medium">
               Padding

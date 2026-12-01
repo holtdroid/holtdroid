@@ -281,3 +281,42 @@ export function clock(ms: number, millis = false) {
   const base = hh > 0 ? `${hh}:${mm}:${ss}` : `${mm}:${ss}`
   return millis ? `${base}.${String(Math.floor(ms % 1000)).padStart(3, "0")}` : base
 }
+
+/** Pins past this share of the timeline open to the left, so their label stays inside it. */
+export function markerFlips(t: number, duration: number) {
+  return duration > 0 && t / duration > 0.7
+}
+
+const maxPinWidth = 160
+const minPinWidth = 40
+const pinGap = 6
+
+/** Packs markers into non-overlapping horizontal rows (0 is closest to the track, higher rows stack above). */
+export function markerRowLayout(
+  markers: readonly { id: string; t: number; label?: string }[],
+  duration: number,
+  width: number,
+): { rows: Record<string, number>; rowCount: number } {
+  const rows: Record<string, number> = {}
+  if (markers.length === 0) return { rows, rowCount: 1 }
+  const trackWidth = Math.max(1, width)
+  const occupied: [number, number][][] = []
+  for (const m of markers.toSorted((a, b) => a.t - b.t || a.id.localeCompare(b.id))) {
+    const p = duration > 0 ? Math.min(1, Math.max(0, m.t / duration)) : 0
+    const x = p * trackWidth
+    const flip = markerFlips(m.t, duration)
+    const label = m.label || clock(m.t)
+    const rawW = Math.min(maxPinWidth, Math.max(minPinWidth, label.length * 6.8 + 26))
+    const available = flip ? x : trackWidth - x
+    const w = Math.min(rawW, Math.max(20, available))
+    const span: [number, number] = flip ? [Math.max(0, x - w), x] : [x, Math.min(trackWidth, x + w)]
+    let row = occupied.findIndex((spans) => spans.every(([a, b]) => span[1] + pinGap <= a || span[0] - pinGap >= b))
+    if (row === -1) {
+      row = occupied.length
+      occupied.push([])
+    }
+    occupied[row]!.push(span)
+    rows[m.id] = row
+  }
+  return { rows, rowCount: Math.max(1, occupied.length) }
+}
