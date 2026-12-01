@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cdpCall, normalizeURL, targetSocket } from "@/lib/cdp"
 import { setDevToolsPrefs, useDevToolsPrefs } from "@/lib/devtools-prefs"
 import { prepareDevTools, styleDevTools } from "@/lib/devtools-style"
+import { diffTargets, type TargetChange } from "@/lib/devtools-targets"
 import { cn } from "@/lib/utils"
 
 const key = (t: DevToolsTarget) => `${t.socket}/${t.id}`
@@ -76,6 +77,30 @@ export function DevToolsPanel({
     refetchInterval: 2_000,
   })
   const items = useMemo(() => targets.data?.items ?? [], [targets.data])
+  const sessionKey = `${provider}/${id}`
+  const [prevTargets, setPrevTargets] = useState<{ session: string; keys: Set<string> } | null>(null)
+  const [pulse, setPulse] = useState<{ kind: TargetChange; seq: number } | null>(null)
+
+  if (targets.data) {
+    const nextKeys = new Set(items.map(key))
+    if (prevTargets === null || prevTargets.session !== sessionKey) {
+      setPrevTargets({ session: sessionKey, keys: nextKeys })
+      if (pulse !== null) setPulse(null)
+    } else {
+      const change = diffTargets(prevTargets.keys, nextKeys)
+      if (change) {
+        setPrevTargets({ session: sessionKey, keys: nextKeys })
+        setPulse((p) => ({ kind: change, seq: (p?.seq ?? 0) + 1 }))
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!pulse) return undefined
+    const timer = window.setTimeout(() => setPulse(null), 2_200)
+    return () => window.clearTimeout(timer)
+  }, [pulse])
+
   const [chosen, setChosen] = useState<DevToolsTarget | null>(null)
   const selected = useMemo(() => pick(items, chosen), [items, chosen])
   const selectedKey = selected ? key(selected) : null
@@ -153,8 +178,29 @@ export function DevToolsPanel({
           onValueChange={(v) => setChosen(items.find((t) => key(t) === v) ?? null)}
           disabled={items.length === 0}
         >
-          <SelectTrigger size="sm" className="min-w-0 flex-1">
+          <SelectTrigger
+            size="sm"
+            data-pulse={pulse?.kind}
+            data-pulse-tick={pulse ? String(pulse.seq % 2) : undefined}
+            className={cn("min-w-0 flex-1 *:data-[slot=select-value]:min-w-0", pulse && "devtools-target-pulse")}
+          >
             <SelectValue placeholder="Waiting for a WebView…" />
+            {targets.data && (
+              <span
+                className={cn(
+                  "ml-auto shrink-0 rounded-full px-1.5 text-[11px] leading-4 tabular-nums transition-colors duration-300",
+                  pulse?.kind === "added"
+                    ? "bg-success-soft text-success"
+                    : pulse?.kind === "removed"
+                      ? "bg-danger-soft text-danger"
+                      : "bg-muted text-muted-foreground",
+                )}
+                aria-label={`${items.length} ${items.length === 1 ? "context" : "contexts"} available`}
+                title={`${items.length} ${items.length === 1 ? "context" : "contexts"} available`}
+              >
+                {items.length}
+              </span>
+            )}
           </SelectTrigger>
           <SelectContent>
             {byProcess.map(([process, group]) => (
