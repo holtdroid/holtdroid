@@ -3,6 +3,7 @@ import type { PortalState } from "../types"
 export const defaults: PortalState = {
   page: "home",
   mcpStep: 0,
+  testsStep: 0,
   dialog: "none",
   panel: "none",
   deviceTab: "environment",

@@ -23,11 +23,13 @@ test.each(features.cumulate(hero.frames).map((s, i) => [i, s] as const))("hero f
   expect(render(state).length).toBeGreaterThan(0)
 })
 
-test("the hero reaches the session page and ends on the live watch demo", () => {
+test("the hero reaches the session page, live watch and automated tests demo", () => {
   const states = features.cumulate(hero.frames)
   const debugIdx = hero.frames.findLastIndex((f) => f.label === "03 Debug")
+  const mcpIdx = hero.frames.findLastIndex((f) => f.label === "04 AI agent")
   expect(render(states[debugIdx] ?? {})).toContain("/session/")
-  expect(render(states.at(-1) ?? {})).toContain("/watch/")
+  expect(render(states[mcpIdx] ?? {})).toContain("/watch/")
+  expect(render(states.at(-1) ?? {})).toContain("CheckoutFlowTest")
 })
 
 test("the hero has a narrow view for every phase", () => {

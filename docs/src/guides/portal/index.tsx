@@ -6,6 +6,7 @@ import { Toast } from "./overlays"
 import { Computers, Recording, RecordingsList } from "./pages"
 import { McpDemo } from "./mcp-demo"
 import { Session } from "./session"
+import { TestsDemo } from "./tests-demo"
 import { NetworkDialog } from "./tools"
 
 const urls: Record<PortalState["page"], string> = {
@@ -15,6 +16,7 @@ const urls: Record<PortalState["page"], string> = {
   recording: "/recordings/rec-42",
   computers: "/computers",
   mcp: "/watch/9e4a7c",
+  tests: "/wd/hub",
 }
 
 function Page({ s }: { s: PortalState }) {
@@ -78,6 +80,13 @@ export function Portal({ s }: { s: PortalState }) {
     return (
       <div className="bg-background text-foreground size-full overflow-hidden rounded-xl border shadow-sm">
         <McpDemo s={s} />
+      </div>
+    )
+  }
+  if (s.page === "tests") {
+    return (
+      <div className="bg-background text-foreground size-full overflow-hidden rounded-xl border shadow-sm">
+        <TestsDemo s={s} />
       </div>
     )
   }

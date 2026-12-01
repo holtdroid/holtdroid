@@ -32,12 +32,20 @@ export const hero: { frames: Frame[]; narrow: View[] } = {
       state: { page: "mcp", mcpStep: 0, dataCleared: true, phoneText: "", dark: false },
     },
     { label: "04 AI agent", hold: 2400, state: { mcpStep: 1, dataCleared: false } },
-    { label: "04 AI agent", hold: 4200, state: { mcpStep: 2, phoneText: "Cedar cone" } },
+    { label: "04 AI agent", hold: 3400, state: { mcpStep: 2, phoneText: "Cedar cone" } },
+    {
+      label: "05 Tests",
+      hold: 2200,
+      state: { page: "tests", testsStep: 0, dataCleared: true, phoneText: "", dark: false },
+    },
+    { label: "05 Tests", hold: 2200, state: { testsStep: 1, dataCleared: false } },
+    { label: "05 Tests", hold: 4200, state: { testsStep: 2, phoneText: "Cedar cone" } },
   ],
   narrow: [
     [90, 58, 680, 640],
     [325, 90, 530, 499],
     [300, 100, 560, 527],
+    [410, 20, 680, 640],
     [410, 20, 680, 640],
   ],
 }
@@ -160,7 +168,7 @@ export const bento: Tile[] = [
     size: "m",
     scene: {
       state: { ...ready, tab: "inspector" },
-      view: [305, 104, 864, 540],
+      view: [603, 148, 566, 360],
       label: "The Inspector tab with highlighted bounds, hierarchy tree and selector tester",
     },
   },
