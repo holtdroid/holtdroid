@@ -1,0 +1,57 @@
+---
+import { localized as url } from "../../topics.mjs"
+import DockIcon from "../dock/DockIcon.astro"
+import { mcpChips, mcpLinks } from "./features"
+---
+
+<section class="l-wrap l-section l-auto l-mcp" id="mcp">
+  <div class="l-split-copy" data-reveal style="--i:1">
+    <p class="l-eyebrow">AI agents · MCP</p>
+    <h2 class="l-title">Drive real devices from your coding agent</h2>
+    <p class="l-lead l-lead-s">
+      Point Claude Code, Cursor, Codex, Antigravity or VS Code at <code>/api/v1/mcp</code> with a scoped access token.
+      Three progressive-discovery tools keep schema overhead around 500 tokens while giving agents live UI &amp; WebView
+      trees, verified Appium/Selenide locators, <code>adb.run</code> shell access, MITM HTTPS inspection and Frida hooks
+      to debug issues or author end-to-end tests.
+    </p>
+    <div class="l-auto-chips">
+      {mcpChips.map((c) => <span class="v-chip l-mono">{c}</span>)}
+    </div>
+    <div class="l-links">
+      {
+        mcpLinks.map((l) => (
+          <a class:list={["hd-btn", { "hd-btn-p": l.primary }]} href={url(l.href)}>
+            {l.label}
+            {l.primary && <DockIcon name="arrow" />}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+  <div class="l-card l-auto-code" data-reveal>
+    <div class="l-auto-bar l-mono">
+      <span class="l-auto-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span>agent-session.mcp</span>
+      <span class="l-auto-badge">POST /api/v1/mcp · 3 tools</span>
+    </div>
+    <pre class="l-auto-pre l-mono"><code><span class="c-c">// 1. Load schemas &amp; playbooks lazily on demand</span>
+<span class="c-t">holtdroid_discover</span>(&#123; <span class="c-s">"topic"</span>: <span class="c-s">"investigate-for-tests"</span> &#125;)
+
+<span class="c-c">// 2. Launch with MITM HTTPS &amp; rank Appium/Selenide selectors</span>
+<span class="c-t">holtdroid_act</span>(&#123; <span class="c-s">"action"</span>: <span class="c-s">"sessions.launch"</span>, <span class="c-s">"params"</span>: &#123; <span class="c-s">"build"</span>: <span class="c-s">"shop.apk"</span>, <span class="c-s">"inspectHttps"</span>: <span class="c-k">true</span> &#125; &#125;)
+<span class="c-t">holtdroid_inspect</span>(&#123; <span class="c-s">"action"</span>: <span class="c-s">"ui.tree"</span>, <span class="c-s">"session"</span>: <span class="c-s">"emulator/abc123"</span> &#125;)
+<span class="c-t">holtdroid_inspect</span>(&#123; <span class="c-s">"action"</span>: <span class="c-s">"ui.selectors"</span>, <span class="c-s">"session"</span>: <span class="c-s">"emulator/abc123"</span>, <span class="c-s">"params"</span>: &#123; <span class="c-s">"ref"</span>: <span class="c-s">"e5"</span> &#125; &#125;)
+
+<span class="c-c">// 3. Batch steps, inspect WebView DOM &amp; reset WebView without losing login</span>
+<span class="c-t">holtdroid_act</span>(&#123;
+  <span class="c-s">"action"</span>: <span class="c-s">"ui.run"</span>, <span class="c-s">"session"</span>: <span class="c-s">"emulator/abc123"</span>,
+  <span class="c-s">"params"</span>: &#123; <span class="c-s">"steps"</span>: [&#123; <span class="c-s">"type"</span>: <span class="c-s">"qa@example.com"</span>, <span class="c-s">"ref"</span>: <span class="c-s">"e3"</span> &#125;, &#123; <span class="c-s">"tap"</span>: <span class="c-s">"e5"</span> &#125;], <span class="c-s">"observe"</span>: <span class="c-s">"diff"</span> &#125;
+&#125;)
+<span class="c-t">holtdroid_act</span>(&#123; <span class="c-s">"action"</span>: <span class="c-s">"app.control"</span>, <span class="c-s">"session"</span>: <span class="c-s">"emulator/abc123"</span>, <span class="c-s">"params"</span>: &#123; <span class="c-s">"op"</span>: <span class="c-s">"clear-webview"</span> &#125; &#125;)
+<span class="c-t">holtdroid_act</span>(&#123; <span class="c-s">"action"</span>: <span class="c-s">"adb.run"</span>, <span class="c-s">"session"</span>: <span class="c-s">"emulator/abc123"</span>, <span class="c-s">"params"</span>: &#123; <span class="c-s">"cmd"</span>: <span class="c-s">"dumpsys window"</span> &#125; &#125;)</code></pre>
+    <div class="l-auto-foot l-mono">
+      <span><DockIcon name="check" /> Native + WebView + adb.run enabled by default</span>
+      <span><DockIcon name="zap" /> Local bridge: <code>holtdroid mcp</code> &amp; <code>holtdroid skill install</code></span>
+    </div>
+  </div>
+</section>

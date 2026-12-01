@@ -376,6 +376,21 @@ export const automationLinks = [
   { label: "Scripts & rules", href: "/concepts/frida-scripts/" },
 ]
 
+export const mcpChips = [
+  "3 tools · ~500 tokens",
+  "Claude Code, Cursor & Codex",
+  "Antigravity & VS Code",
+  "UI tree diffs & WebView DOM",
+  "adb.run, logcat, MITM & Frida",
+  "Appium/Selenide selector ranking",
+  "Installable Agent Skill",
+]
+
+export const mcpLinks = [
+  { label: "AI agents (MCP)", href: "/tools/mcp/", primary: true },
+  { label: "Configuration", href: "/configuration/overview/#mcp-server" },
+]
+
 export const developerLinks = [
   { label: "Connect your computer", href: "/guides/developers/connect-computer/", primary: true },
   { label: "How it works", href: "/concepts/ssh/" },
@@ -389,6 +404,7 @@ export const ticker = [
   "Traffic rules",
   "Frida scripts",
   "WebDriver & Appium",
+  "MCP for AI agents",
   "Clipboard sync",
   "VPN per device",
   "Network conditions",

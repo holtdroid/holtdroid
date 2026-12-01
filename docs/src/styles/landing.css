@@ -1944,6 +1944,14 @@ html.js .l-cmp-row.is-in .l-cmp-here mark {
   align-items: center;
 }
 
+.l-mcp {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.l-mcp .l-auto-code {
+  order: -1;
+}
+
 .l-auto .l-split-copy {
   display: flex;
   flex-direction: column;
@@ -2417,6 +2425,10 @@ html.js .l-cmp-row.is-in .l-cmp-here mark {
   .l-auto,
   .l-dev {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .l-mcp .l-auto-code {
+    order: 0;
   }
 
   .l-start {
