@@ -54,3 +54,7 @@ phones you already own.
 - Try Holtdroid in 2 minutes with [Docker Compose](/start/docker/) (Linux x86_64/arm64 or Apple Silicon macOS via Lima).
 - Deploy for your whole team on [Kubernetes with Helm](/start/installation/).
 - Browse all prebuilt [Chromium & Android WebView APKs](/chromium-builds/).
+
+:::note[Disclaimer]
+All product names and trademarks mentioned on this page belong to their respective owners and are used for identification and comparison only; Holtdroid is not affiliated with or endorsed by any of them. Tools evolve quickly and some details here may be outdated or mistaken — if you spot an inaccuracy, please open an [issue](https://github.com/holtdroid/holtdroid/issues) or submit a PR.
+:::

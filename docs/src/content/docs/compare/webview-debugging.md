@@ -59,3 +59,7 @@ Because WebView bugs rarely happen in isolation, Holtdroid pairs DevTools with:
 
 - Start locally with [Docker Compose](/start/docker/) (ships with Chromium and Holtdroid WebView preconfigured).
 - Download any standalone [Chromium or WebView APK](/chromium-builds/).
+
+:::note[Disclaimer]
+All product names and trademarks mentioned on this page belong to their respective owners and are used for identification and comparison only; Holtdroid is not affiliated with or endorsed by any of them. Tools evolve quickly and some details here may be outdated or mistaken — if you spot an inaccuracy, please open an [issue](https://github.com/holtdroid/holtdroid/issues) or submit a PR.
+:::

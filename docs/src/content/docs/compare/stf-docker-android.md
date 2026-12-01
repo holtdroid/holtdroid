@@ -53,3 +53,7 @@ binderfs:
 - Pick **Holtdroid** if you want a modern, maintained portal combining
   on-demand Android containers, USB phones, WebView DevTools, HTTPS MITM,
   Frida, recordings and AI/Appium automation.
+
+:::note[Disclaimer]
+All product names and trademarks mentioned on this page belong to their respective owners and are used for identification and comparison only; Holtdroid is not affiliated with or endorsed by any of them. Tools evolve quickly and some details here may be outdated or mistaken — if you spot an inaccuracy, please open an [issue](https://github.com/holtdroid/holtdroid/issues) or submit a PR.
+:::

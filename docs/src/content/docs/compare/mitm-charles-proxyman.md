@@ -42,3 +42,7 @@ directly inside the device session — toggle decryption on in one click.
 
 Read the full [MITM proxy documentation](/session-tools/mitm/) to see every
 supported rule type and filter.
+
+:::note[Disclaimer]
+All product names and trademarks mentioned on this page belong to their respective owners and are used for identification and comparison only; Holtdroid is not affiliated with or endorsed by any of them. Tools evolve quickly and some details here may be outdated or mistaken — if you spot an inaccuracy, please open an [issue](https://github.com/holtdroid/holtdroid/issues) or submit a PR.
+:::
