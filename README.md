@@ -6,7 +6,6 @@
   <a href="https://holtdroid.dev/"><b>holtdroid.dev</b></a> ·
   <a href="https://holtdroid.dev/start/docker/">Docker Compose</a> ·
   <a href="https://holtdroid.dev/start/installation/">Kubernetes</a> ·
-  <a href="https://holtdroid.dev/chromium-builds/">Chromium APKs (83–159)</a> ·
   <a href="https://holtdroid.dev/guides/first-steps/launch-app/">Interactive Guides</a> ·
   <a href="https://github.com/holtdroid">All repositories</a>
 </p>
@@ -27,7 +26,7 @@ Boot Android 11–16 on demand (on Docker Compose, Kubernetes, or real USB phone
 
 | Area | Capabilities |
 | --- | --- |
-| **Browsers & WebView** | Chrome DevTools attached at runtime (**APK never patched**), any [Chromium & WebView milestone 83–159](https://holtdroid.dev/chromium-builds/), [Holtdroid WebView](https://github.com/holtdroid/holtdroid-webview) test browser, Cache & WebSocket inspection. |
+| **Browsers & WebView** | Chrome DevTools attached at runtime (**APK never patched**), any [Chromium & WebView milestone](https://holtdroid.dev/chromium-builds/), [Holtdroid WebView](https://github.com/holtdroid/holtdroid-webview) test browser, Cache & WebSocket inspection. |
 | **Full App Debugging** | **Native UI Inspector** (view tree, bounds overlay, live selector verifier, action emulation), **Frida script library** with typed parameters, Logcat, Files browser, Shell Terminal, Pixel Perfect overlay, Deep links, App data snapshots. |
 | **Network, MITM & VPN** | **Decrypted HTTPS MITM proxy** with live **block / mock / redirect / rewrite** rules, per-session **VPN** country switcher (sing-box), **DNS log & rewrites**, **Routes** inspection, realistic network throttling (3G, lossy, subway). |
 | **Device & Environment** | scrcpy screen (H.264/H.265/AV1 over WebCodecs, multi-touch, audio), two-way clipboard sync, GPS & animated map routes, camera/microphone injection, clock/timezone shift, battery, dark theme, display density, **local ADB & port tunnels** (`holtdroid-connect`). |

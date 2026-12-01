@@ -120,6 +120,8 @@ jobs:
             type=sha,format=long,prefix=
             type=ref,event=branch
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -157,6 +159,8 @@ jobs:
             type=sha,format=long,prefix=
             type=ref,event=branch
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -194,6 +198,8 @@ jobs:
             type=sha,format=long,prefix=
             type=ref,event=branch
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -210,7 +216,7 @@ jobs:
 
   chart:
     if: github.ref_type == 'tag'
-    needs: image
+    needs: [image, session-image, physical-image]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -220,6 +226,63 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           helm package deploy/helm/holtdroid --version "$version" --app-version "$version"
           helm push "holtdroid-$version.tgz" oci://ghcr.io/${{ github.repository_owner }}/charts
+
+  github-release:
+    if: github.ref_type == 'tag'
+    needs: [build, image, session-image, physical-image, chart]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: prebuilt
+          path: prebuilt
+      - name: Package release assets and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euxo pipefail
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#v}"
+          mkdir -p release-assets
+          cp prebuilt/holtdroid-linux-amd64 "release-assets/holtdroid-${ver}-linux-amd64"
+          cp prebuilt/holtdroid-linux-arm64 "release-assets/holtdroid-${ver}-linux-arm64"
+          for f in prebuilt/connect/holtdroid-*; do
+            base="$(basename "$f")"
+            cp "$f" "release-assets/holtdroid-connect-${ver}-${base#holtdroid-}"
+          done
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cat > release-notes.md <<EOF
+          ## Images
+
+          - \`ghcr.io/${GITHUB_REPOSITORY}:${ver}\` (\`linux/amd64\`, \`linux/arm64\`)
+          - \`ghcr.io/${GITHUB_REPOSITORY}-session:${ver}\` (\`linux/amd64\`, \`linux/arm64\`)
+          - \`ghcr.io/${GITHUB_REPOSITORY}-physical:${ver}\` (\`linux/amd64\`)
+
+          ## Helm Chart
+
+          \`\`\`sh
+          helm install holtdroid oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts/holtdroid \\
+            --version ${ver} -n holtdroid --create-namespace -f values.yaml
+          \`\`\`
+
+          ## Documentation
+
+          - Docs: https://holtdroid.dev/
+          - Docker Compose quick start: https://holtdroid.dev/start/docker/
+          - Kubernetes installation: https://holtdroid.dev/start/installation/
+          EOF
+          flags=()
+          if [[ "$tag" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$tag" release-assets/* \
+            --title "$tag" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            "${flags[@]}"
 
   # Deployments that should only roll out commits whose image exists track
   # the deploy branch instead of main; it only ever moves forward.
