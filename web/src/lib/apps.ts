@@ -76,6 +76,7 @@ export type AppMeta = {
   name?: string
   description?: string
   pinned?: boolean
+  pinOrder?: number
 }
 
 export function appInfoKey(pkg: string, label: string | undefined, multiLabel: boolean): string {
@@ -98,5 +99,6 @@ export function appInfoFor(
     name: exact.name || base.name,
     description: exact.description || base.description,
     pinned: exact.pinned,
+    pinOrder: exact.pinOrder,
   }
 }

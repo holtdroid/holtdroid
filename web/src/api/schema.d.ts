@@ -1689,6 +1689,11 @@ export interface components {
             name?: string;
             /** @description Android package name, or package:label for one flavor */
             package: string;
+            /**
+             * Format: int64
+             * @description optional position among pinned apps (lower comes first)
+             */
+            pinOrder?: number;
             /** @description shown before other apps, for everyone */
             pinned: boolean;
             /** Format: date-time */
@@ -3345,6 +3350,11 @@ export interface components {
             visibility?: "public" | "private";
         };
         PinAppInputBody: {
+            /**
+             * Format: int64
+             * @description optional position among pinned apps (lower comes first)
+             */
+            pinOrder?: number;
             pinned: boolean;
         };
         PixelBox: {

@@ -179,7 +179,7 @@ export function ArtifactList({
     () =>
       pinnedFirst(
         groups.filter((g) => g.pkg),
-        (p, l) => !!appInfoFor(apps.data, p, l)?.pinned,
+        (p, l) => appInfoFor(apps.data, p, l),
       ),
     [groups, apps.data],
   )

@@ -29,6 +29,7 @@ type AppInfo struct {
 	Name        string    `json:"name,omitempty" doc:"optional display name shown in place of the APK label"`
 	Description string    `json:"description" doc:"plain text shown above the app's builds; blank lines separate paragraphs"`
 	Pinned      bool      `json:"pinned" doc:"shown before other apps, for everyone"`
+	PinOrder    *int      `json:"pinOrder,omitempty" doc:"optional position among pinned apps (lower comes first)"`
 	UpdatedBy   string    `json:"updatedBy,omitempty"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
@@ -48,7 +49,8 @@ type putAppInput struct {
 type pinAppInput struct {
 	Package string `path:"package" maxLength:"255"`
 	Body    struct {
-		Pinned bool `json:"pinned"`
+		Pinned   bool `json:"pinned"`
+		PinOrder *int `json:"pinOrder,omitempty" doc:"optional position among pinned apps (lower comes first)"`
 	}
 }
 
@@ -184,7 +186,15 @@ func (s *Server) registerApps(api huma.API) {
 		var info AppInfo
 		err := contract.ErrInvalid
 		if validAppKey(in.Package) {
-			info, err = s.changeApp(ctx, in.Package, func(a *AppInfo) { a.Pinned = in.Body.Pinned })
+			info, err = s.changeApp(ctx, in.Package, func(a *AppInfo) {
+				a.Pinned = in.Body.Pinned
+				if !in.Body.Pinned {
+					a.PinOrder = nil
+				} else if in.Body.PinOrder != nil {
+					v := *in.Body.PinOrder
+					a.PinOrder = &v
+				}
+			})
 		}
 		s.emitResult(ctx, ev, err)
 		if err != nil {

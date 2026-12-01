@@ -112,6 +112,20 @@ func TestPinnedApps(t *testing.T) {
 	if rec := h.do(http.MethodPut, "/api/v1/apps/..%2Fsecret/pin", "alice", "", map[string]bool{"pinned": true}); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid package: %d", rec.Code)
 	}
+	if rec := h.do(http.MethodPut, "/api/v1/apps/org.example.app/pin", "alice", "", map[string]any{"pinned": true, "pinOrder": 2}); rec.Code != http.StatusOK {
+		t.Fatalf("pinOrder: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := list(); len(got) != 1 || got[0].PinOrder == nil || *got[0].PinOrder != 2 {
+		t.Fatalf("pinOrder not saved: %+v", got)
+	}
+	describe("Still ordered")
+	if got := list(); len(got) != 1 || got[0].PinOrder == nil || *got[0].PinOrder != 2 {
+		t.Fatalf("describe dropped pinOrder: %+v", got)
+	}
+	pin("org.example.app", false)
+	if got := list(); len(got) != 1 || got[0].PinOrder != nil {
+		t.Fatalf("unpin kept pinOrder: %+v", got)
+	}
 }
 
 func TestAppFlavorsAndNames(t *testing.T) {
