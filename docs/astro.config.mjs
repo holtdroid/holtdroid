@@ -46,7 +46,7 @@ export default defineConfig({
 		starlight({
 			title: "Holtdroid",
 			description:
-				"Self-hosted, open-source Android devices in the browser for testing APKs and WebViews: emulators on Docker Compose or Kubernetes (x86_64 and arm64) and real phones, with DevTools, a VPN country per device and recordings.",
+				"Self-hosted, open-source Android debugging and WebView workstation in a browser tab: Android 11–16 on Docker Compose or Kubernetes (x86_64 and arm64), Chrome DevTools without APK patching, HTTPS MITM proxy, Native UI Inspector, Frida scripts, VPN, recordings, Appium and MCP.",
 			logo: { src: "./src/assets/logo.svg" },
 			favicon: "/favicon.svg",
 			head: [
@@ -133,7 +133,14 @@ export default defineConfig({
 							paths: ["start/installation", "configuration/**", "sources/**", "operations/**"],
 						},
 					],
-					promote: ["start/introduction", "start/alternatives", "start/installation"],
+					promote: [
+						"start/introduction",
+						"start/docker",
+						"start/alternatives",
+						"compare/browserstack",
+						"compare/webview-debugging",
+						"start/installation",
+					],
 				}),
 			],
 		}),

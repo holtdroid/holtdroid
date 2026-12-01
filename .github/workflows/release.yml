@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   # Go and the web UI are compiled once here, with caches that survive between
@@ -122,7 +124,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
-      - uses: docker/build-push-action@v6
+      - id: push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: images/Dockerfile
@@ -133,6 +136,13 @@ jobs:
           build-args: |
             VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
             GO_SOURCE=prebuilt
+      - name: Attest image build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
 
   session-image:
     needs: build
@@ -161,7 +171,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
-      - uses: docker/build-push-action@v6
+      - id: push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: images/session.Dockerfile
@@ -174,6 +185,13 @@ jobs:
             GO_SOURCE=prebuilt
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}-session:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}-session:buildcache,mode=max
+      - name: Attest session image build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}-session
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
 
   physical-image:
     needs: build
@@ -200,7 +218,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
-      - uses: docker/build-push-action@v6
+      - id: push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: images/physical.Dockerfile
@@ -213,6 +232,13 @@ jobs:
             GO_SOURCE=prebuilt
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}-physical:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}-physical:buildcache,mode=max
+      - name: Attest physical image build provenance
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}-physical
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
 
   chart:
     if: github.ref_type == 'tag'
@@ -233,19 +259,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: prebuilt
           path: prebuilt
-      - name: Package release assets and publish GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package release assets
         run: |
           set -euxo pipefail
-          tag="${GITHUB_REF_NAME}"
-          ver="${tag#v}"
+          ver="${GITHUB_REF_NAME#v}"
           mkdir -p release-assets
           cp prebuilt/holtdroid-linux-amd64 "release-assets/holtdroid-${ver}-linux-amd64"
           cp prebuilt/holtdroid-linux-arm64 "release-assets/holtdroid-${ver}-linux-arm64"
@@ -254,6 +279,17 @@ jobs:
             cp "$f" "release-assets/holtdroid-connect-${ver}-${base#holtdroid-}"
           done
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
+      - name: Attest release binaries build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-assets/*
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euxo pipefail
+          tag="${GITHUB_REF_NAME}"
+          ver="${tag#v}"
           cat > release-notes.md <<EOF
           ## Images
 
@@ -266,6 +302,15 @@ jobs:
           \`\`\`sh
           helm install holtdroid oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts/holtdroid \\
             --version ${ver} -n holtdroid --create-namespace -f values.yaml
+          \`\`\`
+
+          ## Verify Build Provenance
+
+          Every release binary and container image carries a GitHub Build Provenance attestation signed via Sigstore OIDC:
+
+          \`\`\`sh
+          gh attestation verify holtdroid-${ver}-linux-amd64 -R ${GITHUB_REPOSITORY}
+          gh attestation verify oci://ghcr.io/${GITHUB_REPOSITORY}:${ver} --owner ${GITHUB_REPOSITORY_OWNER}
           \`\`\`
 
           ## Documentation

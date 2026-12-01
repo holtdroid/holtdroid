@@ -22,10 +22,21 @@ cluster — there is no hosted service to sign up for.
 | Virtual devices on demand        | Yes, redroid containers/Pods | Yes                              | No               | Yes            | One at a time      |
 | Real phones                      | Yes, over USB                | Large catalogues                 | Yes              | No             | Over USB           |
 | WebView DevTools in the browser  | Yes, APK untouched           | Varies, often a debuggable build | No               | No             | `chrome://inspect` |
+| Decrypted HTTPS MITM & rules     | Yes (block/mock/rewrite)     | Logs only                        | No               | No             | External proxy     |
+| Native UI Inspector & Frida      | Yes, built in                | Basic inspector, no Frida        | No               | No             | Local ADB tools    |
 | VPN country per device           | Yes, switchable live         | Some offer geolocation           | No               | No             | A VPN app          |
 | Builds from Slack, S3, GitHub    | Yes                          | Upload or CI plugins             | No               | No             | Download by hand   |
 | Recordings with network and logs | Yes                          | Video and logs                   | No               | No             | No                 |
+| Automation & AI agents           | Appium (`/wd/hub`) & MCP     | Large cloud Appium grids         | No               | Appium         | Local Appium       |
 | iOS                              | No                           | Yes                              | No               | No             | Xcode              |
+
+## Detailed comparisons
+
+- [Holtdroid vs BrowserStack, Sauce Labs & LambdaTest](/compare/browserstack/)
+- [Holtdroid vs Appetize.io & Genymotion Cloud](/compare/appetize/)
+- [Holtdroid vs DeviceFarmer STF, ws-scrcpy & docker-android](/compare/stf-docker-android/)
+- [Android HTTPS Debugging: Holtdroid MITM vs Charles Proxy, Proxyman & mitmproxy](/compare/mitm-charles-proxyman/)
+- [Debug Android WebViews & Old Chrome Versions Without Patching APKs](/compare/webview-debugging/)
 
 ## BrowserStack, Sauce Labs, LambdaTest
 
