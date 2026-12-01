@@ -27,13 +27,14 @@ type Frida struct {
 	FridaConfig
 	log *slog.Logger
 
-	mu      sync.Mutex
-	dev     *frida.Device
-	bundle  string
-	system  string
-	scripts []contract.UserScript
-	onLog   func(contract.ScriptLog)
-	tracked map[int]bool
+	mu           sync.Mutex
+	dev          *frida.Device
+	bundle       string
+	system       string
+	scripts      []contract.UserScript
+	onLog        func(contract.ScriptLog)
+	onClientCert func(keyDER []byte, certDERs [][]byte)
+	tracked      map[int]bool
 }
 
 func NewFrida(cfg FridaConfig, log *slog.Logger) (Instrumenter, error) {
@@ -89,6 +90,14 @@ func (f *Frida) Scripts() []contract.UserScript {
 func (f *Frida) SetScriptLog(fn func(contract.ScriptLog)) {
 	f.mu.Lock()
 	f.onLog = fn
+	f.mu.Unlock()
+}
+
+// SetClientCert receives DER-encoded mTLS client key + certificate chains
+// captured from the instrumented app by frida/mtls.ts.
+func (f *Frida) SetClientCert(fn func(keyDER []byte, certDERs [][]byte)) {
+	f.mu.Lock()
+	f.onClientCert = fn
 	f.mu.Unlock()
 }
 
@@ -321,7 +330,12 @@ func (f *Frida) instrument(pid int, suspended bool) (App, error) {
 		case "log":
 			f.log.Info("frida script", "message", message)
 		case "send":
-			if p, ok := m.Payload.(map[string]any); ok && p["holtdroid"] == "console" {
+			p, ok := m.Payload.(map[string]any)
+			if !ok {
+				return
+			}
+			switch p["holtdroid"] {
+			case "console":
 				line := contract.ScriptLog{At: time.Now()}
 				line.Script, _ = p["script"].(string)
 				line.Level, _ = p["level"].(string)
@@ -333,6 +347,8 @@ func (f *Frida) instrument(pid int, suspended bool) (App, error) {
 				if onLog != nil {
 					onLog(line)
 				}
+			case "clientCert":
+				f.handleClientCert(p)
 			}
 		}
 	})
@@ -349,6 +365,37 @@ func (f *Frida) instrument(pid int, suspended bool) (App, error) {
 	}
 	app.script = script
 	return app, nil
+}
+
+func (f *Frida) handleClientCert(p map[string]any) {
+	f.mu.Lock()
+	onCert := f.onClientCert
+	f.mu.Unlock()
+	if onCert == nil {
+		return
+	}
+	keyStr, _ := p["key"].(string)
+	rawCerts, _ := p["certs"].([]any)
+	if keyStr == "" || len(rawCerts) == 0 {
+		return
+	}
+	keyDER, err := base64.StdEncoding.DecodeString(keyStr)
+	if err != nil {
+		return
+	}
+	certDERs := make([][]byte, 0, len(rawCerts))
+	for _, rc := range rawCerts {
+		s, ok := rc.(string)
+		if !ok || s == "" {
+			return
+		}
+		der, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return
+		}
+		certDERs = append(certDERs, der)
+	}
+	onCert(keyDER, certDERs)
 }
 
 // loadUserScripts runs each user script inside Holtdroid's own script,

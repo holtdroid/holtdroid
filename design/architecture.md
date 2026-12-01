@@ -287,7 +287,11 @@ The agent (`internal/agent/redroid`):
    - shims `MediaDrm` instances whose `native_setup` throws
      `UnsupportedSchemeException` (no DRM HAL on redroid) so SDKs reading
      `deviceUniqueId` do not crash, while leaving real DRM HALs untouched
-     (decision #204).
+     (decision #204);
+   - captures mTLS client keys and certificate chains passed to
+     `SSLContext.init` or `ClientCertRequest.proceed` and forwards them to
+     the agent's MITM proxy so decrypted HTTPS still authenticates to mTLS
+     upstreams (decision #205).
      Only the app's main process is instrumented.
 4. Polls the process list every second: when the device starts the app by
    itself (the launcher, a broadcast) the agent attaches to its main process

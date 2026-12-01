@@ -83,13 +83,16 @@ func connContextOf(c net.Conn) *proxy.ConnContext {
 	return *(**proxy.ConnContext)(unsafe.Pointer(f.UnsafeAddr())) //nolint:gosec // unexported connCtx on go-mitmproxy's attackerConn
 }
 
-func newWSClient(cfg Config) (*http.Client, error) {
+func newWSClient(cfg Config, getClientCert func(*tls.CertificateRequestInfo) (*tls.Certificate, error)) (*http.Client, error) {
 	tr := &http.Transport{
 		DisableCompression: true,
 		ForceAttemptHTTP2:  false,
 		TLSNextProto:       map[string]func(string, *tls.Conn) http.RoundTripper{},
-		TLSClientConfig:    &tls.Config{InsecureSkipVerify: cfg.Insecure}, //nolint:gosec // test-only option matching go-mitmproxy's SslInsecure
-		Proxy:              http.ProxyFromEnvironment,
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify:   cfg.Insecure, //nolint:gosec // test-only option matching go-mitmproxy's SslInsecure
+			GetClientCertificate: getClientCert,
+		},
+		Proxy: http.ProxyFromEnvironment,
 	}
 	if cfg.Upstream != "" {
 		u, err := url.Parse(cfg.Upstream)

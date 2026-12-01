@@ -265,6 +265,9 @@ func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Log
 			log.Error("traffic proxy", "err", err)
 		} else {
 			a.traffic, a.watch.proxy = t, t.page
+			if cc, ok := inst.(interface{ SetClientCert(func([]byte, [][]byte)) }); ok {
+				cc.SetClientCert(t.addClientCert)
+			}
 		}
 	}
 	a.webdrv.SetTargets(a.Targets)

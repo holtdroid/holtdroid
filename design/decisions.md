@@ -6248,6 +6248,37 @@ on redroid (Android 11–16). Physical phones with a working DRM HAL pass throug
 `native_setup` untouched. DRM-protected media playback remains unsupported on
 redroid.
 
+## 205. Automatic mTLS client certificate capture from Frida into the MITM proxy
+
+**Context.** Some apps authenticate to their backends (such as Cloudflare mTLS)
+using a client TLS certificate bundled in the APK and loaded at startup into a
+`KeyStore` / `SSLContext`. When the agent's MITM proxy decrypts HTTPS
+(decision #199), `go-mitmproxy` terminates TLS from the app and opens its own
+upstream TLS connection without that client certificate, causing mTLS servers
+to reject requests with `403 Forbidden`. Statically extracting `.p12`/`.bks`
+files from APKs is brittle because the keystore password or file itself is
+often obfuscated or encrypted in DEX/native code.
+
+**Decision.** Capture client certificates at runtime in `frida/mtls.ts` (loaded
+by `frida/agent.ts`): hook `SSLContext.init(KeyManager[], TrustManager[],
+SecureRandom)` (avoiding `KeyStore.load`, whose `char[]` password parameter can
+be corrupted by Frida's Java bridge) and `ClientCertRequest.proceed`, extract
+each exportable `PrivateKey` (`java.security.Key.getEncoded()`) and
+`X509Certificate[]` chain, and send them to the agent over Frida's `send`
+channel. The agent registers them on `mitm.Proxy` (`AddClientCertDER`), which
+wires `GetClientCertificate` on `go-mitmproxy`'s upstream `http.Client` and
+the WebSocket client and sets `Flow.UseSeparateClient = true` whenever at least
+one client certificate is registered. `GetClientCertificate` matches via
+`info.SupportsCertificate`, so a captured certificate is only presented to
+servers whose `CertificateRequest` accepts its issuer and never leaked to
+unrelated hosts.
+
+**Consequences.** Apps using Java `SSLContext` or WebView `ClientCertRequest`
+mTLS work transparently with HTTPS decryption enabled, with zero per-app
+configuration or manual certificate extraction. Non-exportable `AndroidKeyStore`
+keys (`getEncoded() == null`) and native BoringSSL/OpenSSL clients outside Java
+are not captured.
+
 ## 205. Progressive-discovery MCP server (`discover`, `inspect`, `act`) and agent skills
 
 **Context.** AI coding agents (Claude Code, Cursor, Codex, Antigravity) need

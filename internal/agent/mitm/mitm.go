@@ -6,6 +6,7 @@ package mitm
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -54,16 +55,21 @@ type Config struct {
 }
 
 type Proxy struct {
-	cfg      Config
-	ca       *CA
-	sink     Sink
-	names    func(netip.Addr) string
-	inspect  atomic.Bool
-	p        *proxy.Proxy
-	wsClient *http.Client
-	wsSeq    atomic.Uint64
-	ctx      context.Context
-	cancel   context.CancelFunc
+	cfg            Config
+	ca             *CA
+	sink           Sink
+	names          func(netip.Addr) string
+	inspect        atomic.Bool
+	p              *proxy.Proxy
+	upstreamClient *http.Client
+	wsClient       *http.Client
+	wsSeq          atomic.Uint64
+	ctx            context.Context
+	cancel         context.CancelFunc
+
+	certsMu     sync.RWMutex
+	clientCerts []tls.Certificate
+	hasCerts    atomic.Bool
 
 	compiled atomic.Pointer[[]rule]
 	ruleList atomic.Pointer[[]contract.MITMRule]
@@ -73,12 +79,14 @@ type Proxy struct {
 // resolved to an address, for HTTPS that isn't decrypted.
 func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, error) {
 	logrus.SetOutput(io.Discard)
-	wsClient, err := newWSClient(cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &Proxy{cfg: cfg, ca: ca, sink: sink, names: names, ctx: ctx, cancel: cancel}
+	wsClient, err := newWSClient(cfg, p.getClientCertificate)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	p := &Proxy{cfg: cfg, ca: ca, sink: sink, names: names, wsClient: wsClient, ctx: ctx, cancel: cancel}
+	p.wsClient = wsClient
 	pp, err := proxy.NewProxy(&proxy.Options{
 		Addr:              cfg.Listen,
 		Upstream:          cfg.Upstream,
@@ -91,6 +99,10 @@ func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, 
 		return nil, err
 	}
 	if err := hookWebSockets(p, pp); err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := hookClientCerts(p, pp); err != nil {
 		cancel()
 		return nil, err
 	}
@@ -192,6 +204,9 @@ func (a *addon) Requestheaders(f *proxy.Flow) {
 	if upgrade(f.Request.Header) {
 		a.p.beforeRequest(f)
 		return
+	}
+	if a.p.hasCerts.Load() {
+		f.UseSeparateClient = true
 	}
 	now := a.p.sink.Clock()
 	r := contract.DevToolsRequest{

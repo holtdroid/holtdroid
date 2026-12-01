@@ -67,6 +67,15 @@ func newTraffic(cfg MITMConfig, watch *devtoolsWatch, dev Device, version string
 
 func (t *traffic) Clock() int64 { return t.watch.Clock() }
 
+func (t *traffic) addClientCert(keyDER []byte, certDERs [][]byte) {
+	subject, err := t.proxy.AddClientCertDER(keyDER, certDERs)
+	if err != nil {
+		t.log.Warn("captured client cert ignored", "err", err)
+		return
+	}
+	t.log.Info("captured mTLS client cert for traffic proxy", "subject", subject, "chain", len(certDERs))
+}
+
 func (t *traffic) Started(r contract.DevToolsRequest) {
 	t.page.mu.Lock()
 	t.page.requests[r.ID] = &cdpRequest{DevToolsRequest: r}
