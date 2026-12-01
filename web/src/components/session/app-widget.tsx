@@ -179,16 +179,28 @@ function AppActions({
         Wipes its storage and starts it again; the build stays installed
       </Row>
       {session.capabilities?.root && (
-        <Row
-          selected={false}
-          busy={action.isPending && action.variables === "clear-cache"}
-          disabled={busy}
-          icon={BrushCleaningIcon}
-          title="Clear cache"
-          onClick={() => action.mutate("clear-cache")}
-        >
-          Empties its cache and compiled code, keeps its data, and starts it again
-        </Row>
+        <>
+          <Row
+            selected={false}
+            busy={action.isPending && action.variables === "clear-cache"}
+            disabled={busy}
+            icon={BrushCleaningIcon}
+            title="Clear cache"
+            onClick={() => action.mutate("clear-cache")}
+          >
+            Empties its cache and compiled code, keeps its data, and starts it again
+          </Row>
+          <Row
+            selected={false}
+            busy={action.isPending && action.variables === "clear-webview"}
+            disabled={busy}
+            icon={BrushCleaningIcon}
+            title="Clear WebView"
+            onClick={() => action.mutate("clear-webview")}
+          >
+            Empties WebView cookies, storage and cache, keeps app login and data, and starts it again
+          </Row>
+        </>
       )}
       {appData.data?.enabled && session.capabilities?.appData !== false && (
         <Row
@@ -216,7 +228,7 @@ function AppActions({
   )
 }
 
-type AppAction = "restart" | "reinstall" | "clear-data" | "clear-cache"
+type AppAction = "restart" | "reinstall" | "clear-data" | "clear-cache" | "clear-webview"
 
 function actionToast(a: AppAction, running: boolean) {
   switch (a) {
@@ -226,6 +238,8 @@ function actionToast(a: AppAction, running: boolean) {
       return "Clearing the app's data"
     case "clear-cache":
       return "Clearing the app's cache"
+    case "clear-webview":
+      return "Clearing the app's WebView data"
     default:
       return running ? "Restarting the app" : "Starting the app"
   }

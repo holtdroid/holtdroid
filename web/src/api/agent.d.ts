@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description restart starts the app again (or a closed one); reinstall uninstalls it, clearing its data, and installs the build again; clear-data clears its data with pm clear and clear-cache empties its cache/ and code_cache/ (400 without root), then each starts it again. The app runs instrumented again as at launch. */
+        /** @description restart starts the app again (or a closed one); reinstall uninstalls it, clearing its data, and installs the build again; clear-data clears its data with pm clear, clear-cache empties its cache/ and code_cache/ (400 without root), and clear-webview clears app_webview/ and cache/ while keeping app login/data (400 without root), then each starts it again. The app runs instrumented again as at launch. */
         post: operations["appAction"];
         delete?: never;
         options?: never;
@@ -756,7 +756,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Runs an app action (as POST /v1/app/{action}) and waits for it, then reattaches the open WebDriver session to the restarted app under the same session id: chrome is started again by chromedriver, Holtdroid WebView opens its first page again, an app's WebView is waited for. 400 without an open WebDriver session or, for clear-cache, without root. */
+        /** @description Runs an app action (as POST /v1/app/{action}) and waits for it, then reattaches the open WebDriver session to the restarted app under the same session id: chrome is started again by chromedriver, Holtdroid WebView opens its first page again, an app's WebView is waited for. 400 without an open WebDriver session or, for clear-cache / clear-webview, without root. */
         post: operations["resetWebDriverApp"];
         delete?: never;
         options?: never;
@@ -2153,7 +2153,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                action: "restart" | "reinstall" | "clear-data" | "clear-cache";
+                action: "restart" | "reinstall" | "clear-data" | "clear-cache" | "clear-webview";
             };
             cookie?: never;
         };
@@ -3905,7 +3905,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                action: "restart" | "reinstall" | "clear-data" | "clear-cache";
+                action: "restart" | "reinstall" | "clear-data" | "clear-cache" | "clear-webview";
             };
             cookie?: never;
         };

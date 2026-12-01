@@ -683,7 +683,7 @@ func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id w
 	case "recording":
 		s.webDriverRecording(w, r, id)
 		return
-	case "app/restart", "app/clear-data", "app/clear-cache", "app/reinstall":
+	case "app/restart", "app/clear-data", "app/clear-cache", "app/clear-webview", "app/reinstall":
 		if r.Method != http.MethodPost {
 			writeJSONError(w, http.StatusMethodNotAllowed, "POST an app action")
 			return

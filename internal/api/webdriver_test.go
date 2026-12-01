@@ -299,12 +299,12 @@ func TestWebDriverExtensions(t *testing.T) {
 		t.Fatalf("connections = %+v", c)
 	}
 	id, _ := parseWDID(created.Value.SessionID)
-	for _, action := range []string{"clear-data", "clear-cache", "restart"} {
+	for _, action := range []string{"clear-data", "clear-cache", "clear-webview", "restart"} {
 		if rec := ext(http.MethodPost, "app/"+action, nil); rec.Code != http.StatusOK {
 			t.Fatalf("app %s: %d %s", action, rec.Code, rec.Body)
 		}
 	}
-	if got := h.provider.WebDriverAppResets(id.id); len(got) != 3 || got[0] != contract.AppClearData || got[1] != contract.AppClearCache {
+	if got := h.provider.WebDriverAppResets(id.id); len(got) != 4 || got[0] != contract.AppClearData || got[1] != contract.AppClearCache || got[2] != contract.AppClearWebView {
 		t.Fatalf("app actions = %v", got)
 	}
 	if rec := ext(http.MethodGet, "app/clear-data", nil); rec.Code != http.StatusMethodNotAllowed {

@@ -172,21 +172,21 @@ Under `/wd/hub/session/{sessionId}/holtdroid/` a test reaches the device
 with the same token. The calls take and return plain JSON (not wrapped in
 `value`); an error is `{"status": …, "detail": "…"}`.
 
-| Call                                                                     | What                                                                                                                                 |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET network`                                                            | VPN location, external IP and country                                                                                                |
-| `PUT network/location` `{"location": "pl"}`                              | Switch the VPN location                                                                                                              |
-| `GET`, `PATCH device`                                                    | Device settings. `{"networkProfile": "subway"}` emulates a bad network, `"full"` turns it off; `{"networkRegion": {…}}` a region     |
-| `GET`, `PUT dns`                                                         | DNS rewrites and the TTL limit                                                                                                       |
-| `POST dns/flush`                                                         | Clear Android's DNS cache                                                                                                            |
-| `GET dns/log?after={id}`                                                 | DNS queries newer than a cursor: `{"items": […], "last": 42}`; pass `last` as the next `after`                                       |
-| `GET connections?since={RFC 3339 time}`                                  | Connections open now or closed since then: host, address, port, VPN location, CDN edge, bytes; `addresses` says where each server is |
-| `GET screenshot`                                                         | The whole screen as PNG, system dialogs included                                                                                     |
-| `GET ui`                                                                 | The native views on the screen                                                                                                       |
-| `GET`, `POST clipboard`                                                  | The device's clipboard, `{"text": "…"}`                                                                                              |
-| `POST markers` `{"kind": "start", "label": "…"}`                         | A marker on the recording; the answer has links that open the recording at it, see below                                             |
-| `POST app/clear-data`, `app/clear-cache`, `app/restart`, `app/reinstall` | Clear the app's data or cache, restart or reinstall it; the WebDriver session stays open, see below                                  |
-| `GET recording`, `POST recording` `{"share": true}`                      | The session's recording: `{active, id, url, share}`; the POST makes a public link                                                    |
+| Call                                                                                          | What                                                                                                                                 |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET network`                                                                                 | VPN location, external IP and country                                                                                                |
+| `PUT network/location` `{"location": "pl"}`                                                   | Switch the VPN location                                                                                                              |
+| `GET`, `PATCH device`                                                                         | Device settings. `{"networkProfile": "subway"}` emulates a bad network, `"full"` turns it off; `{"networkRegion": {…}}` a region     |
+| `GET`, `PUT dns`                                                                              | DNS rewrites and the TTL limit                                                                                                       |
+| `POST dns/flush`                                                                              | Clear Android's DNS cache                                                                                                            |
+| `GET dns/log?after={id}`                                                                      | DNS queries newer than a cursor: `{"items": […], "last": 42}`; pass `last` as the next `after`                                       |
+| `GET connections?since={RFC 3339 time}`                                                       | Connections open now or closed since then: host, address, port, VPN location, CDN edge, bytes; `addresses` says where each server is |
+| `GET screenshot`                                                                              | The whole screen as PNG, system dialogs included                                                                                     |
+| `GET ui`                                                                                      | The native views on the screen                                                                                                       |
+| `GET`, `POST clipboard`                                                                       | The device's clipboard, `{"text": "…"}`                                                                                              |
+| `POST markers` `{"kind": "start", "label": "…"}`                                              | A marker on the recording; the answer has links that open the recording at it, see below                                             |
+| `POST app/clear-data`, `app/clear-cache`, `app/clear-webview`, `app/restart`, `app/reinstall` | Clear the app's data, cache or WebView state, restart or reinstall it; the WebDriver session stays open, see below                   |
+| `GET recording`, `POST recording` `{"share": true}`                                           | The session's recording: `{active, id, url, share}`; the POST makes a public link                                                    |
 
 DNS and connections need the session's VPN sidecar. A typical check of
 what the app talked to:
@@ -253,8 +253,9 @@ test:
 `app/clear-data` stops the app, clears its data (`pm clear`) and starts it
 again under the same instrumentation as at launch, so DevTools keep
 working. `app/clear-cache` empties only its cache and compiled code (needs
-a device with root), `app/restart` starts it cold and `app/reinstall`
-installs the build again. Each waits until the app is back and reattaches
+a device with root), `app/clear-webview` empties `app_webview/` and cache
+while keeping app preferences and login state (needs root), `app/restart`
+starts it cold and `app/reinstall` installs the build again. Each waits until the app is back and reattaches
 the WebDriver session to it under the same session id: Chrome is started
 again by chromedriver, Holtdroid WebView opens its first page again and an
 app's WebView is waited for. Pages opened before are gone, so call it before

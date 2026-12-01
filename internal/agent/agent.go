@@ -575,6 +575,11 @@ func (a *Agent) handle(ctx context.Context, req appRequest, apk *string) error {
 			a.log.Warn("clear the app's cache", "err", err)
 		}
 		return nil
+	case contract.AppClearWebView:
+		if _, err := a.dev.Shell(ctx, fmt.Sprintf(clearWebViewScript, a.cfg.Package)); err != nil {
+			a.log.Warn("clear the app's webview state", "err", err)
+		}
+		return nil
 	case contract.AppReinstall:
 	default:
 		return nil
@@ -994,10 +999,10 @@ func (a *Agent) followLocationGeo(ctx context.Context, location string) {
 	}
 }
 
-var errNoRoot = fmt.Errorf("%w: clearing the cache needs root on the device", contract.ErrInvalid)
+var errNoRoot = fmt.Errorf("%w: clearing cache or WebView state needs root on the device", contract.ErrInvalid)
 
 func (a *Agent) App(_ context.Context, action contract.AppAction) error {
-	if action == contract.AppClearCache && !a.cfg.Root {
+	if (action == contract.AppClearCache || action == contract.AppClearWebView) && !a.cfg.Root {
 		return errNoRoot
 	}
 	return a.request(appRequest{action: action})
@@ -1005,7 +1010,7 @@ func (a *Agent) App(_ context.Context, action contract.AppAction) error {
 
 // runApp runs an app action and waits until the app is up again.
 func (a *Agent) runApp(ctx context.Context, action contract.AppAction) error {
-	if action == contract.AppClearCache && !a.cfg.Root {
+	if (action == contract.AppClearCache || action == contract.AppClearWebView) && !a.cfg.Root {
 		return errNoRoot
 	}
 	done := make(chan error, 1)
@@ -1166,7 +1171,10 @@ func (a *Agent) SetCamera(ctx context.Context, in contract.SetCamera) (contract.
 	return a.cam.Set(ctx, in)
 }
 
-const clearCacheScript = `for r in /data/data/%[1]s /data/user_de/0/%[1]s; do rm -rf "$r/cache/"* "$r/code_cache/"* 2>/dev/null; done; true`
+const (
+	clearCacheScript   = `for r in /data/data/%[1]s /data/user_de/0/%[1]s; do rm -rf "$r/cache/"* "$r/code_cache/"* 2>/dev/null; done; true`
+	clearWebViewScript = `for r in /data/data/%[1]s /data/user_de/0/%[1]s; do rm -rf "$r/app_webview/"* "$r/cache/"* "$r/code_cache/"* 2>/dev/null; done; true`
+)
 
 func (a *Agent) StartWebDriver(ctx context.Context, in contract.WebDriverStart) (contract.WebDriverSession, error) {
 	if a.Status(ctx).State != contract.StateReady {

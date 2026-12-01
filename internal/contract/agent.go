@@ -71,6 +71,10 @@ const (
 	// AppClearCache empties the app's cache/ and code_cache/ (root) and
 	// starts it again.
 	AppClearCache AppAction = "clear-cache"
+	// AppClearWebView empties the app's WebView storage (app_webview/) and
+	// cache while keeping the app's own data (shared_prefs, databases), then
+	// starts it again (root).
+	AppClearWebView AppAction = "clear-webview"
 )
 
 // DisplayUnsupportedCodec is the WebSocket close code of /display/scrcpy
@@ -86,7 +90,7 @@ type locationInput struct {
 }
 
 type appInput struct {
-	Action AppAction `path:"action" enum:"restart,reinstall,clear-data,clear-cache"`
+	Action AppAction `path:"action" enum:"restart,reinstall,clear-data,clear-cache,clear-webview"`
 }
 
 type installInput struct {
@@ -268,7 +272,7 @@ func RegisterAgent(api huma.API, a Agent) {
 	huma.Register(api, huma.Operation{
 		OperationID: "appAction", Method: http.MethodPost, Path: "/v1/app/{action}", Tags: tags, DefaultStatus: http.StatusAccepted,
 		Description: "restart starts the app again (or a closed one); reinstall uninstalls it, clearing its data, and installs the build again; " +
-			"clear-data clears its data with pm clear and clear-cache empties its cache/ and code_cache/ (400 without root), then each starts it again. " +
+			"clear-data clears its data with pm clear, clear-cache empties its cache/ and code_cache/ (400 without root), and clear-webview clears app_webview/ and cache/ while keeping app login/data (400 without root), then each starts it again. " +
 			"The app runs instrumented again as at launch.",
 	}, func(ctx context.Context, in *appInput) (*struct{}, error) {
 		return nil, toHuma(a.App(ctx, in.Action))
