@@ -197,8 +197,8 @@ Directories that do not exist yet are planned — create them exactly there.
   public. Use placeholders (`holtdroid.homelab.example`, `android.example.com`)
   and keep the real values in `AGENTS.local.md`.
 - Images: run as non-root wherever possible (the emulator container is the
-  documented exception), pin base images by digest, build `linux/amd64`
-  (and `linux/arm64` where it makes sense — not for the session image).
+  documented exception), pin base images by digest, build `linux/amd64` and
+  `linux/arm64` (including the session image).
 
 ## Commands
 

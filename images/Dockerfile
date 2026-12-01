@@ -17,6 +17,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd cmd
 COPY internal internal
+COPY skills skills
 COPY web/embed.go web/
 COPY --from=web /src/web/dist web/dist
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
@@ -29,6 +30,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/holtdroid-connect cmd/holtdroid-connect
 COPY internal internal
+COPY skills skills
 RUN for p in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do \
       CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
         -o /out/holtdroid-${p%/*}-${p#*/} ./cmd/holtdroid-connect || exit 1; \

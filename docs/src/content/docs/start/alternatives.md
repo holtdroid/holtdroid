@@ -9,22 +9,23 @@ sidebar:
 There are many ways to get an Android device in front of a tester. This page
 says where Holtdroid fits among them, and when another tool is the better
 choice. Holtdroid is a self-hosted, open-source (Apache-2.0) portal: you run
-it on your own Kubernetes cluster, there is no hosted service to sign up for.
+it with Docker Compose on a single Linux/macOS host or on your own Kubernetes
+cluster — there is no hosted service to sign up for.
 
 ## At a glance
 
-|                                  | Holtdroid            | Cloud device services            | DeviceFarmer STF | docker-android | Local emulator     |
-| -------------------------------- | -------------------- | -------------------------------- | ---------------- | -------------- | ------------------ |
-| Where it runs                    | Your cluster         | The vendor's cloud               | Your hosts       | Your hosts     | Your computer      |
-| Builds leave your network        | No                   | Yes                              | No               | No             | No                 |
-| Price                            | Free, your hardware  | Per seat or minute               | Free             | Free           | Free               |
-| Virtual devices on demand        | Yes, redroid Pods    | Yes                              | No               | Yes            | One at a time      |
-| Real phones                      | Yes, over USB        | Large catalogues                 | Yes              | No             | Over USB           |
-| WebView DevTools in the browser  | Yes, APK untouched   | Varies, often a debuggable build | No               | No             | `chrome://inspect` |
-| VPN country per device           | Yes, switchable live | Some offer geolocation           | No               | No             | A VPN app          |
-| Builds from Slack, S3, GitHub    | Yes                  | Upload or CI plugins             | No               | No             | Download by hand   |
-| Recordings with network and logs | Yes                  | Video and logs                   | No               | No             | No                 |
-| iOS                              | No                   | Yes                              | No               | No             | Xcode              |
+|                                  | Holtdroid                    | Cloud device services            | DeviceFarmer STF | docker-android | Local emulator     |
+| -------------------------------- | ---------------------------- | -------------------------------- | ---------------- | -------------- | ------------------ |
+| Where it runs                    | Your Docker host or cluster  | The vendor's cloud               | Your hosts       | Your hosts     | Your computer      |
+| Builds leave your network        | No                           | Yes                              | No               | No             | No                 |
+| Price                            | Free, your hardware          | Per seat or minute               | Free             | Free           | Free               |
+| Virtual devices on demand        | Yes, redroid containers/Pods | Yes                              | No               | Yes            | One at a time      |
+| Real phones                      | Yes, over USB                | Large catalogues                 | Yes              | No             | Over USB           |
+| WebView DevTools in the browser  | Yes, APK untouched           | Varies, often a debuggable build | No               | No             | `chrome://inspect` |
+| VPN country per device           | Yes, switchable live         | Some offer geolocation           | No               | No             | A VPN app          |
+| Builds from Slack, S3, GitHub    | Yes                          | Upload or CI plugins             | No               | No             | Download by hand   |
+| Recordings with network and logs | Yes                          | Video and logs                   | No               | No             | No                 |
+| iOS                              | No                           | Yes                              | No               | No             | Xcode              |
 
 ## BrowserStack, Sauce Labs, LambdaTest
 
@@ -72,7 +73,7 @@ builds from your [sources](/sources/overview/) and keeps
 docker-android runs the Android emulator in a container with a noVNC screen;
 redroid runs Android itself in a container on the host's kernel. Both are
 building blocks for one device. Holtdroid uses redroid as its runtime and
-adds what a team needs around it: scheduling on Kubernetes, a session
+adds what a team needs around it: scheduling on Docker or Kubernetes, a session
 lifecycle, a scrcpy screen in the browser, DevTools, VPN and the portal.
 
 ## Android Studio's emulator on your machine
@@ -86,7 +87,7 @@ the devices into `adb` and Android Studio when a developer wants them there.
 ## When Holtdroid is not the right tool
 
 - You need iOS, or a specific real phone model you don't own.
-- You can't run privileged Pods: redroid shares the node's kernel, see
-  [emulator isolation](/operations/emulator-security/).
-- You want a hosted service with no cluster to run.
+- You can't run redroid containers on a dedicated host/node: redroid shares the
+  host kernel, see [emulator isolation](/operations/emulator-security/).
+- You want a hosted service with no server or cluster to manage.
 - Your main need is running automated test suites across many devices.

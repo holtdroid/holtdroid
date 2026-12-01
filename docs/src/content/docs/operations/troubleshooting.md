@@ -21,19 +21,25 @@ sidebar:
   (`CONFIG_ANDROID_BINDERFS`). The `android` container's log is Android's
   own (`kubectl -n holtdroid logs <session> -c android`); Android also
   writes to the node's kernel log.
-- No screen, or a black one: the node needs a GPU with a Mesa driver at
-  `redroid.gpu` (`/dev/dri/renderD128`).
-- The agent's log: `kubectl -n holtdroid logs <session> -c agent`.
-- Images built for one architecture: the session and redroid images are
-  `linux/amd64` only. arm64 nodes can't run them.
+- No screen, or a black one: on hosts without a Mesa GPU at `redroid.gpu`
+  (`/dev/dri/renderD128`), set `redroid.gpu: ""` to use software rendering
+  (`provider-docker` falls back to `guest` mode automatically).
+- The agent's log: `kubectl -n holtdroid logs <session> -c agent` (or
+  `docker logs holtdroid-session-<id>-agent` on Docker).
+- Android 11 on `arm64`: `holtdroid-redroid` publishes `linux/amd64` and
+  `linux/arm64` for Android 12–16, while Android 11 is `linux/amd64` only
+  (AOSP 11's audio HAL is 32-bit ARM only).
 
 ## Install fails with `INSTALL_FAILED_NO_MATCHING_ABIS`
 
-The redroid images are x86_64 with ARM translation
-(`libndk_translation`), which runs `arm64-v8a` libraries. APKs that ship only
-32-bit ARM libraries (`armeabi-v7a` without `arm64-v8a`) can't be installed:
-no Android 12–16 x86_64 image translates 32-bit ARM. Ask for a build that
-includes `arm64-v8a` (or `x86_64`).
+- On **`x86_64`** hosts, redroid runs `x86_64`/`x86` natively and translates
+  `arm64-v8a` via `libndk_translation`; 32-bit ARM (`armeabi-v7a` without
+  `arm64-v8a`) is not translated on Android 12–16.
+- On **`arm64`** hosts (including Apple Silicon), redroid uses `_64only` images
+  and runs `arm64-v8a` natively; `x86_64`-only and `armeabi-v7a`-only APKs
+  cannot be installed.
+
+Ask for a build that includes `arm64-v8a` (or `x86_64` on `x86_64` hosts).
 
 ## App installs but crashes immediately
 
@@ -62,8 +68,9 @@ in the APK changes.
 - Upgrading Frida means bumping `frida-go` and `FRIDA_VERSION` in
   `images/session.Dockerfile` together: the agent's devkit and the device's
   `frida-server` must be the same version.
-- Building the session image on Apple Silicon works, running the agent there
-  under Rosetta doesn't (Frida needs `eventfd`). Test on an amd64 node.
+- On Apple Silicon macOS, run the native `linux/arm64` session and redroid
+  images inside Lima (`deploy/docker/lima-holtdroid.yaml`) rather than under
+  Rosetta (`x86_64` Frida fails under Rosetta because of `eventfd`).
 
 ## DevTools shows no targets
 

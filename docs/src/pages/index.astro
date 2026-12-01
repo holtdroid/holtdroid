@@ -26,7 +26,7 @@ import { localized as url } from "../topics.mjs"
 
 const title = "Holtdroid — self-hosted Android emulators in the browser for APK testing"
 const description =
-  "Open-source Android devices in a browser tab, on your own Kubernetes: test APKs with WebView DevTools, native UI Inspector, decrypted HTTPS MITM proxy, Frida scripts, W3C WebDriver/Appium, VPN locations and recordings."
+  "Open-source Android devices in a browser tab, on Docker Compose or Kubernetes (x86_64 and arm64): test APKs with WebView DevTools, native UI Inspector, decrypted HTTPS MITM proxy, Frida scripts, W3C WebDriver/Appium, VPN locations and recordings."
 const image = "https://github.com/holtdroid/.github/raw/main/profile/assets/social-holtdroid.png"
 const site = new URL(url("/"), Astro.site).href
 const structuredData = {
@@ -56,7 +56,7 @@ const structuredData = {
       image,
       applicationCategory: "DeveloperApplication",
       applicationSubCategory: "Mobile app testing",
-      operatingSystem: "Kubernetes, Linux",
+      operatingSystem: "Linux, macOS, Docker, Kubernetes",
       license: "https://www.apache.org/licenses/LICENSE-2.0",
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

@@ -187,6 +187,7 @@ type Provider struct {
 
 	network  string
 	hostName string
+	arch     string
 	memLimit int64
 	cpuLimit int64
 	agMem    int64
@@ -269,6 +270,7 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 	if err != nil {
 		return nil, fmt.Errorf("docker info: %w", err)
 	}
+	p.arch = info.Architecture
 	if p.hostName == "" {
 		if info.Name != "" {
 			p.hostName = info.Name
@@ -283,9 +285,6 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 	}
 	if _, err := engine.InspectNetwork(ctx, p.network); err != nil {
 		return nil, fmt.Errorf("docker network %q: %w", p.network, err)
-	}
-	if info.Architecture != "" && info.Architecture != "x86_64" && info.Architecture != "amd64" {
-		p.log.Warn("docker host architecture is not x86_64; holtdroid-redroid and holtdroid-session images are x86_64-only", "arch", info.Architecture)
 	}
 	return p, nil
 }
@@ -308,7 +307,7 @@ func (p *Provider) detectNetwork(ctx context.Context) string {
 }
 
 func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) {
-	return session.Capabilities(p.cfg.VPN, p.cfg.Redroid), nil
+	return session.CapabilitiesForArch(p.cfg.VPN, p.cfg.Redroid, p.arch), nil
 }
 
 func (p *Provider) slotID(i int) string { return p.hostName + "-" + strconv.Itoa(i) }
@@ -562,7 +561,7 @@ func (p *Provider) groupSessionLocked(g *containerGroup) contract.Session {
 		State:        state,
 		Reason:       reason,
 		Detail:       detail,
-		Capabilities: session.SlotCapabilities(p.cfg.Redroid, l[labelScreen], l[labelAndroid]),
+		Capabilities: session.SlotCapabilitiesForArch(p.cfg.Redroid, l[labelScreen], l[labelAndroid], p.arch),
 		AgentURL:     agentURL,
 		TunnelURL:    tunnelURL,
 		CreatedAt:    created,
@@ -677,7 +676,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 		SaveAppData:  req.SaveAppData,
 		State:        contract.StateProvisioning,
 		Detail:       "Starting the device containers",
-		Capabilities: session.SlotCapabilities(p.cfg.Redroid, screen.ID, version),
+		Capabilities: session.SlotCapabilitiesForArch(p.cfg.Redroid, screen.ID, version, p.arch),
 		CreatedAt:    now,
 		LastActivity: now,
 	}
@@ -878,25 +877,9 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 		netOwnerID = vpnID
 	}
 
-	androidHost, err := p.androidHostConfig(dataVol, netOwnerID, binderMajor)
+	androidID, err := p.createAndStartAndroid(ctx, prefix+"-android", dataVol, netOwnerID, binderMajor, id, slot, req, dev, now)
 	if err != nil {
 		return err
-	}
-	androidSpec := ContainerCreate{
-		Image:      dev.Image,
-		Cmd:        p.cfg.Redroid.BootArgs(dev.Screen),
-		Labels:     p.sessionLabels(id, slot, session.ContainerAndroid, req, dev, now),
-		HostConfig: androidHost,
-	}
-	if netOwnerID == "" {
-		androidSpec.NetworkingConfig = &NetworkingConfig{EndpointsConfig: map[string]EndpointConfig{p.network: {}}}
-	}
-	androidID, err := p.engine.CreateContainer(ctx, prefix+"-android", androidSpec)
-	if err != nil {
-		return fmt.Errorf("create android container: %w", err)
-	}
-	if err := p.engine.StartContainer(ctx, androidID); err != nil {
-		return fmt.Errorf("start android container: %w", err)
 	}
 	if netOwnerID == "" {
 		netOwnerID = androidID
@@ -953,7 +936,47 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 	return nil
 }
 
-func (p *Provider) androidHostConfig(dataVol, netOwnerID string, binderMajor int64) (HostConfig, error) {
+func (p *Provider) createAndStartAndroid(ctx context.Context, name, dataVol, netOwnerID string, binderMajor int64, id, slot string, req contract.CreateSession, dev session.Device, now time.Time) (string, error) {
+	redroid := p.cfg.Redroid
+	start := func(r session.Redroid) (string, error) {
+		androidHost, err := p.androidHostConfig(r, dataVol, netOwnerID, binderMajor)
+		if err != nil {
+			return "", err
+		}
+		androidSpec := ContainerCreate{
+			Image:      dev.Image,
+			Cmd:        r.BootArgs(dev.Screen),
+			Labels:     p.sessionLabels(id, slot, session.ContainerAndroid, req, dev, now),
+			HostConfig: androidHost,
+		}
+		if netOwnerID == "" {
+			androidSpec.NetworkingConfig = &NetworkingConfig{EndpointsConfig: map[string]EndpointConfig{p.network: {}}}
+		}
+		androidID, err := p.engine.CreateContainer(ctx, name, androidSpec)
+		if err != nil {
+			return "", fmt.Errorf("create android container: %w", err)
+		}
+		if err := p.engine.StartContainer(ctx, androidID); err != nil {
+			_ = p.engine.RemoveContainer(context.WithoutCancel(ctx), androidID, true, true)
+			return "", fmt.Errorf("start android container: %w", err)
+		}
+		return androidID, nil
+	}
+	androidID, err := start(redroid)
+	if err != nil && redroid.GPU != "" && isMissingDevice(err, redroid.GPU) {
+		p.log.Warn("GPU render node not found on Docker host; falling back to software rendering", "gpu", redroid.GPU)
+		redroid.GPU = ""
+		return start(redroid)
+	}
+	return androidID, err
+}
+
+func isMissingDevice(err error, dev string) bool {
+	msg := err.Error()
+	return strings.Contains(msg, dev) && strings.Contains(strings.ToLower(msg), "no such file or directory")
+}
+
+func (p *Provider) androidHostConfig(r session.Redroid, dataVol, netOwnerID string, binderMajor int64) (HostConfig, error) {
 	hc := HostConfig{
 		CgroupnsMode:  "private",
 		Mounts:        []Mount{{Type: "volume", Source: dataVol, Target: "/data"}},
@@ -967,7 +990,7 @@ func (p *Provider) androidHostConfig(dataVol, netOwnerID string, binderMajor int
 	} else {
 		hc.NetworkMode = p.network
 	}
-	if p.cfg.Redroid.Privileged {
+	if r.Privileged {
 		hc.Privileged = true
 		return hc, nil
 	}
@@ -985,10 +1008,10 @@ func (p *Provider) androidHostConfig(dataVol, netOwnerID string, binderMajor int
 		{PathOnHost: "/dev/net/tun", PathInContainer: "/dev/net/tun", CgroupPermissions: "rwm"},
 		{PathOnHost: "/dev/loop-control", PathInContainer: "/dev/loop-control", CgroupPermissions: "rwm"},
 	}
-	if p.cfg.Redroid.GPU != "" {
+	if r.GPU != "" {
 		devices = append(devices, DeviceMapping{
-			PathOnHost:        p.cfg.Redroid.GPU,
-			PathInContainer:   p.cfg.Redroid.GPU,
+			PathOnHost:        r.GPU,
+			PathInContainer:   r.GPU,
 			CgroupPermissions: "rwm",
 		})
 	}

@@ -50,8 +50,26 @@ type Options struct {
 	HostCgroup string
 }
 
-// Capabilities describes a redroid provider's capabilities.
+// ABIsForArch returns the Android ABIs a redroid session runs on the given
+// host CPU architecture: x86_64 hosts translate arm64 via libndk_translation;
+// arm64 hosts run 64-bit ARM natively (_64only base images so Apple Silicon,
+// Graviton and other AArch32-less CPUs boot without Exec format errors).
+func ABIsForArch(arch string) []string {
+	switch strings.ToLower(arch) {
+	case "arm64", "aarch64":
+		return []string{"arm64-v8a"}
+	default:
+		return []string{"x86_64", "x86", "arm64-v8a"}
+	}
+}
+
+// Capabilities describes an x86_64 redroid provider's capabilities.
 func Capabilities(v vpn.Config, r Redroid) contract.Capabilities {
+	return CapabilitiesForArch(v, r, "amd64")
+}
+
+// CapabilitiesForArch describes a redroid provider's capabilities for host arch.
+func CapabilitiesForArch(v vpn.Config, r Redroid, arch string) contract.Capabilities {
 	return contract.Capabilities{
 		Kind:            "emulator",
 		WebDriver:       true,
@@ -61,7 +79,7 @@ func Capabilities(v vpn.Config, r Redroid) contract.Capabilities {
 		Clipboard:       true,
 		Locations:       v.Offered(),
 		DefaultLocation: v.DefaultLocation(),
-		ABIs:            []string{"x86_64", "x86", "arm64-v8a"},
+		ABIs:            ABIsForArch(arch),
 		Screens:         r.Screens,
 		Versions:        r.Versions(),
 		WebView:         true,
@@ -69,11 +87,17 @@ func Capabilities(v vpn.Config, r Redroid) contract.Capabilities {
 	}
 }
 
-// SlotCapabilities describes a running redroid session's capabilities.
+// SlotCapabilities describes a running x86_64 redroid session's capabilities.
 func SlotCapabilities(r Redroid, screenID, android string) *contract.SlotCapabilities {
+	return SlotCapabilitiesForArch(r, screenID, android, "amd64")
+}
+
+// SlotCapabilitiesForArch describes a running redroid session's capabilities
+// for host arch.
+func SlotCapabilitiesForArch(r Redroid, screenID, android, arch string) *contract.SlotCapabilities {
 	caps := &contract.SlotCapabilities{
 		Android:  android,
-		ABIs:     []string{"x86_64", "x86", "arm64-v8a"},
+		ABIs:     ABIsForArch(arch),
 		Root:     true,
 		DevTools: contract.DevToolsAll,
 		ADB:      true,

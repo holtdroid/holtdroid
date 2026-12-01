@@ -1,0 +1,366 @@
+---
+import "@fontsource-variable/inter"
+import "@fontsource-variable/jetbrains-mono"
+import "../../../styles/tokens.css"
+import "../../../styles/dock.css"
+import "../../../styles/landing.css"
+import "../../../styles/chromium-builds.css"
+import Dock from "../../../components/dock/Dock.astro"
+import Footer from "../../../components/landing/Footer.astro"
+import {
+  ARCH_LABEL,
+  CHROMIUM_REPO,
+  CHROMIUM_SOCIAL,
+  findApk,
+  formatMB,
+  loadChromiumBuilds,
+  releasedDate,
+  type MilestoneGroup,
+} from "../../../lib/chromium-builds"
+import { localized as url } from "../../../topics.mjs"
+
+export async function getStaticPaths() {
+  const catalog = await loadChromiumBuilds()
+  return catalog.groups.map((group) => ({
+    params: { milestone: String(group.milestone) },
+    props: { group },
+  }))
+}
+
+interface Props {
+  group: MilestoneGroup
+}
+
+const { group } = Astro.props
+const { milestone: m, primary: v, patches, prev, next } = group
+const siteUrl = new URL(url("/"), Astro.site).href
+const baseUrl = new URL(url("/chromium-builds/"), Astro.site).href
+const pageUrl = new URL(url(`/chromium-builds/${m}/`), Astro.site).href
+
+const title = `Chromium ${m} and Android WebView ${m} APK (x86_64, arm64) · Holtdroid`
+const description = `Download Chromium ${v.version} and Android WebView ${m} APKs for x86_64 emulators, arm64 redroid and phones, released to Android ${v.channel} on ${releasedDate(v)}. Built from Chromium's release tag with H.264 and AAC.`
+
+const appEntries = (
+  [
+    ["chromium", `Chromium ${m} for Android`, "org.chromium.chrome"],
+    ["webview", `Android WebView ${m} (Chromium build)`, "com.android.webview"],
+  ] as const
+)
+  .map(([kind, label, pkg]) => {
+    const files = v.apks.filter((a) => a.kind === kind)
+    if (files.length === 0) return null
+    return {
+      "@type": "SoftwareApplication",
+      name: label,
+      softwareVersion: v.version,
+      operatingSystem: "Android",
+      applicationCategory: "DeveloperApplication",
+      identifier: pkg,
+      downloadUrl: files.map((a) => a.url),
+      fileSize: formatMB(files[0]!.size).replace(" ", ""),
+      datePublished: v.published.slice(0, 10),
+      image: files[0]!.icon || CHROMIUM_SOCIAL,
+      url: pageUrl,
+      isAccessibleForFree: true,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    }
+  })
+  .filter(Boolean)
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    ...appEntries,
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Holtdroid", item: siteUrl },
+        { "@type": "ListItem", position: 2, name: "Chromium Builds", item: baseUrl },
+        { "@type": "ListItem", position: 3, name: `Chromium ${m}`, item: pageUrl },
+      ],
+    },
+  ],
+}
+
+const fileRows = (["arm64", "x86_64"] as const).flatMap((arch) =>
+  (["chromium", "webview"] as const)
+    .map((kind) => {
+      const a = findApk(v, kind, arch)
+      return a ? { kind, arch, a } : null
+    })
+    .filter((x): x is { kind: "chromium" | "webview"; arch: "arm64" | "x86_64"; a: NonNullable<ReturnType<typeof findApk>> } => Boolean(x)),
+)
+
+const installBlocks = (["arm64", "x86_64"] as const)
+  .map((arch) => {
+    const c = findApk(v, "chromium", arch)
+    const w = findApk(v, "webview", arch)
+    if (!c && !w) return null
+    return { arch, c, w }
+  })
+  .filter((x): x is { arch: "arm64" | "x86_64"; c: ReturnType<typeof findApk>; w: ReturnType<typeof findApk> } => Boolean(x))
+
+const otherPatches = patches.slice(1)
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script is:inline>
+      ;(() => {
+        let theme = null
+        try {
+          theme = localStorage.getItem("starlight-theme")
+        } catch {}
+        document.documentElement.dataset.theme =
+          theme === "light" || theme === "dark"
+            ? theme
+            : matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark"
+      })()
+    </script>
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href={url("/favicon.svg")} type="image/svg+xml" />
+    <link rel="canonical" href={pageUrl} />
+    <link rel="sitemap" href={url("/sitemap-index.xml")} />
+    <meta name="theme-color" content="#f2f2f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0b" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Holtdroid" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={pageUrl} />
+    <meta property="og:image" content={CHROMIUM_SOCIAL} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
+  </head>
+  <body class="cb-page">
+    <div class="cb-notice" role="note">
+      <div class="cb-wrap">
+        <b>UNOFFICIAL</b>
+        <p>
+          A personal side project, not affiliated with, endorsed by or connected to Google, Google Chrome or the
+          Chromium project. The APKs are built from Chromium's public source code by this project's own scripts. Chrome
+          is a trademark of Google LLC.
+        </p>
+      </div>
+    </div>
+
+    <header class="cb-top">
+      <div class="cb-wrap">
+        <a class="cb-brand" href={url("/chromium-builds/")}><span class="p">$</span> chromium-builds</a>
+        <nav aria-label="Sections">
+          <a href={url("/chromium-builds/#versions")}>VERSIONS</a>
+          <a href="#install">INSTALL</a>
+          <a href="#files">FILES</a>
+          <a href={url("/sources/chromium/")}>HOLTDROID DOCS</a>
+          <a class="cb-gh" href={CHROMIUM_REPO} target="_blank" rel="noopener">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="cb-block cb-block-first">
+        <div class="cb-wrap">
+          <div class="cb-crumb">
+            <a href={url("/")}>holtdroid.dev</a>
+            <span>/</span>
+            <a href={url("/chromium-builds/")}>chromium-builds</a>
+            <span>/</span>
+            <span>{m}</span>
+          </div>
+          <div class="cb-block-head">
+            <div class="cb-label">MILESTONE {m}</div>
+            <h1>Chromium {m} and Android WebView {m} APKs</h1>
+            <p>
+              Version <span class="cb-mono">{v.version}</span>, released to Android {v.channel} on {releasedDate(v)}.
+              The browser installs as <span class="cb-mono">org.chromium.chrome</span>, next to Google Chrome; the
+              WebView provider as <span class="cb-mono">com.android.webview</span>. Built from Chromium's{" "}
+              <a href={v.source} target="_blank" rel="noopener">{v.version}</a> tag with proprietary codecs, without
+              patches.
+            </p>
+          </div>
+
+          <div class="cb-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>File</th>
+                  <th>Package</th>
+                  <th>Architecture</th>
+                  <th>Checksum</th>
+                </tr>
+              </thead>
+              <tbody>
+                {
+                  fileRows.map(({ kind, arch, a }) => (
+                    <tr>
+                      <td>
+                        <div class="cb-ver">
+                          <img src={a.icon || ""} alt="" width="26" height="26" />
+                          <a class="cb-file" href={a.url} target="_blank" rel="noopener">
+                            <span class="k">{kind}</span>
+                            <small>{formatMB(a.size)}</small>
+                          </a>
+                        </div>
+                      </td>
+                      <td class="cb-dt">{kind === "chromium" ? "org.chromium.chrome" : "com.android.webview"}</td>
+                      <td class="cb-dt">{ARCH_LABEL[arch]}</td>
+                      <td>
+                        <button type="button" class="cb-sha" data-text={`${a.sha256}  ${a.name}`} title={a.sha256}>
+                          sha256
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <nav class="cb-nav-links" aria-label="Milestone navigation">
+            {prev !== null && <a href={url(`/chromium-builds/${prev}/`)}>← Chromium {prev}</a>}
+            <a href={url("/chromium-builds/#versions")}>all versions</a>
+            {next !== null && <a href={url(`/chromium-builds/${next}/`)}>Chromium {next} →</a>}
+          </nav>
+        </div>
+      </section>
+
+      <section class="cb-block" id="install">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">INSTALL</div>
+            <h2>Install Chromium {m} on an emulator or a phone</h2>
+            <p>
+              The WebView installs on AOSP emulator images, redroid and rooted devices. Google APIs and Google Play
+              images accept only Google's signed WebView.
+            </p>
+          </div>
+          <div class="cb-install-grid">
+            {
+              installBlocks.map(({ arch, c, w }) => (
+                <div class="cb-code" id={`inst-${arch}`}>
+                  <div class="cb-code-bar">
+                    <span>SHELL · {arch.toUpperCase()}</span>
+                    <button class="cb-copy" type="button" data-copy={`inst-${arch}`}>copy</button>
+                  </div>
+                  <pre>{c && <><span class="cb-pr">$ </span>adb install {c.name}{"\n"}</>}{w && <><span class="cb-pr">$ </span>adb install {w.name}{"\n"}<span class="cb-pr">$ </span>adb shell cmd webviewupdate \{"\n"}    set-webview-implementation <span class="cb-ts">com.android.webview</span></>}</pre>
+                </div>
+              ))
+            }
+          </div>
+
+          <div class="cb-callout">
+            <div>
+              <h3>Test Chromium {m} in a browser tab with Holtdroid</h3>
+              <p>
+                Boot Android 11–16 with Chromium {m} or WebView {m}, Chrome DevTools, HTTPS MITM proxy and session
+                recordings on Docker Compose or Kubernetes.
+              </p>
+            </div>
+            <div class="cb-callout-actions">
+              <a class="hd-btn hd-btn-p" href={url("/start/docker/")}>Run with Docker Compose</a>
+              <a class="hd-btn" href={url("/sources/chromium/")}>Holtdroid Chromium catalog</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {
+        otherPatches.length > 0 && (
+          <section class="cb-block">
+            <div class="cb-wrap">
+              <div class="cb-block-head">
+                <div class="cb-label">PATCHES</div>
+                <h2>Other builds of Chromium {m}</h2>
+              </div>
+              <div class="cb-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Version</th>
+                      <th>Channel</th>
+                      <th>Released</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {otherPatches.map((p) => (
+                      <tr>
+                        <td class="cb-dt">
+                          <a href={`${CHROMIUM_REPO}/releases/tag/${p.version}`} target="_blank" rel="noopener">
+                            {p.version}
+                          </a>
+                        </td>
+                        <td>
+                          {p.latest ? (
+                            <span class="cb-pill cb-pill-l">latest</span>
+                          ) : p.channel === "Beta" ? (
+                            <span class="cb-pill cb-pill-b">beta</span>
+                          ) : (
+                            <span class="cb-pill cb-pill-s">stable</span>
+                          )}
+                        </td>
+                        <td class="cb-dt">{releasedDate(p)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        )
+      }
+
+      <section class="cb-block" id="files">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">FILES</div>
+            <h2>Machine-readable</h2>
+            <p>
+              This version as JSON:{" "}
+              <a href={`${CHROMIUM_REPO}/releases/download/${v.version}/release.json`} target="_blank" rel="noopener">
+                release.json
+              </a>
+              . Every version:{" "}
+              <a
+                href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json"
+                target="_blank"
+                rel="noopener"
+              >
+                releases.json
+              </a>
+              . The GitHub release:{" "}
+              <a href={v.release} target="_blank" rel="noopener">{v.version}</a>.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <Footer />
+    <Dock />
+
+    <script is:inline>
+      document.addEventListener("click", async (ev) => {
+        const b = ev.target.closest("[data-copy], .cb-sha")
+        if (!b) return
+        const src = b.dataset.copy ? document.getElementById(b.dataset.copy) : b
+        const text = src.dataset.text || (src.querySelector("pre")?.textContent || "").replace(/^\$ /gm, "")
+        const old = b.textContent
+        try {
+          await navigator.clipboard.writeText(text)
+          b.textContent = "copied"
+        } catch {
+          b.textContent = "select it"
+        }
+        setTimeout(() => {
+          b.textContent = old
+        }, 1400)
+      })
+    </script>
+  </body>
+</html>

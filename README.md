@@ -1,11 +1,11 @@
 <p align="center">
-  <a href="https://holtdroid.github.io/"><img src="https://github.com/holtdroid/.github/raw/main/profile/assets/social-holtdroid.png" alt="Holtdroid — a cozy holt for your test Androids"></a>
+  <a href="https://holtdroid.dev/"><img src="https://github.com/holtdroid/.github/raw/main/profile/assets/social-holtdroid.png" alt="Holtdroid — a cozy holt for your test Androids"></a>
 </p>
 
 <p align="center">
-  <a href="https://holtdroid.github.io/"><b>Documentation</b></a> ·
-  <a href="https://holtdroid.github.io/start/introduction/">Introduction</a> ·
-  <a href="https://holtdroid.github.io/start/installation/">Installation</a> ·
+  <a href="https://holtdroid.dev/"><b>Documentation</b></a> ·
+  <a href="https://holtdroid.dev/start/introduction/">Introduction</a> ·
+  <a href="https://holtdroid.dev/start/installation/">Installation</a> ·
   <a href="https://github.com/holtdroid">All repositories</a>
 </p>
 
@@ -21,8 +21,8 @@ clipboard sync and a VPN location switcher. Idle devices shut themselves down.
 > come in through [holtdroid-sync](https://github.com/holtdroid/holtdroid-sync); pages are tested in
 > [Holtdroid WebView](https://github.com/holtdroid/holtdroid-webview), a WebView browser with
 > DevTools unlocked. The plan lives in [`design/`](design/README.md),
-> the docs at [holtdroid.github.io](https://holtdroid.github.io/), with
-> [interactive guides](https://holtdroid.github.io/guides/first-steps/launch-app/) in English,
+> the docs at [holtdroid.dev](https://holtdroid.dev/), with
+> [interactive guides](https://holtdroid.dev/guides/first-steps/launch-app/) in English,
 > Russian and Ukrainian.
 
 ## Why it exists
@@ -89,14 +89,15 @@ binary (`holtdroid`) runs as several small services (`api`, `provider-emulator`,
 and a Helm chart (`deploy/helm/holtdroid`) or Docker Compose file
 (`deploy/docker/compose.yaml`) ties it together. See
 [`design/architecture.md`](design/architecture.md) and the
-[Docker Compose quick start](https://holtdroid.github.io/start/docker/).
+[Docker Compose quick start](https://holtdroid.dev/start/docker/).
 
 ## Requirements
 
-- Linux x86_64 host(s) with binder (`CONFIG_ANDROID_BINDERFS`) and optionally a
-  Mesa GPU for sessions, dedicated to them (root in a session is root on the
-  node): either Kubernetes nodes (Pod Security level `privileged` and NRI in
-  containerd 2.0+) or a Docker Engine 25+ host with Docker Compose.
+- Linux (`x86_64` or `arm64`) host(s) with binder (`CONFIG_ANDROID_BINDERFS`)
+  and optionally a Mesa GPU for sessions (or Apple Silicon macOS via Lima,
+  `deploy/docker/lima-holtdroid.yaml`), dedicated to them (root in a session is
+  root on the node): either Kubernetes nodes (Pod Security level `privileged`
+  and NRI in containerd 2.0+) or a Docker Engine 25+ host with Docker Compose.
 - Optionally an OIDC provider, an S3 bucket for the APK cache, or a
   forward-auth proxy (local disk works out of the box).
 

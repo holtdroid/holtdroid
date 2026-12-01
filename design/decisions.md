@@ -6392,5 +6392,82 @@ quickstart (`auth.mode: none`, local SQLite/filesystem volumes,
 with zero S3 or Kubernetes dependencies while sharing the session spec with
 Kubernetes so the two providers cannot drift. `provider-docker` still needs
 `/var/run/docker.sock` (root on the Docker host) and redroid shares the host
-kernel. macOS and arm64 support remains gated on arm64 `holtdroid-redroid` and
-`holtdroid-session` images (`design/docker-compose.md`).
+kernel.
+
+### #208 — Multi-arch `linux/arm64` session & redroid images, 64-bit-only ARM64 and Lima on Apple Silicon macOS
+
+**Context.** Users want to run Holtdroid with Docker Compose on ARM64 Linux
+servers (Graviton, Ampere, Raspberry Pi 5) and Apple Silicon Macs without
+x86 emulation. Live checks on Apple Silicon showed three constraints:
+1. OrbStack (`7.2.12-orbstack` aarch64) and Docker Desktop ship Linux kernels
+   without `CONFIG_ANDROID_BINDERFS`, whereas a Lima Ubuntu VM with
+   `linux-modules-extra` provides both `binder_linux` and `mac80211_hwsim`.
+2. Apple Silicon (and Graviton 3/4, Ampere, Raspberry Pi 5) lacks 32-bit ARM
+   (AArch32 EL0) execution: 32-bit binaries such as `boringssl_self_test32`
+   abort with `Exec format error` (`ENOEXEC`) during Android `early-init`,
+   immediately rebooting the container.
+3. On Docker hosts with lazy loop device creation (no pre-existing host
+   `/dev/loop0..N`) and no NRI plugin, `ueventd` inside the container's
+   private network namespace does not receive kernel uevents after
+   `LOOP_CTL_GET_FREE`, causing `apexd-bootstrap` to time out waiting for
+   `/dev/loop0`.
+
+**Decision.**
+- Publish multi-arch `linux/amd64,linux/arm64` images for `holtdroid`,
+  `holtdroid-session` (native `linux-arm64` Frida devkit + `android-arm64`
+  `frida-server` + distro `adb` package on arm64 since Google platform-tools
+  is `x86_64`-only) and `holtdroid-redroid` Android 12–16.
+- Base `holtdroid-redroid` `linux/arm64` images on upstream
+  `redroid/redroid:<v>.0.0_64only-latest` (no `libndk_translation`, no
+  Intel/AMD Mesa Vulkan drivers). Keep Android 11 `linux/amd64` only because
+  AOSP 11's `android.hardware.audio.service` HAL is 32-bit ARM only and
+  `system_server` blocks forever waiting for `media.audio_policy`.
+- Have `/holtdroid-redroid-init` create `/dev/loop0..511` when `/dev/loop0` is
+  absent (a no-op on Kubernetes where `session-devices` NRI pre-creates them).
+- In `internal/session` and `provider-docker`, advertise `["arm64-v8a"]` on
+  `arm64`/`aarch64` hosts and automatically retry session start with
+  `androidboot.redroid_gpu_mode=guest` when the configured `redroid.gpu`
+  device node is missing on the Docker host.
+- Ship `deploy/docker/lima-holtdroid.yaml` for Apple Silicon macOS and update
+  `deploy/docker/compose.yaml` to sync 1 release of Holtdroid WebView plus
+  both `x86_64` and `arm64` Chromium APKs (~790 MB).
+
+**Consequences.** Holtdroid runs natively on Apple Silicon macOS (via Lima)
+and ARM64 Linux hosts across Android 12–16 (verified live unprivileged with
+screenshots, Frida + Chrome DevTools, scrcpy recording, simulated Wi-Fi and
+cgroup v2 metrics). On `arm64`, `x86_64`-only and 32-bit `armeabi-v7a`-only
+APKs cannot run, rendering uses software `guest` mode when no Mesa GPU is
+present, and Android 11 remains `x86_64`-only.
+
+### #209 — Custom domain `holtdroid.dev` and integrated `/chromium-builds/` catalogue (supersedes #170's domain)
+
+**Context.** Serving the docs and the `chromium-builds` catalogue as two
+separate sites under `holtdroid.github.io` split search-engine authority and
+left the portal's embedded docs links pointing at `github.io`.
+
+**Decision.**
+- Move the canonical documentation domain from `https://holtdroid.github.io/`
+  to `https://holtdroid.dev/` (Cloudflare DNS pointing at GitHub Pages on
+  `holtdroid/holtdroid.github.io` with `CNAME: holtdroid.dev`, which keeps
+  automatic 301 redirects from `holtdroid.github.io`).
+- Update `docs/astro.config.mjs`, `docs/public/robots.txt`, `docs/public/CNAME`,
+  `.github/workflows/docs.yml`, `web/src/lib/docs-link.ts` (portal UI),
+  `Chart.yaml`, `README.md`, `SECURITY.md`, plus the sibling repos
+  (`holtdroid-webview` `Catalog.kt`, `holtdroid-redroid`, `holtdroid-sync`,
+  `holtdroid-tunnel`, `holtdroid-profile`, `chromium-builds`) and GitHub
+  repository/organization homepages.
+- Build `/chromium-builds/` and per-milestone pages
+  `/chromium-builds/<milestone>/` (milestones 83+) directly inside
+  `holtdroid/docs` (`docs/src/pages/chromium-builds/`) using Holtdroid's design
+  tokens, bottom `<Dock />`, `<Footer />`, JSON-LD (`CollectionPage`,
+  `FAQPage`, `SoftwareApplication`, `BreadcrumbList`) and unified
+  `sitemap-index.xml`. Local builds read the committed snapshot
+  `docs/src/data/chromium-releases.json`; `.github/workflows/docs.yml` sets
+  `CHROMIUM_RELEASES_FETCH=1` and rebuilds daily on a schedule so new releases
+  appear automatically. Disable the standalone GitHub Pages site on
+  `holtdroid/chromium-builds` so `holtdroid.dev/chromium-builds/*` is served
+  from the unified Astro site.
+
+**Consequences.** One domain (`holtdroid.dev`), one sitemap covering both
+Holtdroid docs and ~77+ Chromium/WebView milestone pages, shared navigation
+between the two, and zero broken links from old `holtdroid.github.io` URLs.

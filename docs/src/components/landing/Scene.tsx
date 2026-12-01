@@ -96,7 +96,7 @@ export default function Scene({
   }, [])
 
   useEffect(() => {
-    if (!playing || reduce || pos.picked || frames.length < 2) return undefined
+    if (!playing || reduce || frames.length < 2) return undefined
     const hold = frames[pos.index]?.hold ?? 1000
     const timer = setTimeout(() => {
       setPos((p) => {
@@ -165,7 +165,7 @@ export default function Scene({
           ))}
       </div>
       {rail && phases.length > 1 && (
-        <div className={playing && !reduce && !pos.picked ? "l-rail" : "l-rail l-rail-paused"}>
+        <div className={playing && !reduce ? "l-rail" : "l-rail l-rail-paused"}>
           {phases.map((p, i) => (
             <button
               key={p}

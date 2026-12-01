@@ -47,31 +47,22 @@ Implemented and covered by unit/contract tests:
   `auth.mode: none`, preconfigured Chromium + Holtdroid WebView sync) and
   public docs (`start/docker.mdx` in EN/RU/UK, `configuration/docker.md`).
 
-### 2. Check macOS before building for it
+### 2. Check macOS before building for it — done (decision #208)
 
-On a Mac Docker always runs inside a Linux VM, and that VM's kernel decides
-everything. Before anyone builds arm64 images, confirm by hand that upstream
-redroid boots on arm64 in:
+Verified on Apple Silicon macOS (M-series):
 
-- Docker Desktop (we think its kernel has no binder, but nobody has checked);
-- OrbStack (reported to run redroid);
-- Colima or Lima with an Ubuntu kernel.
+- **OrbStack (`7.2.12-orbstack` aarch64):** kernel does NOT have `CONFIG_ANDROID_BINDERFS` enabled (`mount -t binder` returns `No such device`, no `/lib/modules`). Cannot run redroid sessions.
+- **Docker Desktop:** similarly ships a custom LinuxKit kernel without `CONFIG_ANDROID_BINDERFS`.
+- **Lima (`template:docker-rootful` + Ubuntu arm64):** installs `linux-modules-extra-$(uname -r)`, loads `binder_linux` (`510 binder`) and `mac80211_hwsim radios=0`, mounts `/dev/binderfs`, and runs unprivileged Android 12–16 sessions cleanly (`deploy/docker/lima-holtdroid.yaml`).
 
-Write the results into this page. If only some of them work, the docs say
-which ones to use.
+### 3. arm64 images (Apple Silicon, arm64 Linux) — done (decision #208)
 
-### 3. arm64 images (Apple Silicon, arm64 Linux)
+Verified end to end on Apple Silicon inside Lima (Ubuntu 26.04 arm64, kernel 7.0.0-38-generic, Docker Engine 29.10.1, `redroid.privileged: false`):
 
-The heaviest part, mostly CI.
-
-- `holtdroid-redroid` ([holtdroid/holtdroid-redroid](https://github.com/holtdroid/holtdroid-redroid))
-  builds `linux/amd64` only and assumes x86: the NDK toolchain path and the
-  ARM translation (`libndk_translation`) from the emulator system image. On
-  arm64 the translation goes away: ARM apps run natively, x86-only APKs
-  don't run at all.
-- The session image (`images/session.Dockerfile`) needs an arm64 build too.
-  Frida works natively on arm64; it only fails under Rosetta (decision #26).
-- No GPU in a Mac VM: rendering falls back to software, so WebGL is slow.
+- **`holtdroid-redroid` (`linux/amd64,linux/arm64` for Android 12–16):** uses upstream `redroid:<v>.0.0_64only-latest` on `arm64` because Apple Silicon, AWS Graviton 3/4, Ampere and Raspberry Pi 5 lack AArch32 EL0 hardware support (`boringssl_self_test32` fails with `Exec format error` on 32/64 images). Skips `libndk_translation` and Intel/AMD Mesa Vulkan on `arm64`; `/holtdroid-redroid-init` creates `/dev/loop0..511` when the runtime did not pre-create them (Docker without an NRI plugin on hosts with lazy loop nodes). Android 11 stays `linux/amd64` only because AOSP 11's audio/media HALs (`android.hardware.audio.service`) are 32-bit ARM only.
+- **`holtdroid-session` (`linux/amd64,linux/arm64`):** native `linux-arm64` Frida devkit + `android-arm64` `frida-server` + Ubuntu `adb` package (Google's platform-tools zip is `x86_64`-only).
+- **`provider-docker`:** advertises `["arm64-v8a"]` on `arm64`/`aarch64` hosts and falls back to `androidboot.redroid_gpu_mode=guest` automatically when `/dev/dri/renderD128` is missing on the Docker host.
+- **Live verification:** Android 12, 13, 14, 15 (both Holtdroid WebView and Chromium 159 `arm64`) and 16 all booted unprivileged in 16–24s with PNG screenshots, Frida WebView DevTools targets, simulated `wlan0` Wi-Fi, scrcpy recording, host cgroup v2 metrics and clean container/volume removal.
 
 ## Windows
 

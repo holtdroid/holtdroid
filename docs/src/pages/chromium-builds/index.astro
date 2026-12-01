@@ -1,0 +1,741 @@
+---
+import "@fontsource-variable/inter"
+import "@fontsource-variable/jetbrains-mono"
+import "../../styles/tokens.css"
+import "../../styles/dock.css"
+import "../../styles/landing.css"
+import "../../styles/chromium-builds.css"
+import Dock from "../../components/dock/Dock.astro"
+import Footer from "../../components/landing/Footer.astro"
+import {
+  CHROMIUM_REPO,
+  CHROMIUM_SOCIAL,
+  findApk,
+  formatMB,
+  loadChromiumBuilds,
+  releasedDate,
+} from "../../lib/chromium-builds"
+import { localized as url } from "../../topics.mjs"
+
+const catalog = await loadChromiumBuilds()
+const minM = catalog.milestones[0]!
+const maxM = catalog.milestones[catalog.milestones.length - 1]!
+const siteUrl = new URL(url("/"), Astro.site).href
+const pageUrl = new URL(url("/chromium-builds/"), Astro.site).href
+
+const title = `Chromium & Android WebView APKs, every version ${minM}–${maxM} · Holtdroid`
+const description = `Download any Chromium browser and Android WebView APK from milestone ${minM} (Android 11) to ${maxM}, Stable and Beta, for x86_64 emulators, arm64 redroid and phones. Unofficial builds from Chromium's release tags with H.264 and AAC.`
+
+const faqs = [
+  {
+    q: "Where can I get an old Chrome APK?",
+    a: "Google Play installs only the newest Chrome. Chromium of the same milestone renders pages and runs JavaScript the same way.",
+  },
+  {
+    q: "Which WebView did Android 11 ship with?",
+    a: "Its AOSP images ship WebView 83, the oldest milestone here: 83.0.4103.106.",
+  },
+  {
+    q: "Why does the WebView refuse to install?",
+    a: "Google APIs and Google Play emulator images accept only Google's signed WebView. Use an AOSP image, redroid, Holtdroid or a rooted device.",
+  },
+  {
+    q: "x86_64 or arm64?",
+    a: "x86_64 for emulators and redroid on x86_64 Linux/PC, arm64 for real phones, arm64 Linux redroid and Apple Silicon Macs.",
+  },
+  {
+    q: "Are the builds modified?",
+    a: "No. They come from Chromium's release tags without patches; only build arguments change. Every build log is public on GitHub Actions.",
+  },
+  {
+    q: "How fast do new versions appear?",
+    a: "A daily run picks up new Stable patches of the two newest milestones and the newest Beta. A build takes about half a day.",
+  },
+]
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      "@id": `${pageUrl}#page`,
+      url: pageUrl,
+      name: title,
+      description,
+      isPartOf: { "@id": `${siteUrl}#website` },
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Holtdroid", item: siteUrl },
+        { "@type": "ListItem", position: 2, name: "Chromium Builds", item: pageUrl },
+      ],
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: faqs.map((f) => ({
+        "@type": "Question",
+        name: f.q,
+        acceptedAnswer: { "@type": "Answer", text: f.a },
+      })),
+    },
+  ],
+}
+
+const initialRows = catalog.versions
+  .map((v) => ({
+    v,
+    c: findApk(v, "chromium", "x86_64"),
+    w: findApk(v, "webview", "x86_64"),
+  }))
+  .filter((row): row is { v: (typeof catalog.versions)[number]; c: NonNullable<ReturnType<typeof findApk>>; w: NonNullable<ReturnType<typeof findApk>> } =>
+    Boolean(row.c && row.w),
+  )
+
+const payloadJson = JSON.stringify({
+  data: catalog.compact,
+  first: catalog.firstStable,
+  icons: catalog.icons,
+  repo: CHROMIUM_REPO,
+})
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script is:inline>
+      ;(() => {
+        let theme = null
+        try {
+          theme = localStorage.getItem("starlight-theme")
+        } catch {}
+        document.documentElement.dataset.theme =
+          theme === "light" || theme === "dark"
+            ? theme
+            : matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark"
+      })()
+    </script>
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href={url("/favicon.svg")} type="image/svg+xml" />
+    <link rel="canonical" href={pageUrl} />
+    <link rel="sitemap" href={url("/sitemap-index.xml")} />
+    <meta name="theme-color" content="#f2f2f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0b" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Holtdroid" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={pageUrl} />
+    <meta property="og:image" content={CHROMIUM_SOCIAL} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
+  </head>
+  <body class="cb-page">
+    <div class="cb-notice" role="note">
+      <div class="cb-wrap">
+        <b>UNOFFICIAL</b>
+        <p>
+          A personal side project, not affiliated with, endorsed by or connected to Google, Google Chrome or the
+          Chromium project. The APKs are built from Chromium's public source code by this project's own scripts. Chrome
+          is a trademark of Google LLC.
+        </p>
+      </div>
+    </div>
+
+    <header class="cb-top">
+      <div class="cb-wrap">
+        <a class="cb-brand" href={url("/chromium-builds/")}><span class="p">$</span> chromium-builds</a>
+        <nav aria-label="Sections">
+          <a href="#versions">VERSIONS</a>
+          <a href="#install">INSTALL</a>
+          <a href="#chrome">VS CHROME</a>
+          <a href="#files">FILES</a>
+          <a href={url("/sources/chromium/")}>HOLTDROID DOCS</a>
+          <a class="cb-gh" href={CHROMIUM_REPO} target="_blank" rel="noopener">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="cb-hero">
+        <div class="cb-wrap">
+          <div>
+            <div class="cb-crumb">
+              <a href={url("/")}>holtdroid.dev</a>
+              <span>/</span>
+              <span>chromium-builds</span>
+            </div>
+            <div class="cb-label">NAME</div>
+            <h1>
+              Chromium &amp; Android WebView APKs, <span class="n">{minM}</span>–<span class="n" id="maxm">{maxM}</span>
+            </h1>
+            <p class="cb-lede">
+              Every Chromium milestone since Android 11, as the browser and the WebView. Plain upstream builds from
+              release tags, for testing a page or an app on the exact version a bug was reported on.
+            </p>
+            <ul class="cb-facts">
+              <li>x86_64 and arm64 for emulators, redroid and phones</li>
+              <li>installs next to Google Chrome</li>
+              <li>H.264, AAC and HEVC play</li>
+              <li>no auto-updates, no field trials</li>
+            </ul>
+          </div>
+
+          <div class="cb-term" aria-label="Download command builder">
+            <div class="cb-term-top">
+              <i></i><i></i><i></i>
+              <span id="term-title">~/test-device</span>
+            </div>
+            <div class="cb-term-body">
+              <div class="cb-opts">
+                <span>--milestone</span>
+                <select id="m" aria-label="Milestone"></select>
+                <span>--arch</span>
+                <div class="cb-chips" id="arch">
+                  <button type="button" class="cb-chip" data-v="a" aria-pressed="true">arm64</button>
+                  <button type="button" class="cb-chip" data-v="x" aria-pressed="false">x86_64</button>
+                </div>
+              </div>
+              <div class="cb-code" id="cmd">
+                <div class="cb-code-bar">
+                  <span>SHELL</span>
+                  <button class="cb-copy" type="button" data-copy="cmd">copy</button>
+                </div>
+                <pre></pre>
+              </div>
+              <div class="cb-dlrow">
+                <a id="d-c" target="_blank" rel="noopener">
+                  <span class="k"><img id="d-ic" alt="" width="20" height="20" />chromium</span>
+                  <small></small>
+                </a>
+                <a id="d-w" target="_blank" rel="noopener">
+                  <span class="k"><img id="d-iw" alt="" width="20" height="20" />webview</span>
+                  <small></small>
+                </a>
+              </div>
+              <div class="cb-out" id="out"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="cb-ruler" aria-labelledby="ruler-title">
+        <div class="cb-wrap">
+          <div class="cb-ruler-head">
+            <h2 id="ruler-title" class="cb-label">MILESTONES</h2>
+            <p class="cb-legend">
+              <span class="l-year">new year</span>
+              <span>hover to preview · click or drag to choose</span>
+            </p>
+          </div>
+          <div class="cb-scale" id="scale">
+            <div class="cb-ticks" id="ticks"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="cb-block" id="versions" aria-labelledby="versions-title">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">VERSIONS</div>
+            <h2 id="versions-title">Every release</h2>
+            <p>
+              The last Android Stable patch of each milestone, newer patches as Google ships them, and the current Beta.
+              Each file links straight to GitHub Releases.
+            </p>
+          </div>
+          <div class="cb-filters">
+            <input type="search" id="q" placeholder="grep 120" aria-label="Filter versions" />
+            <div class="cb-seg" role="group" aria-label="Channel" id="f-ch">
+              <button type="button" data-v="" aria-pressed="true">all</button>
+              <button type="button" data-v="s" aria-pressed="false">stable</button>
+              <button type="button" data-v="b" aria-pressed="false">beta</button>
+            </div>
+            <div class="cb-seg" role="group" aria-label="Architecture" id="f-arch">
+              <button type="button" data-v="x" aria-pressed="true">x86_64</button>
+              <button type="button" data-v="a" aria-pressed="false">arm64</button>
+            </div>
+            <span class="cb-count" id="count"></span>
+          </div>
+          <div class="cb-table-wrap">
+            <table class="cb-vtable">
+              <colgroup>
+                <col style="width:26%" />
+                <col style="width:12%" />
+                <col style="width:15%" />
+                <col style="width:17%" />
+                <col style="width:17%" />
+                <col style="width:13%" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Version</th>
+                  <th>Channel</th>
+                  <th>Released</th>
+                  <th>Browser</th>
+                  <th>WebView</th>
+                  <th>Checksums</th>
+                </tr>
+              </thead>
+              <tbody id="rows">
+                {
+                  initialRows.map(({ v, c, w }) => (
+                    <tr>
+                      <td>
+                        <div class="cb-ver">
+                          <img src={c.icon || ""} alt="" width="26" height="26" loading="lazy" />
+                          <a href={url(`/chromium-builds/${v.milestone}/`)}>{v.version}</a>
+                        </div>
+                      </td>
+                      <td>
+                        {v.latest ? (
+                          <span class="cb-pill cb-pill-l">latest</span>
+                        ) : v.channel === "Beta" ? (
+                          <span class="cb-pill cb-pill-b">beta</span>
+                        ) : (
+                          <span class="cb-pill cb-pill-s">stable</span>
+                        )}
+                      </td>
+                      <td class="cb-dt">{releasedDate(v)}</td>
+                      <td>
+                        <a class="cb-file" href={c.url} target="_blank" rel="noopener">
+                          <span class="k">chromium</span>
+                          <small>{formatMB(c.size)}</small>
+                        </a>
+                      </td>
+                      <td>
+                        <a class="cb-file" href={w.url} target="_blank" rel="noopener">
+                          <span class="k">webview</span>
+                          <small>{formatMB(w.size)}</small>
+                        </a>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          class="cb-sha"
+                          data-text={`${c.sha256}  ${c.name}\n${w.sha256}  ${w.name}`}
+                        >
+                          sha256
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                }
+              </tbody>
+            </table>
+          </div>
+          <button type="button" class="cb-more" id="more">ls --all</button>
+        </div>
+      </section>
+
+      <section class="cb-block" id="install" aria-labelledby="install-title">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">INSTALL</div>
+            <h2 id="install-title">Three commands</h2>
+            <p>On an Android emulator, a redroid container or a phone with USB debugging.</p>
+          </div>
+          <ol class="cb-steps">
+            <li>
+              <h3>Install the browser</h3>
+              <p>It installs as <span class="cb-mono">org.chromium.chrome</span>, next to Chrome.</p>
+              <div class="cb-code" id="s1">
+                <div class="cb-code-bar">
+                  <span>SHELL</span>
+                  <button class="cb-copy" type="button" data-copy="s1">copy</button>
+                </div>
+                <pre><span class="cb-pr">$ </span>adb install chromium-<span class="cb-tn">120.0.6099.231</span>-x86_64.apk</pre>
+              </div>
+            </li>
+            <li>
+              <h3>Switch the WebView</h3>
+              <p>On AOSP images, redroid or rooted devices.</p>
+              <div class="cb-code" id="s2">
+                <div class="cb-code-bar">
+                  <span>SHELL</span>
+                  <button class="cb-copy" type="button" data-copy="s2">copy</button>
+                </div>
+                <pre><span class="cb-pr">$ </span>adb install webview-<span class="cb-tn">120.0.6099.231</span>-x86_64.apk
+<span class="cb-pr">$ </span>adb shell cmd webviewupdate \
+    set-webview-implementation <span class="cb-ts">com.android.webview</span></pre>
+              </div>
+            </li>
+            <li>
+              <h3>Open DevTools</h3>
+              <p>Then <span class="cb-mono">chrome://inspect</span> in desktop Chrome.</p>
+              <div class="cb-code" id="s3">
+                <div class="cb-code-bar">
+                  <span>SHELL</span>
+                  <button class="cb-copy" type="button" data-copy="s3">copy</button>
+                </div>
+                <pre><span class="cb-pr">$ </span>adb shell am start -a android.intent.action.VIEW \
+    -d <span class="cb-ts">https://example.com</span> org.chromium.chrome</pre>
+              </div>
+            </li>
+          </ol>
+
+          <div class="cb-callout">
+            <div>
+              <h3>Or launch any milestone right in your browser with Holtdroid</h3>
+              <p>
+                Holtdroid syncs these Chromium &amp; WebView builds automatically and boots Android 11–16 with Chrome
+                DevTools, MITM HTTPS proxy and recordings — on Docker Compose or Kubernetes.
+              </p>
+            </div>
+            <div class="cb-callout-actions">
+              <a class="hd-btn hd-btn-p" href={url("/start/docker/")}>Docker Compose quick start</a>
+              <a class="hd-btn" href={url("/sources/chromium/")}>Sync into Holtdroid</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="cb-block" id="chrome" aria-labelledby="chrome-title">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">CHROMIUM VS CHROME</div>
+            <h2 id="chrome-title">Same engine, no Google extras</h2>
+            <p>
+              Chrome is built from Chromium and shares its Blink, V8 and version numbers, so a rendering bug in Chrome
+              112 shows up in Chromium 112. These builds differ from Google's in packaging, signing and Google's own
+              services, and they are made for checking behaviour, not for benchmarks.
+            </p>
+          </div>
+          <div class="cb-table-wrap">
+            <table class="cb-compare">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>chromium-builds</th>
+                  <th>Google Chrome &amp; System WebView</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>blink, v8, devtools</td><td class="cb-yes">same</td><td class="cb-yes">same</td></tr>
+                <tr><td>version numbers</td><td class="cb-yes">same release tags</td><td class="cb-yes">same release tags</td></tr>
+                <tr><td>h.264, aac, hevc</td><td class="cb-yes">yes</td><td class="cb-yes">yes</td></tr>
+                <tr><td>any old version</td><td class="cb-yes">yes, next to the current one</td><td class="cb-no">newest only</td></tr>
+                <tr><td>auto-updates</td><td class="cb-yes">never</td><td class="cb-no">Play Store</td></tr>
+                <tr><td>field trials</td><td class="cb-yes">none</td><td class="cb-no">differ per device</td></tr>
+                <tr><td>android:debuggable</td><td class="cb-yes">yes, run-as and debuggers work</td><td class="cb-no">no</td></tr>
+                <tr><td>browser package</td><td><span class="cb-mono">org.chromium.chrome</span></td><td><span class="cb-mono">com.android.chrome</span></td></tr>
+                <tr><td>webview package</td><td><span class="cb-mono">com.android.webview</span> (AOSP)</td><td><span class="cb-mono">com.google.android.webview</span></td></tr>
+                <tr><td>apk layout</td><td>standalone, 64-bit only</td><td>Trichrome, 32- and 64-bit</td></tr>
+                <tr><td>compiler optimizations</td><td class="cb-no">no PGO, no ThinLTO: larger, a bit slower</td><td class="cb-yes">PGO and ThinLTO</td></tr>
+                <tr><td>google api keys</td><td class="cb-no">none</td><td class="cb-yes">yes</td></tr>
+                <tr><td>sign-in, sync, safe browsing</td><td class="cb-no">no</td><td class="cb-yes">yes</td></tr>
+                <tr><td>widevine drm</td><td class="cb-no">no</td><td class="cb-yes">yes</td></tr>
+                <tr><td>signed by</td><td>Chromium's public debug key</td><td>Google</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="cb-block" id="files" aria-labelledby="files-title">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">FILES</div>
+            <h2 id="files-title">For scripts and CI</h2>
+            <p>The same data as this page, as JSON, refreshed automatically.</p>
+          </div>
+          <div class="cb-files">
+            <article class="cb-fcard">
+              <h3><span class="ext">JSON</span>releases.json</h3>
+              <p>Every version, newest first, with direct APK links, icons, sizes, SHA-256 and dates.</p>
+              <a
+                class="path"
+                href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json"
+                target="_blank"
+                rel="noopener"
+              >
+                https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json
+              </a>
+            </article>
+            <article class="cb-fcard">
+              <h3><span class="ext">JSON</span>release.json</h3>
+              <p>One version's entry, attached to its own release. The latest link always points at the newest Stable.</p>
+              <a
+                class="path"
+                href="https://github.com/holtdroid/chromium-builds/releases/latest/download/release.json"
+                target="_blank"
+                rel="noopener"
+              >
+                https://github.com/holtdroid/chromium-builds/releases/latest/download/release.json
+              </a>
+            </article>
+            <article class="cb-fcard">
+              <h3><span class="ext">TXT</span>llms.txt</h3>
+              <p>A short summary for AI assistants: what the builds are, when to use them, how the URLs are formed.</p>
+              <a
+                class="path"
+                href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/llms.txt"
+                target="_blank"
+                rel="noopener"
+              >
+                https://raw.githubusercontent.com/holtdroid/chromium-builds/main/llms.txt
+              </a>
+            </article>
+          </div>
+          <div class="cb-code" id="j1">
+            <div class="cb-code-bar">
+              <span>SHELL · WEBVIEW 120 FOR AN X86_64 EMULATOR</span>
+              <button class="cb-copy" type="button" data-copy="j1">copy</button>
+            </div>
+            <pre><span class="cb-pr">$ </span>curl -fsSL <span class="cb-ts">https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json</span> \
+  | jq -r <span class="cb-ts">{`'.versions[] | select(.milestone == 120)
+      | .apks[] | select(.kind == "webview" and .arch == "x86_64")
+      | .url'`}</span></pre>
+          </div>
+        </div>
+      </section>
+
+      <section class="cb-block" aria-labelledby="notes-title">
+        <div class="cb-wrap">
+          <div class="cb-block-head">
+            <div class="cb-label">NOTES</div>
+            <h2 id="notes-title">Questions</h2>
+          </div>
+          <div class="cb-qa">
+            {
+              faqs.map((f) => (
+                <div>
+                  <h3>{f.q}</h3>
+                  <p>{f.a}</p>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <Footer />
+    <Dock />
+
+    <script type="application/json" id="cb-payload" set:html={payloadJson} />
+    <script is:inline>
+      ;(() => {
+        const raw = document.getElementById("cb-payload")
+        if (!raw) return
+        const { data: DATA, first: FIRST, icons: ICONS, repo: REPO } = JSON.parse(raw.textContent || "{}")
+        const $ = (id) => document.getElementById(id)
+        const name = (v, k, r) => `${k === "c" ? "chromium" : "webview"}-${v}-${r === "a" ? "arm64" : "x86_64"}.apk`
+        const apkUrl = (v, k, r) => `${REPO}/releases/download/${v}/${name(v, k, r)}`
+        const apk = (e, k, r) => e.a.find((x) => x.k === k && x.r === r)
+        const mb = (b) => Math.round(b / 1048576) + " MB"
+
+        const byM = new Map()
+        for (const e of DATA) if (!byM.has(e.m) || (e.c === "s" && byM.get(e.m).c === "b")) byM.set(e.m, e)
+        const ms = [...byM.keys()].sort((a, b) => a - b)
+        const latest = DATA.find((e) => e.l) || DATA[0]
+        const st = { m: latest.m, arch: "a", q: "", ch: "", farch: "x", all: false }
+
+        function renderHero(m = st.m) {
+          const preview = m !== st.m
+          document.querySelector(".cb-term")?.classList.toggle("previewing", preview)
+          $("term-title").innerHTML = preview ? `~/test-device <b>· preview ${m}</b>` : "~/test-device"
+          const e = byM.get(m)
+          const c = apk(e, "c", st.arch) || apk(e, "c", st.arch === "a" ? "x" : "a")
+          const w = apk(e, "w", st.arch) || apk(e, "w", st.arch === "a" ? "x" : "a")
+          const useArch = c ? c.r : st.arch
+          const cu = apkUrl(e.v, "c", useArch)
+          const wu = apkUrl(e.v, "w", w ? w.r : useArch)
+          $("cmd").querySelector("pre").innerHTML =
+            `<span class="cb-pr">$ </span>curl -LO <span class="cb-ts">${cu}</span>\n<span class="cb-pr">$ </span>adb install <span class="cb-tk">${name(e.v, "c", useArch)}</span>`
+          $("cmd").dataset.text = `curl -LO ${cu}\nadb install ${name(e.v, "c", useArch)}`
+          if (c) {
+            $("d-c").href = cu
+            $("d-c").querySelector("small").textContent = mb(c.s)
+            $("d-ic").src = ICONS[c.i] || ""
+          }
+          if (w) {
+            $("d-w").href = wu
+            $("d-w").querySelector("small").textContent = mb(w.s)
+            $("d-iw").src = ICONS[w.i] || ""
+          }
+          $("out").innerHTML = `${e.c === "b" ? "beta" : "stable"} · released to Android ${e.d}\nsha256 ${(c?.h || "").slice(0, 32)}…\nSuccess <span class="cb-cursor"></span>`
+          $("m").value = String(m)
+          document
+            .querySelectorAll(".cb-tick")
+            .forEach((t) => t.setAttribute("aria-current", String(Number(t.dataset.m) === st.m)))
+        }
+
+        function renderTicks() {
+          const day = (d) => Date.parse(d + "T00:00:00Z")
+          const start = (m) => day(FIRST[m] || byM.get(m).d)
+          const years = [...new Set(ms.map((m) => (FIRST[m] || byM.get(m).d).slice(0, 4)))].map((y) => ({
+            label: y,
+            t: day(`${y}-01-01`),
+          }))
+          $("ticks").innerHTML = ms
+            .map((m, i) => {
+              const e = byM.get(m)
+              const from = start(m)
+              const to = i + 1 < ms.length ? start(ms[i + 1]) : from + 28 * 864e5
+              const here = years.filter((k) => (i === 0 ? k.t < to : k.t >= from && k.t < to))
+              const guides = here
+                .map((k) => {
+                  const f = Math.max(0, Math.min(1, (k.t - from) / (to - from)))
+                  return `<span class="cb-guide${i > ms.length - 8 ? " end" : ""}" style="left:${(f * 100).toFixed(1)}%"><b>${k.label}</b></span>`
+                })
+                .join("")
+              const major = m % 10 === 0
+              const h = 22 + Math.min(1, (e.n || 0) / 30) * 40 + (major ? 14 : 0)
+              return `<button type="button" class="cb-tick${major ? " major" : ""}${e.c === "b" ? " beta" : ""}" data-m="${m}" aria-label="Milestone ${m}, ${e.v}" title="${e.v} · ${FIRST[m] || e.d}">${guides}<i style="height:${h}px"></i><span>${major || m === ms[0] || m === ms[ms.length - 1] ? m : ""}</span></button>`
+            })
+            .join("")
+          $("ticks").addEventListener("click", (ev) => {
+            if (suppressClick) return
+            const t = ev.target.closest(".cb-tick")
+            if (!t) return
+            st.m = Number(t.dataset.m)
+            renderHero()
+          })
+        }
+
+        const ticksEl = $("ticks")
+        let dragging = false
+        let peekM = null
+        let suppressClick = false
+        function tickAt(x) {
+          for (const t of ticksEl.children) {
+            const r = t.getBoundingClientRect()
+            if (x >= r.left && x < r.right) return t
+          }
+          return null
+        }
+        function showPeek(t) {
+          peekM = Number(t.dataset.m)
+          document.querySelectorAll(".cb-tick.peek").forEach((x) => x.classList.remove("peek"))
+          t.classList.add("peek")
+          renderHero(peekM)
+        }
+        function endPeek() {
+          peekM = null
+          document.querySelectorAll(".cb-tick.peek").forEach((x) => x.classList.remove("peek"))
+          renderHero()
+        }
+        ticksEl.addEventListener("pointermove", (ev) => {
+          if (ev.pointerType !== "mouse") return
+          const t = tickAt(ev.clientX)
+          if (t && Number(t.dataset.m) !== peekM) showPeek(t)
+        })
+        ticksEl.addEventListener("pointerdown", (ev) => {
+          if (ev.pointerType !== "mouse" || ev.button !== 0) return
+          ev.preventDefault()
+          dragging = true
+          ticksEl.setPointerCapture(ev.pointerId)
+          const t = tickAt(ev.clientX)
+          if (t) showPeek(t)
+        })
+        ticksEl.addEventListener("pointerup", (ev) => {
+          if (!dragging) return
+          dragging = false
+          suppressClick = true
+          setTimeout(() => {
+            suppressClick = false
+          })
+          if (peekM !== null) st.m = peekM
+          const box = ticksEl.getBoundingClientRect()
+          const inside = ev.clientX >= box.left && ev.clientX < box.right && ev.clientY >= box.top && ev.clientY < box.bottom
+          if (inside) renderHero(peekM ?? st.m)
+          else endPeek()
+        })
+        ticksEl.addEventListener("pointercancel", () => {
+          dragging = false
+          endPeek()
+        })
+        ticksEl.addEventListener("pointerleave", () => {
+          if (!dragging) endPeek()
+        })
+
+        function renderRows() {
+          const q = st.q.trim()
+          const r = st.farch
+          const list = DATA.filter((e) => (!st.ch || e.c === st.ch) && (!q || e.v.startsWith(q) || String(e.m) === q))
+          const shown = st.all || q ? list : list.slice(0, 12)
+          $("rows").innerHTML = shown
+            .map((e) => {
+              const c = apk(e, "c", r)
+              const w = apk(e, "w", r)
+              if (!c || !w) return ""
+              const pill = e.l
+                ? '<span class="cb-pill cb-pill-l">latest</span>'
+                : e.c === "b"
+                  ? '<span class="cb-pill cb-pill-b">beta</span>'
+                  : '<span class="cb-pill cb-pill-s">stable</span>'
+              return `<tr>
+                <td><div class="cb-ver"><img src="${ICONS[c.i] || ""}" alt="" width="26" height="26" loading="lazy"><a href="${e.m}/">${e.v}</a></div></td>
+                <td>${pill}</td>
+                <td class="cb-dt">${e.d}</td>
+                <td><a class="cb-file" href="${apkUrl(e.v, "c", r)}" target="_blank" rel="noopener"><span class="k">chromium</span><small>${mb(c.s)}</small></a></td>
+                <td><a class="cb-file" href="${apkUrl(e.v, "w", r)}" target="_blank" rel="noopener"><span class="k">webview</span><small>${mb(w.s)}</small></a></td>
+                <td><button type="button" class="cb-sha" data-text="${c.h}  ${name(e.v, "c", r)}\n${w.h}  ${name(e.v, "w", r)}">sha256</button></td>
+              </tr>`
+            })
+            .join("")
+          $("count").textContent = `${shown.length} of ${list.length}`
+          $("more").hidden = st.all || !!q || list.length <= 12
+        }
+
+        function seg(id, key, after) {
+          $(id).addEventListener("click", (ev) => {
+            const b = ev.target.closest("button")
+            if (!b) return
+            $(id)
+              .querySelectorAll("button")
+              .forEach((x) => x.setAttribute("aria-pressed", String(x === b)))
+            st[key] = b.dataset.v
+            after()
+          })
+        }
+
+        $("m").innerHTML = [...ms]
+          .reverse()
+          .map((m) => `<option value="${m}">${m} · ${byM.get(m).v}</option>`)
+          .join("")
+        $("m").addEventListener("change", (ev) => {
+          st.m = Number(ev.target.value)
+          renderHero()
+        })
+        seg("arch", "arch", renderHero)
+        seg("f-ch", "ch", renderRows)
+        seg("f-arch", "farch", renderRows)
+        $("q").addEventListener("input", (ev) => {
+          st.q = ev.target.value
+          renderRows()
+        })
+        $("more").addEventListener("click", () => {
+          st.all = true
+          renderRows()
+        })
+        document.addEventListener("click", async (ev) => {
+          const b = ev.target.closest("[data-copy], .cb-sha")
+          if (!b) return
+          const src = b.dataset.copy ? $(b.dataset.copy) : b
+          const text = src.dataset.text || (src.querySelector("pre")?.textContent || "").replace(/^\$ /gm, "")
+          const old = b.textContent
+          try {
+            await navigator.clipboard.writeText(text)
+            b.textContent = "copied"
+          } catch {
+            b.textContent = "select it"
+          }
+          setTimeout(() => {
+            b.textContent = old
+          }, 1400)
+        })
+
+        renderTicks()
+        renderHero()
+        renderRows()
+      })()
+    </script>
+  </body>
+</html>

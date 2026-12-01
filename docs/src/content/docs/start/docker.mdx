@@ -1,6 +1,6 @@
 ---
 title: Docker Compose
-description: Run Holtdroid on a single Linux x86_64 host with Docker Compose, local storage, no sign-in and preconfigured Chromium and Holtdroid WebView builds.
+description: Run Holtdroid on Linux (x86_64 or arm64) or Apple Silicon macOS with Docker Compose, local storage, no sign-in and preconfigured Chromium and Holtdroid WebView builds.
 sidebar:
   order: 4
 ---
@@ -8,11 +8,13 @@ sidebar:
 import { Steps, Aside } from "@astrojs/starlight/components"
 
 Holtdroid does not require Kubernetes. With `provider-docker`, the portal, device provider and sync job start from one
-`compose.yaml` on a Linux x86_64 machine using local Docker volumes — no cluster, no S3 bucket and no sign-in setup.
+`compose.yaml` on a Linux (`x86_64` or `arm64`) machine or Apple Silicon Mac using local Docker volumes — no cluster, no
+S3 bucket and no sign-in setup.
 
 ## Host requirements
 
-- **Linux x86_64** with **Docker Engine 25+** and **Docker Compose v2.23+**.
+- **Linux (`x86_64` or `arm64`)** with **Docker Engine 25+** and **Docker Compose v2.23+**, or **Apple Silicon macOS**
+  via [Lima](https://lima-vm.io/) (see [macOS (Apple Silicon)](#macos-apple-silicon) below).
 - **Android binderfs** enabled in the host kernel (`CONFIG_ANDROID_BINDERFS`). Check with:
 
   ```sh
@@ -23,9 +25,14 @@ Holtdroid does not require Kubernetes. With `provider-docker`, the portal, devic
   `linux-modules-extra-$(uname -r)` on Ubuntu and `modprobe binder_linux`).
 
 - **GPU (optional).** Hardware rendering uses a Mesa-supported `/dev/dri/renderD128` node (Intel or AMD integrated
-  graphics). On headless servers or VMs without a GPU, set `redroid.gpu: ""` to fall back to software rendering.
-- **ARM64 / macOS.** The `holtdroid-redroid` and `holtdroid-session` images currently publish `linux/amd64` only.
-  macOS and arm64 Linux support is tracked in `design/docker-compose.md`.
+  graphics on `x86_64`). On headless servers, arm64 hosts or VMs without `/dev/dri/renderD128`, `provider-docker` falls
+  back to software rendering (`androidboot.redroid_gpu_mode=guest`) automatically; you can also set `redroid.gpu: ""`
+  explicitly.
+- **Architecture notes (`arm64`).** `holtdroid`, `holtdroid-session`, `holtdroid-sync` and `holtdroid-redroid`
+  (Android 12–16) publish multi-arch `linux/amd64` and `linux/arm64` images. On `arm64`, Android runs native 64-bit
+  `arm64-v8a` only (upstream `_64only` bases so Apple Silicon, Graviton 3/4, Ampere and Raspberry Pi 5 boot without
+  32-bit ARM hardware); `x86_64`-only and `armeabi-v7a`-only APKs cannot run on `arm64`, and Android 11 is `linux/amd64`
+  only.
 
 <Aside type="caution">
   `provider-docker` mounts `/var/run/docker.sock` and runs as `root` inside its container, which is equivalent to root
@@ -38,8 +45,8 @@ Holtdroid does not require Kubernetes. With `provider-docker`, the portal, devic
 This lightweight example disables authentication (`auth.mode: none`), stores everything on local Docker volumes (APK
 cache, uploads, recordings, app data and SQLite database), and runs
 [holtdroid-github-sync](https://github.com/holtdroid/holtdroid-sync) to pull the latest
-[Holtdroid WebView](/tools/webview/) and [Chromium](/sources/chromium/#prebuilt-releases) (`x86_64`) builds directly
-from our GitHub repositories (~350 MB total).
+[Holtdroid WebView](/tools/webview/) and [Chromium](/sources/chromium/#prebuilt-releases) (`x86_64` and `arm64`) builds
+directly from our GitHub repositories (~790 MB total).
 
 <Steps>
 
@@ -137,7 +144,7 @@ from our GitHub repositories (~350 MB total).
          redroid:
            images:
              "15": ghcr.io/holtdroid/holtdroid-redroid:15
-           # Set gpu: "" on servers without /dev/dri/renderD128 to use software rendering.
+           # Falls back to software rendering automatically if /dev/dri/renderD128 is absent.
            gpu: /dev/dri/renderD128
          stateFile: /var/lib/holtdroid/docker-state.json
 
@@ -146,13 +153,14 @@ from our GitHub repositories (~350 MB total).
          interval: 6h
          repos:
            - repo: holtdroid/holtdroid-webview
-             releases: 2
+             releases: 1
              include:
-               - "!*-arm64-v8a.apk"
+               - "!*-gecko-*.apk"
            - repo: holtdroid/chromium-builds
-             releases: 2
+             releases: 1
              include:
                - "*/chromium-*-x86_64.apk"
+               - "*/chromium-*-arm64.apk"
          target:
            type: filesystem
            filesystem:
@@ -194,13 +202,29 @@ from our GitHub repositories (~350 MB total).
 
 </Steps>
 
+## macOS (Apple Silicon)
+
+Docker Desktop and OrbStack ship custom Linux kernels without `CONFIG_ANDROID_BINDERFS`, so Android containers cannot
+start inside them. On Apple Silicon Macs, run Docker inside a [Lima](https://lima-vm.io/) Ubuntu VM using the template
+shipped at `deploy/docker/lima-holtdroid.yaml` — it installs `linux-modules-extra`, loads `binder_linux` and
+`mac80211_hwsim` (simulated Wi-Fi), and exposes rootful Docker on a Unix socket:
+
+```sh
+brew install lima
+limactl start --yes --name=holtdroid deploy/docker/lima-holtdroid.yaml
+export DOCKER_HOST="unix://$HOME/.lima/holtdroid/sock/docker.sock"
+docker compose -f deploy/docker/compose.yaml up -d
+```
+
+Then open [http://localhost:8080](http://localhost:8080) — Lima forwards port `8080` to macOS automatically. Android
+12–16 run natively on Apple Silicon in software rendering mode (`guest`); pick the `arm64` Chromium APK (or any
+`arm64-v8a` / universal APK such as Holtdroid WebView).
+
 ## Next steps
 
-- **No GPU on the host?** Change `gpu: /dev/dri/renderD128` to `gpu: ""` in `provider-docker-config` and restart
-  `provider-docker`. Sessions will boot with `androidboot.redroid_gpu_mode=guest`.
-- **Full Chromium & WebView milestone catalog.** The lightweight example above keeps only the 2 newest Chromium browser
-  APKs. To mirror every milestone from Chromium 83+ and enable the launch dialog's WebView version selector on local
-  disk (~55 GB), replace or complement `sync` with `holtdroid-chromium-builds-sync` writing to
+- **Full Chromium & WebView milestone catalog.** The lightweight example above keeps only the latest Chromium release.
+  To mirror every milestone from Chromium 83+ and enable the launch dialog's WebView version selector on local disk
+  (~55 GB), replace or complement `sync` with `holtdroid-chromium-builds-sync` writing to
   `/var/lib/holtdroid/sync/chromium-builds`, then point a read-only source at `…/browser` and `webview.storage` at
   `…/webview` (see [Chromium versions](/sources/chromium/#prebuilt-releases)).
 - **Turn on sign-in before exposing to a network.** Replace `auth.mode: none` with `anonymous`, `password`, `oidc`,

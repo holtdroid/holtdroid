@@ -7,9 +7,10 @@ sidebar:
 
 ## Prebuilt releases
 
-[chromium-builds](https://github.com/holtdroid/chromium-builds) publishes
+[chromium-builds](/chromium-builds/) ([GitHub](https://github.com/holtdroid/chromium-builds)) publishes
 Chromium browser and WebView APKs for every milestone from 83 on, built from
-the release tags with proprietary codecs, for x86_64 and arm64.
+the release tags with proprietary codecs, for x86_64 and arm64. Browse every
+milestone and direct download on the [Chromium Builds catalogue](/chromium-builds/).
 [holtdroid-chromium-builds-sync](https://github.com/holtdroid/holtdroid-sync/blob/main/docs/chromium-builds.md)
 (`job: chromium-builds` in the chart `deploy/helm/holtdroid-sync`) copies
 them into a folder or S3 prefix. It takes a release only when all four APKs

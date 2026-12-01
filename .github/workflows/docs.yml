@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths: [docs/**, .github/workflows/docs.yml]
+  schedule:
+    - cron: "15 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,12 +25,15 @@ jobs:
       - uses: jdx/mise-action@v3
       - run: bun install --frozen-lockfile
       - run: bun run --cwd docs build
+        env:
+          CHROMIUM_RELEASES_FETCH: "1"
       - uses: peaceiris/actions-gh-pages@v4
         with:
           deploy_key: ${{ secrets.PAGES_DEPLOY_KEY }}
           external_repository: holtdroid/holtdroid.github.io
           publish_branch: main
           publish_dir: docs/dist
+          cname: holtdroid.dev
           force_orphan: true
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com
@@ -49,9 +54,9 @@ jobs:
           <title>Holtdroid docs moved</title>
           <meta name="robots" content="noindex">
           <script>
-            location.replace("https://holtdroid.github.io" + location.pathname.replace(/^\/holtdroid/, "") + location.search + location.hash)
+            location.replace("https://holtdroid.dev" + location.pathname.replace(/^\/holtdroid/, "") + location.search + location.hash)
           </script>
-          <p>The Holtdroid docs moved to <a href="https://holtdroid.github.io/">holtdroid.github.io</a>.</p>
+          <p>The Holtdroid docs moved to <a href="https://holtdroid.dev/">holtdroid.dev</a>.</p>
           EOF
           cp redirect/404.html redirect/index.html
       - uses: actions/upload-pages-artifact@v4

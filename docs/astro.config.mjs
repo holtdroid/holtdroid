@@ -10,7 +10,7 @@ import starlightSidebarTopics from "starlight-sidebar-topics"
 import { pageIndex } from "./src/llms.mjs"
 import { topics } from "./src/topics.mjs"
 
-const site = "https://holtdroid.github.io"
+const site = "https://holtdroid.dev"
 const socialImage = "https://github.com/holtdroid/.github/raw/main/profile/assets/social-holtdroid.png"
 
 export default defineConfig({
@@ -46,7 +46,7 @@ export default defineConfig({
 		starlight({
 			title: "Holtdroid",
 			description:
-				"Self-hosted, open-source Android devices in the browser for testing APKs and WebViews: emulators on Kubernetes and real phones, with DevTools, a VPN country per device and recordings.",
+				"Self-hosted, open-source Android devices in the browser for testing APKs and WebViews: emulators on Docker Compose or Kubernetes (x86_64 and arm64) and real phones, with DevTools, a VPN country per device and recordings.",
 			logo: { src: "./src/assets/logo.svg" },
 			favicon: "/favicon.svg",
 			head: [
@@ -115,10 +115,10 @@ export default defineConfig({
 					description:
 						"Holtdroid is a self-hosted, open-source (Apache-2.0) web portal that launches Android devices on demand for testing APKs. Each device opens in a browser tab with its screen, Chrome DevTools for the app's WebViews (enabled at runtime, the APK is never modified), Logcat, files, a terminal, network shaping, GPS, a VPN country per device, recordings and bug reports.",
 					details: [
-						"- Runs on Kubernetes (Helm chart): virtual devices are redroid Pods (Android 11–16), real phones plug into a host over USB.",
-						"- Builds come from sources: folders or S3 buckets that sync jobs fill from Slack, S3, GitHub releases, Chromium and browser release archives, plus uploads.",
-						"- Not a cloud service: there is no hosted instance to sign up for; you install it on your own cluster. No iOS.",
-						"- Sign-in: anonymous, a shared password, OIDC, a forward-auth header, or users with passkeys.",
+						"- Runs on Docker Compose (Linux x86_64/arm64, Apple Silicon macOS via Lima) or Kubernetes (Helm chart): virtual devices are redroid containers/Pods (Android 11–16 on x86_64, Android 12–16 on arm64), real phones plug into a host over USB.",
+						"- Builds come from sources: folders or S3 buckets that sync jobs fill from Slack, S3, GitHub releases, Chromium and browser release archives, plus uploads. Prebuilt Chromium & Android WebView APKs (milestones 83+) are catalogued at https://holtdroid.dev/chromium-builds/.",
+						"- Not a cloud service: there is no hosted instance to sign up for; you install it on your own machine or cluster. No iOS.",
+						"- Sign-in: none, anonymous, a shared password, OIDC, a forward-auth header, or users with passkeys.",
 						"- Source code: https://github.com/holtdroid/holtdroid. The portal's HTTP API is described by OpenAPI at `/api/docs` on every installation.",
 						"",
 						"Pages of the documentation, each with what it covers:",

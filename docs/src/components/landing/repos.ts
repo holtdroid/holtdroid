@@ -19,16 +19,16 @@ export const repos: Repo[] = [
     role: "The portal",
     icon: holtdroid,
     description:
-      "The api and web UI, the device providers, the agent that runs next to every device, the SSH gateway, the holtdroid client for your computer and the Helm chart.",
-    tags: ["Go", "React", "Helm"],
+      "The api and web UI, the Kubernetes, Docker and USB phone providers, the device agent, the SSH gateway, the holtdroid client, Docker Compose and the Helm chart.",
+    tags: ["Go", "React", "Docker", "Helm"],
   },
   {
     name: "holtdroid-redroid",
     role: "Android images",
     icon: redroid,
     description:
-      "redroid, Android in a container, prepared for sessions: one image per Android version, with ARM64 translation for ARM-only builds.",
-    tags: ["Container image", "Android"],
+      "redroid, Android in a container, prepared for sessions: multi-arch linux/amd64 and linux/arm64 (Android 12–16) plus Android 11 on amd64 with ARM64 translation.",
+    tags: ["Container image", "Android", "amd64", "arm64"],
   },
   {
     name: "holtdroid-sync",

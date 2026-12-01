@@ -1,0 +1,44 @@
+# Lima VM template for running Holtdroid on Apple Silicon macOS (arm64).
+# Uses rootful Docker Engine inside an Ubuntu LTS VM with Android binderfs
+# (binder_linux) and simulated Wi-Fi (mac80211_hwsim) enabled.
+#
+# Start:
+#   limactl start --yes --name=holtdroid deploy/docker/lima-holtdroid.yaml
+#   export DOCKER_HOST="unix://$HOME/.lima/holtdroid/sock/docker.sock"
+#   docker compose -f deploy/docker/compose.yaml up -d
+
+minimumLimaVersion: 2.0.0
+
+base:
+  - template:docker-rootful
+
+cpus: 6
+memory: "12GiB"
+disk: "60GiB"
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      kver="$(uname -r)"
+      if ! modinfo binder_linux >/dev/null 2>&1; then
+        apt-get update
+        apt-get install -y --no-install-recommends "linux-modules-extra-${kver}"
+      fi
+      printf 'options mac80211_hwsim radios=0\n' > /etc/modprobe.d/holtdroid.conf
+      printf 'binder_linux\nmac80211_hwsim\n' > /etc/modules-load.d/holtdroid.conf
+      modprobe binder_linux
+      modprobe mac80211_hwsim radios=0 || true
+      # Mounting binderfs once registers the dynamic binder char major in /proc/devices.
+      mkdir -p /dev/binderfs
+      mountpoint -q /dev/binderfs || mount -t binder binder /dev/binderfs
+
+probes:
+  - description: "binderfs available in /proc/devices"
+    script: |
+      #!/bin/bash
+      set -eu
+      grep -qw binder /proc/devices
+    hint: "Check /var/log/cloud-init-output.log for binder_linux module installation errors."

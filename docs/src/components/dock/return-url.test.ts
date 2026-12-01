@@ -9,7 +9,7 @@ import {
   validReturnUrl,
 } from "./return-url"
 
-const docs = "https://holtdroid.github.io"
+const docs = "https://holtdroid.dev"
 
 describe("validReturnUrl", () => {
   test.each([
@@ -38,8 +38,8 @@ describe("validReturnUrl", () => {
     ["username", "https://user@holtdroid.example.com/"],
     ["credentials", "https://user:pass@holtdroid.example.com/"],
     ["password only", "https://:pass@holtdroid.example.com/"],
-    ["same origin", "https://holtdroid.github.io/start/introduction/"],
-    ["same origin with port", "https://holtdroid.github.io:443/"],
+    ["same origin", "https://holtdroid.dev/start/introduction/"],
+    ["same origin with port", "https://holtdroid.dev:443/"],
     ["still encoded javascript", "javascript%3Aalert(1)"],
     ["oversize", `https://holtdroid.example.com/${"a".repeat(maxLength)}`],
     ["empty", ""],

@@ -412,7 +412,7 @@ Goal: several Android devices per node instead of one emulator per node.
 ## Later
 
 - [ ] Speed and bearing on the faked GPS location (not settable through `cmd location`)
-- [x] Docker-only deployment (Linux x86_64, decision #207): `internal/session` shared with `provider-emulator`, `provider-docker` (Docker Engine HTTP API v1.44, session state in container labels + optional `stateFile`, VPN sidecar via `network_mode: container:` and `/archive` config upload, async image pull), `deploy/docker/compose.yaml` (local volumes, `auth.mode: none`, Chromium + Holtdroid WebView sync), docs pages (`start/docker`, `configuration/docker`). macOS/arm64 images still open in [docker-compose.md](docker-compose.md)
+- [x] Docker-only deployment & ARM64 / Apple Silicon macOS (decisions #207, #208): `internal/session` shared with `provider-emulator` (arch-aware ABIs), `provider-docker` (Docker Engine HTTP API v1.44, session state in container labels + optional `stateFile`, automatic GPU `guest` fallback, VPN sidecar via `network_mode: container:` and `/archive` config upload, async image pull), multi-arch `linux/amd64,linux/arm64` `holtdroid-session` and `holtdroid-redroid` (Android 12–16 `_64only`; Android 11 `amd64`-only), `deploy/docker/compose.yaml` (local volumes, `auth.mode: none`, Chromium + Holtdroid WebView sync), `deploy/docker/lima-holtdroid.yaml` for macOS, and docs (`start/docker`, `configuration/docker`, [docker-compose.md](docker-compose.md))
 - [ ] More sync jobs (CI artifacts) writing the source layout
 - [ ] Listing cache for very large buckets (today every request lists the store)
 - [ ] `.apks` / `.xapk` split APK support

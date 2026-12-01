@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://holtdroid.github.io/sitemap-index.xml
+Sitemap: https://holtdroid.dev/sitemap-index.xml

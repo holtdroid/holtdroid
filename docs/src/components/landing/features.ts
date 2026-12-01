@@ -369,7 +369,8 @@ export const operate: { icon?: IconName; title: string; text: string; chips?: st
 ]
 
 export const operateLinks = [
-  { label: "Installation", href: "/start/installation/", primary: true },
+  { label: "Docker Compose", href: "/start/docker/", primary: true },
+  { label: "Kubernetes", href: "/start/installation/" },
   { label: "Configuration", href: "/configuration/overview/" },
   { label: "Architecture", href: "/concepts/architecture/" },
 ]
@@ -435,7 +436,9 @@ export const ticker = [
   "Camera & microphone",
   "Real USB phones",
   "Passkeys",
+  "Docker Compose",
   "Helm",
+  "x86_64 & arm64",
 ]
 
 export const stats: { parts: (string | number)[]; label: string }[] = [

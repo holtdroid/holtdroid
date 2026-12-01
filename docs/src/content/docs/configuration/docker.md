@@ -1,6 +1,6 @@
 ---
 title: Docker provider
-description: Run Android redroid sessions as Docker containers on one or more Linux x86_64 hosts without Kubernetes.
+description: Run Android redroid sessions as Docker containers on one or more Linux (x86_64 or arm64) hosts or Apple Silicon Macs without Kubernetes.
 sidebar:
   order: 7
 ---
@@ -8,9 +8,10 @@ sidebar:
 The `provider-docker` service implements the same Provider contract as
 [`provider-emulator`](/configuration/emulator/), running each Android session as
 Docker containers (redroid, the device agent and an optional sing-box VPN
-sidecar) directly against the Docker Engine API on a single Linux host. To
-scale across multiple Docker hosts, run one `provider-docker` per host and list
-all of them under `providers` in the api config.
+sidecar) directly against the Docker Engine API on a Linux (`x86_64` or `arm64`)
+host or an Apple Silicon Mac inside a Lima VM. To scale across multiple Docker
+hosts, run one `provider-docker` per host and list all of them under `providers`
+in the api config.
 
 For a ready-to-run setup with local storage, disabled auth and preconfigured
 Chromium + Holtdroid WebView builds, see [Docker Compose](/start/docker/).
@@ -55,8 +56,8 @@ hostCgroup: /sys/fs/cgroup # mounted read-only into agent for device load metric
 | `names`                                               | Optional labels shown for slots `1..N` instead of `<hostName>-1`, `<hostName>-2`, …                                                                                                                                                                                                                                                                                                           |
 | `image`, `imagePullPolicy`                            | Session agent image (`ghcr.io/holtdroid/holtdroid-session:main`) and pull policy (`IfNotPresent`, `Always`, `Never`), applied to the redroid and sing-box images too. Missing images are pulled asynchronously while the UI shows provisioning progress.                                                                                                                                      |
 | `agentPort`, `tunnelPort`                             | Ports the agent listens on inside the session network namespace (defaults `18580` and `18581`).                                                                                                                                                                                                                                                                                               |
-| `redroid.images`                                      | Android version → redroid image map (`ghcr.io/holtdroid/holtdroid-redroid:<version>`). Supports Android 11–16; the newest configured version is the default.                                                                                                                                                                                                                                  |
-| `redroid.gpu`                                         | Host DRI render node (default `/dev/dri/renderD128`). Set to `""` on hosts without a GPU to boot Android with `androidboot.redroid_gpu_mode=guest` (software rendering).                                                                                                                                                                                                                      |
+| `redroid.images`                                      | Android version → redroid image map (`ghcr.io/holtdroid/holtdroid-redroid:<version>`). Supports Android 11–16 on `x86_64` and Android 12–16 on `arm64`; the newest configured version is the default.                                                                                                                                                                                         |
+| `redroid.gpu`                                         | Host DRI render node (default `/dev/dri/renderD128`). If the configured node does not exist on the Docker host (headless servers, arm64 hosts or VMs), `provider-docker` logs a warning and falls back to `androidboot.redroid_gpu_mode=guest` automatically; set `""` to request software rendering explicitly.                                                                              |
 | `redroid.privileged`                                  | `false` (default): drops all capabilities except the set Android needs (plus `MKNOD` for dynamic `/dev/block/loopN` nodes), applies Docker's default seccomp profile plus `userfaultfd`, sets `cgroupns: private`, maps `/dev/null` to `/dev/kmsg` and sets `device_cgroup_rules` for loop and binder devices directly — no NRI plugin needed. `true`: runs the Android container privileged. |
 | `redroid.shell`, `screens`, `fps`, `dataSize`, `args` | Shared with [`provider-emulator`](/configuration/emulator/#screens-and-android-versions).                                                                                                                                                                                                                                                                                                     |
 | `resources`, `agentResources`                         | Memory and optional CPU limits (`limits.memory`, `limits.cpu`) applied as Docker container limits. Leave `cpu` unset so busy sessions can borrow idle cores.                                                                                                                                                                                                                                  |
@@ -75,6 +76,6 @@ Stopping or reaping a session removes all containers and the `/data` volume carr
 
 ## Host requirements and security
 
-- **Linux x86_64** with `CONFIG_ANDROID_BINDERFS` in the kernel (`grep -w binder /proc/devices`).
+- **Linux `x86_64` or `arm64`** with `CONFIG_ANDROID_BINDERFS` in the kernel (`grep -w binder /proc/devices`), or **Apple Silicon macOS** via Lima (`deploy/docker/lima-holtdroid.yaml`). On `arm64`, `provider-docker` advertises native `arm64-v8a` only (Android 12–16 `_64only` images).
 - **Docker Engine 25+** (Engine API v1.44+).
 - **Docker socket = root on the host.** `provider-docker` needs access to `/var/run/docker.sock`, and Android containers still share the host kernel. Run sessions on a dedicated host for trusted users — see [Emulator security](/operations/emulator-security/).

@@ -1,17 +1,17 @@
 ---
 title: Docker Compose
-description: Запуск Holtdroid на одном Linux x86_64 хосте через Docker Compose с локальным диском, выключенной аутентификацией и преднастроенными Chromium и Holtdroid WebView.
+description: Запуск Holtdroid на Linux (x86_64 или arm64) или macOS Apple Silicon через Docker Compose с локальным диском, выключенной аутентификацией и преднастроенными Chromium и Holtdroid WebView.
 sidebar:
   order: 4
 ---
 
 import { Steps, Aside } from "@astrojs/starlight/components"
 
-Для запуска Holtdroid не обязательно разворачивать Kubernetes. С провайдером `provider-docker` портал, провайдер устройств и синхронизация сборок поднимаются одним `compose.yaml` на обычном Linux x86_64 сервере с хранением данных на локальных Docker volumes — без кластера, без S3 и без настройки аутентификации.
+Для запуска Holtdroid не обязательно разворачивать Kubernetes. С провайдером `provider-docker` портал, провайдер устройств и синхронизация сборок поднимаются одним `compose.yaml` на Linux (`x86_64` или `arm64`) или Mac с Apple Silicon с хранением данных на локальных Docker volumes — без кластера, без S3 и без настройки аутентификации.
 
 ## Требования к хосту
 
-- **Linux x86_64** с **Docker Engine 25+** и **Docker Compose v2.23+**.
+- **Linux (`x86_64` или `arm64`)** с **Docker Engine 25+** и **Docker Compose v2.23+**, либо **macOS на Apple Silicon** через [Lima](https://lima-vm.io/) (см. раздел [macOS (Apple Silicon)](#macos-apple-silicon) ниже).
 - **Поддержка Android binderfs** в ядре (`CONFIG_ANDROID_BINDERFS`). Проверить можно командой:
 
   ```sh
@@ -20,8 +20,8 @@ import { Steps, Aside } from "@astrojs/starlight/components"
 
   Если вывод пустой — загрузите модуль или установите пакет дополнительных модулей ядра вашего дистрибутива (например, `linux-modules-extra-$(uname -r)` в Ubuntu и `modprobe binder_linux`).
 
-- **GPU (опционально).** Аппаратный рендеринг использует Mesa render-ноду `/dev/dri/renderD128` (встроенная графика Intel или AMD). На серверах и VM без GPU укажите `redroid.gpu: ""`, чтобы включить программный рендеринг.
-- **ARM64 / macOS.** Образы `holtdroid-redroid` и `holtdroid-session` сейчас собираются только под `linux/amd64`. План по macOS и arm64 описан в `design/docker-compose.md`.
+- **GPU (опционально).** Аппаратный рендеринг использует Mesa render-ноду `/dev/dri/renderD128` (встроенная графика Intel или AMD на `x86_64`). На серверах, arm64-хостах и VM без `/dev/dri/renderD128` провайдер `provider-docker` автоматически переключается на программный рендеринг (`androidboot.redroid_gpu_mode=guest`); также можно явно указать `redroid.gpu: ""`.
+- **Особенности `arm64`.** Образы `holtdroid`, `holtdroid-session`, `holtdroid-sync` и `holtdroid-redroid` (Android 12–16) публикуются как multi-arch (`linux/amd64` и `linux/arm64`). На `arm64` Android запускается в нативном 64-битном режиме `arm64-v8a` (базовые образы `_64only`, чтобы запускаться на Apple Silicon, Graviton 3/4, Ampere и Raspberry Pi 5 без аппаратной поддержки 32-битного ARM); APK только под `x86_64` или `armeabi-v7a` на `arm64` не запустятся, а Android 11 публикуется только для `linux/amd64`.
 
 <Aside type="caution">
   `provider-docker` монтирует `/var/run/docker.sock` и запускается от `root` внутри контейнера, что эквивалентно правам
@@ -31,7 +31,7 @@ import { Steps, Aside } from "@astrojs/starlight/components"
 
 ## Быстрый старт
 
-В этом лёгком сценарии аутентификация отключена (`auth.mode: none`), всё хранится на локальном диске в Docker volumes (кеш APK, загрузки, записи сессий, данные приложений и база SQLite), а сервис [holtdroid-github-sync](https://github.com/holtdroid/holtdroid-sync) автоматически скачивает свежие релизы [Holtdroid WebView](/tools/webview/) и [Chromium](/sources/chromium/#prebuilt-releases) (`x86_64`) напрямую из наших репозиториев (~350 МБ).
+В этом лёгком сценарии аутентификация отключена (`auth.mode: none`), всё хранится на локальном диске в Docker volumes (кеш APK, загрузки, записи сессий, данные приложений и база SQLite), а сервис [holtdroid-github-sync](https://github.com/holtdroid/holtdroid-sync) автоматически скачивает свежий релиз [Holtdroid WebView](/tools/webview/) и [Chromium](/sources/chromium/#prebuilt-releases) (`x86_64` и `arm64`) напрямую из наших репозиториев (~790 МБ).
 
 <Steps>
 
@@ -129,7 +129,7 @@ import { Steps, Aside } from "@astrojs/starlight/components"
          redroid:
            images:
              "15": ghcr.io/holtdroid/holtdroid-redroid:15
-           # Укажите gpu: "" на серверах без /dev/dri/renderD128 для программного рендеринга.
+           # Если /dev/dri/renderD128 отсутствует, автоматически включится программный рендеринг.
            gpu: /dev/dri/renderD128
          stateFile: /var/lib/holtdroid/docker-state.json
 
@@ -138,13 +138,14 @@ import { Steps, Aside } from "@astrojs/starlight/components"
          interval: 6h
          repos:
            - repo: holtdroid/holtdroid-webview
-             releases: 2
+             releases: 1
              include:
-               - "!*-arm64-v8a.apk"
+               - "!*-gecko-*.apk"
            - repo: holtdroid/chromium-builds
-             releases: 2
+             releases: 1
              include:
                - "*/chromium-*-x86_64.apk"
+               - "*/chromium-*-arm64.apk"
          target:
            type: filesystem
            filesystem:
@@ -182,9 +183,21 @@ import { Steps, Aside } from "@astrojs/starlight/components"
 
 </Steps>
 
+## macOS (Apple Silicon)
+
+Docker Desktop и OrbStack используют кастомные Linux-ядра без `CONFIG_ANDROID_BINDERFS`, поэтому Android-контейнеры внутри них не запустятся. На Mac с Apple Silicon запустите Docker в Ubuntu VM через [Lima](https://lima-vm.io/) по шаблону `deploy/docker/lima-holtdroid.yaml` — он установит `linux-modules-extra`, загрузит `binder_linux` и `mac80211_hwsim` (эмуляция Wi-Fi) и откроет rootful Docker-сокет:
+
+```sh
+brew install lima
+limactl start --yes --name=holtdroid deploy/docker/lima-holtdroid.yaml
+export DOCKER_HOST="unix://$HOME/.lima/holtdroid/sock/docker.sock"
+docker compose -f deploy/docker/compose.yaml up -d
+```
+
+Затем откройте [http://localhost:8080](http://localhost:8080) — Lima автоматически пробрасывает порт `8080` на macOS. Android 12–16 запускаются на Apple Silicon нативно с программным рендерингом (`guest`); выбирайте сборку Chromium `arm64` или любой `arm64-v8a`/универсальный APK (например, Holtdroid WebView).
+
 ## Что можно донастроить дальше
 
-- **Нет GPU на сервере?** Замените `gpu: /dev/dri/renderD128` на `gpu: ""` в `provider-docker-config` и перезапустите `provider-docker` — сессии перейдут на программный рендеринг (`androidboot.redroid_gpu_mode=guest`).
-- **Полный каталог версий Chromium и WebView.** В лёгком примере выше хранятся только 2 последних релиза Chromium. Чтобы скачать все версии начиная с Chromium 83 и включить выбор версии WebView в диалоге запуска на локальном диске (~55 ГБ), используйте `holtdroid-chromium-builds-sync` с записью в `/var/lib/holtdroid/sync/chromium-builds`, подключив `…/browser` как read-only источник, а `…/webview` — как `webview.storage` (см. [Chromium versions](/sources/chromium/#prebuilt-releases)).
+- **Полный каталог версий Chromium и WebView.** В лёгком примере выше хранится только последний релиз Chromium. Чтобы скачать все версии начиная с Chromium 83 и включить выбор версии WebView в диалоге запуска на локальном диске (~55 ГБ), используйте `holtdroid-chromium-builds-sync` с записью в `/var/lib/holtdroid/sync/chromium-builds`, подключив `…/browser` как read-only источник, а `…/webview` — как `webview.storage` (см. [Chromium versions](/sources/chromium/#prebuilt-releases)).
 - **Аутентификация.** Перед публикацией в сеть замените `auth.mode: none` на `anonymous`, `password`, `oidc`, `header` или `users` — см. [Authentication](/configuration/authentication/).
 - **VPN-локации, другие версии Android и S3.** Полный список опций — в [Docker provider](/configuration/docker/) и [Storage](/configuration/storage/).

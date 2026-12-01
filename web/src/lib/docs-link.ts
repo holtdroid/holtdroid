@@ -1,4 +1,4 @@
-export const docsUrl = "https://holtdroid.github.io/"
+export const docsUrl = "https://holtdroid.dev/"
 
 export function docsUrlWithReturn(returnUrl: string) {
   return `${docsUrl}#returnUrl=${encodeURIComponent(returnUrl)}`

@@ -55,6 +55,7 @@ type fakeDocker struct {
 	volumes    map[string]map[string]string
 	pullHook   func(ctx context.Context, ref string) error
 	failStart  string // role whose StartContainer fails
+	missingGPU bool   // fail StartContainer when /dev/dri/renderD128 is requested
 	nextIP     int
 }
 
@@ -222,6 +223,15 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 			http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
 			return
+		}
+		if f.missingGPU {
+			for _, d := range c.spec.HostConfig.Devices {
+				if d.PathOnHost == "/dev/dri/renderD128" {
+					f.mu.Unlock()
+					http.Error(w, `{"message":"error gathering device information while adding custom device \"/dev/dri/renderD128\": no such file or directory"}`, http.StatusInternalServerError)
+					return
+				}
+			}
 		}
 		if f.failStart != "" && c.spec.Labels["holtdroid.role"] == f.failStart {
 			f.mu.Unlock()
@@ -688,6 +698,37 @@ func TestDockerProviderPrivilegedAndGuestGPU(t *testing.T) {
 	android := fd.byRole(session.ContainerAndroid)
 	if !android.spec.HostConfig.Privileged || !slices.Contains(android.spec.Cmd, "androidboot.redroid_gpu_mode=guest") {
 		t.Fatalf("android spec = %+v", android.spec)
+	}
+}
+
+func TestDockerProviderARM64AndAutoGPUFallback(t *testing.T) {
+	fd := newFakeDocker()
+	fd.info.Architecture = "aarch64"
+	fd.missingGPU = true
+	p := newTestProvider(t, fd, nil)
+
+	caps, err := p.Capabilities(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(caps.ABIs, []string{"arm64-v8a"}) {
+		t.Fatalf("arm64 ABIs = %v", caps.ABIs)
+	}
+	s, err := p.Create(t.Context(), contract.CreateSession{
+		ArtifactURL: "http://api:8081/internal/artifacts/abc",
+		ArtifactRef: "local/app.apk@1",
+		Package:     "com.example.app",
+		Owner:       "local",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.Capabilities.ABIs, []string{"arm64-v8a"}) {
+		t.Fatalf("session arm64 ABIs = %v", s.Capabilities.ABIs)
+	}
+	android := fd.byRole(session.ContainerAndroid)
+	if android == nil || !slices.Contains(android.spec.Cmd, "androidboot.redroid_gpu_mode=guest") {
+		t.Fatalf("expected guest gpu fallback, got %+v", android)
 	}
 }
 
