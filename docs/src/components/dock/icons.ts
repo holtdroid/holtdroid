@@ -3,7 +3,10 @@ const circle = (cx: number, cy: number, r: number) =>
 
 export const icons = {
   home: ["M4 11l8-7 8 7v9H4z", "M10 20v-6h4v6"],
-  book: ["M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z", "M4 19V5"],
+  book: [
+    "M12 7v14",
+    "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
+  ],
   guide: [circle(12, 12, 9), "M8 12l3 3 5-6"],
   puzzle: ["M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3z"],
   search: [circle(11, 11, 7), "M20 20l-3.5-3.5"],

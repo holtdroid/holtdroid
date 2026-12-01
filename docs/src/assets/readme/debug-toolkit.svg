@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-label="Holtdroid debugging toolkit: WebView DevTools and Chromium 83-159, Decrypted HTTPS MITM and Rules, Native UI Inspector and Frida, Session Recordings, Appium and MCP">
+  <defs>
+    <style>
+      .f { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+      .m { font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace; }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      @keyframes playhead {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(344px); }
+      }
+      @keyframes tree-sel {
+        0%, 30% { transform: translateY(0); }
+        35%, 65% { transform: translateY(24px); }
+        70%, 95% { transform: translateY(48px); }
+        100% { transform: translateY(0); }
+      }
+      @keyframes mglow {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.4; }
+      }
+      .pulse { animation: pulse 2.2s ease-in-out infinite; }
+      .playhead { animation: playhead 5.5s linear infinite; }
+      .tree-sel { animation: tree-sel 6s ease-in-out infinite; }
+      .mglow { animation: mglow 2.6s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .pulse, .playhead, .tree-sel, .mglow { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Card 1: Top-Left -->
+  <path d="M23.7 0.5H448.3C458.5 0.5 464.7 1.7 467.5 4.5C470.3 7.3 471.5 13.5 471.5 23.7V178.3C471.5 188.5 470.3 194.7 467.5 197.5C464.7 200.3 458.5 201.5 448.3 201.5H23.7C13.5 201.5 7.3 200.3 4.5 197.5C1.7 194.7 0.5 188.5 0.5 178.3V23.7C0.5 13.5 1.7 7.3 4.5 4.5C7.3 1.7 13.5 0.5 23.7 0.5Z" fill="#131315" stroke="#27272c"/>
+  <text x="22" y="30" class="m" font-size="10.5" font-weight="600" fill="#6aa5ff" letter-spacing="0.8">WEBVIEW &amp; BROWSERS</text>
+  <text x="22" y="54" class="f" font-size="16" font-weight="600" fill="#ededef">DevTools &amp; any Chromium 83–159</text>
+  <text x="22" y="73" class="f" font-size="12.5" fill="#a1a1aa">Attach Chrome DevTools at runtime without patching the APK.</text>
+
+  <path d="M38 90H434.1C441.1 90 445.3 90.8 447.3 92.7C449.2 94.7 450 98.9 450 106V164.1C450 171.1 449.2 175.3 447.3 177.3C445.3 179.2 441.1 180 434.1 180H38C30.9 180 26.7 179.2 24.7 177.3C22.8 175.3 22 171.1 22 164.1V106C22 98.9 22.8 94.7 24.7 92.7C26.7 90.8 30.9 90 38 90Z" fill="#0e0e11" stroke="#242429"/>
+  <text x="36" y="110" class="m" font-size="10" fill="#a1a1aa">MILESTONE PICKER</text>
+  <text x="436" y="110" text-anchor="end" class="m" font-size="10" fill="#3dd68c">WebView 120</text>
+  <g fill="#2d2d35">
+    <rect x="38" y="138" width="4" height="22" rx="2"/>
+    <rect x="52" y="144" width="4" height="16" rx="2"/>
+    <rect x="66" y="140" width="4" height="20" rx="2"/>
+    <rect x="80" y="136" width="4" height="24" rx="2"/>
+    <rect x="94" y="142" width="4" height="18" rx="2"/>
+    <rect x="108" y="132" width="4" height="28" rx="2" fill="#52525b"/>
+    <rect x="122" y="138" width="4" height="22" rx="2"/>
+    <rect x="136" y="144" width="4" height="16" rx="2"/>
+    <rect x="150" y="138" width="4" height="22" rx="2"/>
+    <rect x="164" y="142" width="4" height="18" rx="2"/>
+    <rect x="178" y="130" width="4" height="30" rx="2" fill="#52525b"/>
+    <rect x="192" y="138" width="4" height="22" rx="2"/>
+    <rect x="206" y="136" width="4" height="24" rx="2"/>
+    <rect x="220" y="142" width="4" height="18" rx="2"/>
+    <rect x="234" y="126" width="6" height="34" rx="3" fill="#6aa5ff" class="mglow"/>
+    <rect x="250" y="138" width="4" height="22" rx="2"/>
+    <rect x="264" y="142" width="4" height="18" rx="2"/>
+    <rect x="278" y="136" width="4" height="24" rx="2"/>
+    <rect x="292" y="142" width="4" height="18" rx="2"/>
+    <rect x="306" y="130" width="4" height="30" rx="2" fill="#52525b"/>
+    <rect x="320" y="138" width="4" height="22" rx="2"/>
+    <rect x="334" y="142" width="4" height="18" rx="2"/>
+    <rect x="348" y="136" width="4" height="24" rx="2"/>
+    <rect x="362" y="140" width="4" height="20" rx="2"/>
+    <rect x="376" y="132" width="4" height="28" rx="2" fill="#52525b"/>
+    <rect x="390" y="138" width="4" height="22" rx="2"/>
+    <rect x="404" y="142" width="4" height="18" rx="2"/>
+    <rect x="418" y="134" width="4" height="26" rx="2" fill="#3dd68c"/>
+    <rect x="432" y="138" width="4" height="22" rx="2" fill="#f5b544"/>
+  </g>
+  <text x="36" y="172" class="m" font-size="9.5" fill="#71717a">83</text>
+  <text x="102" y="172" class="m" font-size="9.5" fill="#71717a">100</text>
+  <text x="228" y="172" class="m" font-size="9.5" font-weight="600" fill="#6aa5ff">120</text>
+  <text x="300" y="172" class="m" font-size="9.5" fill="#71717a">140</text>
+  <text x="412" y="172" class="m" font-size="9.5" fill="#3dd68c">159</text>
+
+  <!-- Card 2: Top-Right -->
+  <path d="M511.7 0.5H936.3C946.5 0.5 952.7 1.7 955.5 4.5C958.3 7.3 959.5 13.5 959.5 23.7V178.3C959.5 188.5 958.3 194.7 955.5 197.5C952.7 200.3 946.5 201.5 936.3 201.5H511.7C501.5 201.5 495.3 200.3 492.5 197.5C489.7 194.7 488.5 188.5 488.5 178.3V23.7C488.5 13.5 489.7 7.3 492.5 4.5C495.3 1.7 501.5 0.5 511.7 0.5Z" fill="#131315" stroke="#27272c"/>
+  <text x="510" y="30" class="m" font-size="10.5" font-weight="600" fill="#b494ff" letter-spacing="0.8">HTTPS MITM &amp; NETWORK</text>
+  <text x="510" y="54" class="f" font-size="16" font-weight="600" fill="#ededef">Live traffic rules, DNS &amp; VPN</text>
+  <text x="510" y="73" class="f" font-size="12.5" fill="#a1a1aa">Decrypt TLS, mock responses, inspect caches and throttle links.</text>
+
+  <g>
+    <path d="M521.6 90H926.4C931.5 90 934.6 90.6 936 92C937.4 93.4 938 96.5 938 101.6V104.4C938 109.5 937.4 112.6 936 114C934.6 115.4 931.5 116 926.4 116H521.6C516.5 116 513.4 115.4 512 114C510.6 112.6 510 109.5 510 104.4V101.6C510 96.5 510.6 93.4 512 92C513.4 90.6 516.5 90 521.6 90Z" fill="#0e0e11" stroke="#242429"/>
+    <circle cx="524" cy="103" r="3.5" fill="#b494ff" class="pulse"/>
+    <text x="536" y="107" class="m" font-size="10.5" fill="#b494ff">MOCK</text>
+    <text x="582" y="107" class="m" font-size="10.5" fill="#ededef">/api/v2/flags → 200 JSON</text>
+    <text x="926" y="107" text-anchor="end" class="m" font-size="10" fill="#a1a1aa">6 hits</text>
+
+    <path d="M521.6 122H926.4C931.5 122 934.6 122.6 936 124C937.4 125.4 938 128.5 938 133.6V136.4C938 141.5 937.4 144.6 936 146C934.6 147.4 931.5 148 926.4 148H521.6C516.5 148 513.4 147.4 512 146C510.6 144.6 510 141.5 510 136.4V133.6C510 128.5 510.6 125.4 512 124C513.4 122.6 516.5 122 521.6 122Z" fill="#0e0e11" stroke="#242429"/>
+    <circle cx="524" cy="135" r="3.5" fill="#6aa5ff" class="pulse"/>
+    <text x="536" y="139" class="m" font-size="10.5" fill="#6aa5ff">DNS</text>
+    <text x="582" y="139" class="m" font-size="10.5" fill="#ededef">api.staging → 10.24.0.18</text>
+    <text x="926" y="139" text-anchor="end" class="m" font-size="10" fill="#a1a1aa">TTL 30s</text>
+
+    <path d="M521.6 154H926.4C931.5 154 934.6 154.6 936 156C937.4 157.4 938 160.5 938 165.6V168.4C938 173.5 937.4 176.6 936 178C934.6 179.4 931.5 180 926.4 180H521.6C516.5 180 513.4 179.4 512 178C510.6 176.6 510 173.5 510 168.4V165.6C510 160.5 510.6 157.4 512 156C513.4 154.6 516.5 154 521.6 154Z" fill="#0e0e11" stroke="#242429"/>
+    <circle cx="524" cy="167" r="3.5" fill="#f47c79"/>
+    <text x="536" y="171" class="m" font-size="10.5" fill="#f47c79">BLOCK</text>
+    <text x="582" y="171" class="m" font-size="10.5" fill="#ededef">*/telemetry/*</text>
+    <text x="926" y="171" text-anchor="end" class="m" font-size="10" fill="#a1a1aa">14 hits</text>
+  </g>
+
+  <!-- Card 3: Bottom-Left -->
+  <path d="M23.7 218.5H448.3C458.5 218.5 464.7 219.7 467.5 222.5C470.3 225.3 471.5 231.5 471.5 241.7V396.3C471.5 406.5 470.3 412.7 467.5 415.5C464.7 418.3 458.5 419.5 448.3 419.5H23.7C13.5 419.5 7.3 418.3 4.5 415.5C1.7 412.7 0.5 406.5 0.5 396.3V241.7C0.5 231.5 1.7 225.3 4.5 222.5C7.3 219.7 13.5 218.5 23.7 218.5Z" fill="#131315" stroke="#27272c"/>
+  <text x="22" y="248" class="m" font-size="10.5" font-weight="600" fill="#3dd68c" letter-spacing="0.8">NATIVE &amp; RUNTIME</text>
+  <text x="22" y="272" class="f" font-size="16" font-weight="600" fill="#ededef">UI Inspector &amp; Frida scripts</text>
+  <text x="22" y="291" class="f" font-size="12.5" fill="#a1a1aa">Inspect view trees, verify selectors and run live Frida hooks.</text>
+
+  <path d="M38 308H434.1C441.1 308 445.3 308.8 447.3 310.7C449.2 312.7 450 316.9 450 323.9V382.1C450 389.1 449.2 393.3 447.3 395.3C445.3 397.2 441.1 398 434.1 398H38C30.9 398 26.7 397.2 24.7 395.3C22.8 393.3 22 389.1 22 382.1V323.9C22 316.9 22.8 312.7 24.7 310.7C26.7 308.8 30.9 308 38 308Z" fill="#0e0e11" stroke="#242429"/>
+  <rect x="28" y="315" width="416" height="22" rx="5" fill="#3dd68c" fill-opacity="0.12" class="tree-sel"/>
+  <text x="38" y="330" class="m" font-size="10.5" fill="#d4d4d8">FrameLayout  [0,0][1080,2400]</text>
+  <text x="54" y="354" class="m" font-size="10.5" fill="#6aa5ff">└─ WebView  #main-webview</text>
+  <text x="70" y="378" class="m" font-size="10.5" fill="#3dd68c">└─ Button  #checkout-btn</text>
+  <text x="436" y="330" text-anchor="end" class="m" font-size="9.5" fill="#a1a1aa">Frida · Logcat</text>
+
+  <!-- Card 4: Bottom-Right -->
+  <path d="M511.7 218.5H936.3C946.5 218.5 952.7 219.7 955.5 222.5C958.3 225.3 959.5 231.5 959.5 241.7V396.3C959.5 406.5 958.3 412.7 955.5 415.5C952.7 418.3 946.5 419.5 936.3 419.5H511.7C501.5 419.5 495.3 418.3 492.5 415.5C489.7 412.7 488.5 406.5 488.5 396.3V241.7C488.5 231.5 489.7 225.3 492.5 222.5C495.3 219.7 501.5 218.5 511.7 218.5Z" fill="#131315" stroke="#27272c"/>
+  <text x="510" y="248" class="m" font-size="10.5" font-weight="600" fill="#f5b544" letter-spacing="0.8">AUTOMATION &amp; REPLAY</text>
+  <text x="510" y="272" class="f" font-size="16" font-weight="600" fill="#ededef">Recordings, Appium &amp; AI MCP</text>
+  <text x="510" y="291" class="f" font-size="12.5" fill="#a1a1aa">Share synced replays, run E2E suites or drive devices via MCP.</text>
+
+  <path d="M526 308H922C929.1 308 933.3 308.8 935.3 310.7C937.2 312.7 938 316.9 938 323.9V382.1C938 389.1 937.2 393.3 935.3 395.3C933.3 397.2 929.1 398 922 398H526C518.9 398 514.7 397.2 512.7 395.3C510.8 393.3 510 389.1 510 382.1V323.9C510 316.9 510.8 312.7 512.7 310.7C514.7 308.8 518.9 308 526 308Z" fill="#0e0e11" stroke="#242429"/>
+  <text x="524" y="328" class="m" font-size="9.5" fill="#a1a1aa">VIDEO</text>
+  <rect x="576" y="320" width="346" height="10" rx="5" fill="#1e1e24"/>
+  <rect x="576" y="320" width="228" height="10" rx="5" fill="#6aa5ff" fill-opacity="0.45"/>
+
+  <text x="524" y="348" class="m" font-size="9.5" fill="#a1a1aa">HTTPS</text>
+  <rect x="576" y="340" width="346" height="10" rx="5" fill="#1e1e24"/>
+  <rect x="600" y="341" width="34" height="8" rx="3" fill="#3dd68c"/>
+  <rect x="656" y="341" width="52" height="8" rx="3" fill="#b494ff"/>
+  <rect x="742" y="341" width="42" height="8" rx="3" fill="#3dd68c"/>
+  <rect x="818" y="341" width="28" height="8" rx="3" fill="#f47c79"/>
+
+  <text x="524" y="368" class="m" font-size="9.5" fill="#a1a1aa">LOGS</text>
+  <rect x="576" y="360" width="346" height="10" rx="5" fill="#1e1e24"/>
+  <rect x="612" y="361" width="18" height="8" rx="3" fill="#f5b544"/>
+  <rect x="692" y="361" width="46" height="8" rx="3" fill="#6aa5ff"/>
+  <rect x="786" y="361" width="32" height="8" rx="3" fill="#3dd68c"/>
+
+  <g class="playhead">
+    <line x1="576" y1="315" x2="576" y2="374" stroke="#ededef" stroke-width="1.5"/>
+    <circle cx="576" cy="315" r="3" fill="#ededef"/>
+  </g>
+
+  <text x="524" y="390" class="m" font-size="10" fill="#a1a1aa">/wd/hub (Appium)  ·  /api/v1/mcp (AI agents)</text>
+</svg>

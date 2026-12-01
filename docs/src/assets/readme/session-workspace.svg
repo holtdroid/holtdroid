@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="340" viewBox="0 0 960 340" role="img" aria-label="How Holtdroid works: APK and Chromium WebView flow into an on-demand Android 11-16 device and stream live into one browser tab with DevTools, MITM proxy, UI Inspector, Frida, Recordings, Appium and MCP">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6aa5ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#6aa5ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#27272c"/>
+    </pattern>
+    <style>
+      .f { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+      .m { font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace; }
+      @keyframes flow {
+        to { stroke-dashoffset: -24; }
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @keyframes focus-box {
+        0%, 100% { stroke-opacity: 1; fill-opacity: 0.14; }
+        50% { stroke-opacity: 0.45; fill-opacity: 0.05; }
+      }
+      @keyframes card-hi-1 { 0%, 22% { stroke: #6aa5ff; } 26%, 100% { stroke: #27272c; } }
+      @keyframes card-hi-2 { 0%, 24% { stroke: #27272c; } 28%, 48% { stroke: #b494ff; } 52%, 100% { stroke: #27272c; } }
+      @keyframes card-hi-3 { 0%, 50% { stroke: #27272c; } 54%, 74% { stroke: #3dd68c; } 78%, 100% { stroke: #27272c; } }
+      @keyframes card-hi-4 { 0%, 76% { stroke: #27272c; } 80%, 98% { stroke: #f5b544; } 100% { stroke: #27272c; } }
+      .flow { stroke-dasharray: 5 7; animation: flow 1.1s linear infinite; }
+      .pulse { animation: pulse 2.2s ease-in-out infinite; }
+      .fbox { animation: focus-box 2.8s ease-in-out infinite; }
+      .c1 { animation: card-hi-1 8s ease-in-out infinite; }
+      .c2 { animation: card-hi-2 8s ease-in-out infinite; }
+      .c3 { animation: card-hi-3 8s ease-in-out infinite; }
+      .c4 { animation: card-hi-4 8s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .flow, .pulse, .fbox, .c1, .c2, .c3, .c4 { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Outer squircle container -->
+  <path d="M26.6 0.5H933.4C944.9 0.5 951.9 1.9 955 5C958.1 8.1 959.5 15.1 959.5 26.6V313.4C959.5 324.9 958.1 331.9 955 335C951.9 338.1 944.9 339.5 933.4 339.5H26.6C15.1 339.5 8.1 338.1 5 335C1.9 331.9 0.5 324.9 0.5 313.4V26.6C0.5 15.1 1.9 8.1 5 5C8.1 1.9 15.1 0.5 26.6 0.5Z" fill="#0a0a0b" stroke="#27272c"/>
+  <path d="M27.1 1H932.9C944.4 1 951.4 2.4 954.5 5.5C957.6 8.6 959 15.6 959 27.1V312.9C959 324.4 957.6 331.4 954.5 334.5C951.4 337.6 944.4 339 932.9 339H27.1C15.6 339 8.6 337.6 5.5 334.5C2.4 331.4 1 324.4 1 312.9V27.1C1 15.6 2.4 8.6 5.5 5.5C8.6 2.4 15.6 1 27.1 1Z" fill="url(#dots)" opacity="0.75"/>
+  <ellipse cx="450" cy="170" rx="240" ry="150" fill="url(#glow)"/>
+
+  <!-- Animated flow connectors: Left -> Center -->
+  <g fill="none" stroke="#52525b" stroke-width="1.5" stroke-linecap="round">
+    <path d="M262 84 C 306 84, 306 146, 356 146" class="flow"/>
+    <path d="M262 170 L 356 170" class="flow"/>
+    <path d="M262 256 C 306 256, 306 194, 356 194" class="flow"/>
+  </g>
+
+  <!-- Animated flow connectors: Center -> Right -->
+  <g fill="none" stroke-width="1.5" stroke-linecap="round">
+    <path d="M544 134 C 586 134, 586 64, 624 64" stroke="#6aa5ff" stroke-opacity="0.7" class="flow"/>
+    <path d="M544 158 C 586 158, 586 134, 624 134" stroke="#b494ff" stroke-opacity="0.7" class="flow"/>
+    <path d="M544 182 C 586 182, 586 204, 624 204" stroke="#3dd68c" stroke-opacity="0.7" class="flow"/>
+    <path d="M544 206 C 586 206, 586 274, 624 274" stroke="#f5b544" stroke-opacity="0.7" class="flow"/>
+  </g>
+
+  <!-- LEFT COLUMN: Inputs -->
+  <text x="32" y="34" class="m" font-size="11" font-weight="500" fill="#71717a" letter-spacing="1.2">INPUTS</text>
+
+  <!-- Input 1 -->
+  <rect x="32" y="50" width="230" height="68" rx="12" fill="#131315" stroke="#27272c"/>
+  <circle cx="52" cy="74" r="4" fill="#6aa5ff"/>
+  <text x="66" y="78" class="f" font-size="13.5" font-weight="600" fill="#ededef">Your APK</text>
+  <text x="52" y="100" class="m" font-size="11" fill="#a1a1aa">Slack · S3 · GitHub · Upload</text>
+
+  <!-- Input 2 -->
+  <rect x="32" y="136" width="230" height="68" rx="12" fill="#131315" stroke="#27272c"/>
+  <circle cx="52" cy="160" r="4" fill="#3dd68c"/>
+  <text x="66" y="164" class="f" font-size="13.5" font-weight="600" fill="#ededef">Any WebView</text>
+  <text x="52" y="186" class="m" font-size="11" fill="#a1a1aa">Chromium 83–159 · untouched</text>
+
+  <!-- Input 3 -->
+  <rect x="32" y="222" width="230" height="68" rx="12" fill="#131315" stroke="#27272c"/>
+  <circle cx="52" cy="246" r="4" fill="#f5b544"/>
+  <text x="66" y="250" class="f" font-size="13.5" font-weight="600" fill="#ededef">Environment</text>
+  <text x="52" y="272" class="m" font-size="11" fill="#a1a1aa">VPN · 3G · GPS · Clock · DNS</text>
+
+  <!-- CENTER: Minimal Emulator Block -->
+  <text x="450" y="34" text-anchor="middle" class="m" font-size="11" font-weight="500" fill="#71717a" letter-spacing="1.2">ANDROID EMULATOR</text>
+
+  <rect x="356" y="50" width="188" height="240" rx="22" fill="#131315" stroke="#32323a" stroke-width="1.5"/>
+  <!-- Top speaker / camera dot -->
+  <rect x="430" y="61" width="40" height="4" rx="2" fill="#27272c"/>
+
+  <!-- Minimal abstract screen inside phone -->
+  <rect x="370" y="76" width="160" height="170" rx="12" fill="#0e0e11" stroke="#242429"/>
+  <!-- Browser / WebView bar -->
+  <rect x="380" y="86" width="140" height="18" rx="5" fill="#18181c"/>
+  <circle cx="390" cy="95" r="3" fill="#3dd68c" class="pulse"/>
+  <rect x="400" y="92" width="76" height="6" rx="3" fill="#2d2d35"/>
+  <!-- Abstract content blocks -->
+  <rect x="380" y="114" width="140" height="48" rx="8" fill="#18181c"/>
+  <rect x="392" y="126" width="68" height="8" rx="4" fill="#32323a"/>
+  <rect x="392" y="142" width="104" height="6" rx="3" fill="#242429"/>
+  <!-- Highlighted interactive element -->
+  <rect x="380" y="172" width="140" height="32" rx="8" fill="#6aa5ff" fill-opacity="0.14" stroke="#6aa5ff" stroke-width="1.5" stroke-dasharray="4 3" class="fbox"/>
+  <rect x="416" y="185" width="68" height="6" rx="3" fill="#ededef"/>
+  <!-- Skeleton footer -->
+  <rect x="380" y="214" width="92" height="6" rx="3" fill="#242429"/>
+  <rect x="380" y="226" width="62" height="6" rx="3" fill="#1f1f25"/>
+
+  <!-- Device caption inside bezel bottom -->
+  <text x="450" y="266" text-anchor="middle" class="f" font-size="12.5" font-weight="600" fill="#ededef">Android 11–16</text>
+  <text x="450" y="281" text-anchor="middle" class="m" font-size="10" fill="#a1a1aa">x86_64 · arm64 · redroid</text>
+
+  <!-- RIGHT COLUMN: One Browser Tab Tools -->
+  <text x="624" y="34" class="m" font-size="11" font-weight="500" fill="#71717a" letter-spacing="1.2">ONE BROWSER TAB</text>
+
+  <!-- Tool 1 -->
+  <rect x="624" y="42" width="304" height="54" rx="12" fill="#131315" stroke="#27272c" class="c1"/>
+  <circle cx="644" cy="69" r="4.5" fill="#6aa5ff"/>
+  <text x="659" y="65" class="f" font-size="13.5" font-weight="600" fill="#ededef">Chrome DevTools</text>
+  <text x="659" y="83" class="m" font-size="11" fill="#a1a1aa">WebView DOM · Network · Cache</text>
+
+  <!-- Tool 2 -->
+  <rect x="624" y="108" width="304" height="54" rx="12" fill="#131315" stroke="#27272c" class="c2"/>
+  <circle cx="644" cy="135" r="4.5" fill="#b494ff"/>
+  <text x="659" y="131" class="f" font-size="13.5" font-weight="600" fill="#ededef">HTTPS MITM Proxy</text>
+  <text x="659" y="149" class="m" font-size="11" fill="#a1a1aa">Decrypt · Mock · Block · Rewrite</text>
+
+  <!-- Tool 3 -->
+  <rect x="624" y="174" width="304" height="54" rx="12" fill="#131315" stroke="#27272c" class="c3"/>
+  <circle cx="644" cy="201" r="4.5" fill="#3dd68c"/>
+  <text x="659" y="197" class="f" font-size="13.5" font-weight="600" fill="#ededef">UI Inspector &amp; Frida</text>
+  <text x="659" y="215" class="m" font-size="11" fill="#a1a1aa">View tree · Selectors · Logcat</text>
+
+  <!-- Tool 4 -->
+  <rect x="624" y="240" width="304" height="54" rx="12" fill="#131315" stroke="#27272c" class="c4"/>
+  <circle cx="644" cy="267" r="4.5" fill="#f5b544"/>
+  <text x="659" y="263" class="f" font-size="13.5" font-weight="600" fill="#ededef">Replay, Appium &amp; MCP</text>
+  <text x="659" y="281" class="m" font-size="11" fill="#a1a1aa">Recordings · /wd/hub · AI agents</text>
+
+  <!-- Bottom subtle bar -->
+  <text x="480" y="320" text-anchor="middle" class="m" font-size="11" fill="#71717a">Self-hosted · Docker Compose &amp; Kubernetes · holtdroid.dev</text>
+</svg>

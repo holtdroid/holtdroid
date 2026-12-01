@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="276" viewBox="0 0 960 276" role="img" aria-label="Holtdroid — Give your testers a cozy holt. Self-hosted Android debugging and WebView workstation in one browser tab.">
+  <defs>
+    <clipPath id="hero-clip">
+      <path d="M32.2 1H927.8C941.5 1 949.9 2.6 953.6 6.4C957.4 10.1 959 18.5 959 32.2V243.8C959 257.5 957.4 265.9 953.6 269.6C949.9 273.4 941.5 275 927.8 275H32.2C18.5 275 10.1 273.4 6.4 269.6C2.6 265.9 1 257.5 1 243.8V32.2C1 18.5 2.6 10.1 6.4 6.4C10.1 2.6 18.5 1 32.2 1Z"/>
+    </clipPath>
+    <radialGradient id="hero-glow-l" cx="18%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#3dd68c" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#3dd68c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hero-glow-r" cx="82%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#6aa5ff" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#6aa5ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="hero-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#27272c"/>
+    </pattern>
+    <style>
+      .f { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+      .m { font-family: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, monospace; }
+      @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+      @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+      .pulse { animation: pulse 2.4s ease-in-out infinite; }
+      .float { animation: float 4.5s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .pulse, .float { animation: none; }
+      }
+    </style>
+  </defs>
+
+  <!-- Outer squircle frame -->
+  <path d="M32.4 0.5H927.6C941.6 0.5 950.2 2.2 954 6C957.8 9.8 959.5 18.4 959.5 32.4V243.6C959.5 257.6 957.8 266.2 954 270C950.2 273.8 941.6 275.5 927.6 275.5H32.4C18.4 275.5 9.8 273.8 6 270C2.2 266.2 0.5 257.6 0.5 243.6V32.4C0.5 18.4 2.2 9.8 6 6C9.8 2.2 18.4 0.5 32.4 0.5Z" fill="#0a0a0b" stroke="#27272c"/>
+  <g clip-path="url(#hero-clip)">
+    <rect x="0" y="0" width="960" height="276" fill="url(#hero-dots)" opacity="0.75"/>
+    <rect x="0" y="0" width="960" height="276" fill="url(#hero-glow-l)"/>
+    <rect x="0" y="0" width="960" height="276" fill="url(#hero-glow-r)"/>
+  </g>
+
+  <!-- Left mascot squircle card -->
+  <path d="M98.7 60H145.3C169.4 60 184 62.8 190.6 69.4C197.2 76 200 90.6 200 114.7V161.3C200 185.4 197.2 200 190.6 206.6C184 213.2 169.4 216 145.3 216H98.7C74.6 216 60 213.2 53.4 206.6C46.8 200 44 185.4 44 161.3V114.7C44 90.6 46.8 76 53.4 69.4C60 62.8 74.6 60 98.7 60Z" fill="#131315" stroke="#27272c" stroke-width="1.5"/>
+  <g class="float">
+    <g transform="translate(70 86) scale(1.62)" fill="none">
+      <path d="M8 40c0-13.3 10.7-24 24-24s24 10.7 24 24v8H8z" fill="#8a5a3c"/>
+      <path d="M20 16l-4-7M44 16l4-7" stroke="#3dd68c" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="23" cy="32" r="3.5" fill="#1b1b1b"/>
+      <circle cx="41" cy="32" r="3.5" fill="#1b1b1b"/>
+      <ellipse cx="32" cy="39" rx="5" ry="3.5" fill="#d9b48f"/>
+      <circle cx="32" cy="38" r="1.8" fill="#1b1b1b"/>
+      <rect x="4" y="48" width="56" height="8" rx="4" fill="#3dd68c"/>
+    </g>
+  </g>
+
+  <!-- Brand pill -->
+  <path d="M246.3 44H512.7C518.1 44 521.4 44.6 522.9 46.1C524.4 47.6 525 50.9 525 56.3V59.7C525 65.1 524.4 68.4 522.9 69.9C521.4 71.4 518.1 72 512.7 72H246.3C240.9 72 237.6 71.4 236.1 69.9C234.6 68.4 234 65.1 234 59.7V56.3C234 50.9 234.6 47.6 236.1 46.1C237.6 44.6 240.9 44 246.3 44Z" fill="#131315" stroke="#27272c"/>
+  <circle cx="251.5" cy="58" r="3.5" fill="#3dd68c" class="pulse"/>
+  <text x="263" y="62" class="m" font-size="11.5" font-weight="500" fill="#ededef">holtdroid/holtdroid</text>
+  <line x1="408" y1="50" x2="408" y2="66" stroke="#27272c"/>
+  <text x="421" y="62" class="m" font-size="11.5" fill="#a1a1aa">holtdroid.dev</text>
+
+  <!-- Title & tagline -->
+  <text x="234" y="130" class="f" font-size="54" font-weight="700" fill="#ededef" letter-spacing="-1.6">Holtdroid</text>
+  <text x="236" y="164" class="f" font-size="21" font-weight="500" fill="#a1a1aa" letter-spacing="-0.3">Give your testers a cozy holt.</text>
+  <text x="236" y="191" class="f" font-size="14" fill="#71717a">Self-hosted Android debugging &amp; WebView workstation in one browser tab.</text>
+
+  <!-- Equal-padding squircle badges -->
+  <path d="M246.3 212H339.7C345.1 212 348.4 212.6 349.9 214.1C351.4 215.6 352 218.9 352 224.3V227.7C352 233.1 351.4 236.4 349.9 237.9C348.4 239.4 345.1 240 339.7 240H246.3C240.9 240 237.6 239.4 236.1 237.9C234.6 236.4 234 233.1 234 227.7V224.3C234 218.9 234.6 215.6 236.1 214.1C237.6 212.6 240.9 212 246.3 212Z" fill="#3dd68c" fill-opacity="0.12" stroke="#3dd68c" stroke-opacity="0.32"/>
+  <text x="293.0" y="230" text-anchor="middle" class="m" font-size="11.5" font-weight="500" fill="#3dd68c">Android 11–16</text>
+  <path d="M374.3 212H474.7C480.1 212 483.4 212.6 484.9 214.1C486.4 215.6 487 218.9 487 224.3V227.7C487 233.1 486.4 236.4 484.9 237.9C483.4 239.4 480.1 240 474.7 240H374.3C368.9 240 365.6 239.4 364.1 237.9C362.6 236.4 362 233.1 362 227.7V224.3C362 218.9 362.6 215.6 364.1 214.1C365.6 212.6 368.9 212 374.3 212Z" fill="#6aa5ff" fill-opacity="0.12" stroke="#6aa5ff" stroke-opacity="0.32"/>
+  <text x="424.5" y="230" text-anchor="middle" class="m" font-size="11.5" font-weight="500" fill="#6aa5ff">x86_64 &amp; arm64</text>
+  <path d="M509.3 212H595.7C601.1 212 604.4 212.6 605.9 214.1C607.4 215.6 608 218.9 608 224.3V227.7C608 233.1 607.4 236.4 605.9 237.9C604.4 239.4 601.1 240 595.7 240H509.3C503.9 240 500.6 239.4 499.1 237.9C497.6 236.4 497 233.1 497 227.7V224.3C497 218.9 497.6 215.6 499.1 214.1C500.6 212.6 503.9 212 509.3 212Z" fill="#b494ff" fill-opacity="0.12" stroke="#b494ff" stroke-opacity="0.32"/>
+  <text x="552.5" y="230" text-anchor="middle" class="m" font-size="11.5" font-weight="500" fill="#b494ff">Docker &amp; K8s</text>
+  <path d="M630.3 212H827.7C833.1 212 836.4 212.6 837.9 214.1C839.4 215.6 840 218.9 840 224.3V227.7C840 233.1 839.4 236.4 837.9 237.9C836.4 239.4 833.1 240 827.7 240H630.3C624.9 240 621.6 239.4 620.1 237.9C618.6 236.4 618 233.1 618 227.7V224.3C618 218.9 618.6 215.6 620.1 214.1C621.6 212.6 624.9 212 630.3 212Z" fill="#131315" stroke="#27272c"/>
+  <text x="729.0" y="230" text-anchor="middle" class="m" font-size="11.5" fill="#d4d4d8">WebView · MITM · Frida · MCP</text>
+</svg>

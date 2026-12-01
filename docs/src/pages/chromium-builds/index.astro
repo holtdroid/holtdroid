@@ -5,7 +5,9 @@ import "../../styles/tokens.css"
 import "../../styles/dock.css"
 import "../../styles/landing.css"
 import "../../styles/chromium-builds.css"
+import logo from "../../assets/logo.svg"
 import Dock from "../../components/dock/Dock.astro"
+import DockIcon from "../../components/dock/DockIcon.astro"
 import Footer from "../../components/landing/Footer.astro"
 import {
   CHROMIUM_REPO,
@@ -88,8 +90,14 @@ const initialRows = catalog.versions
     c: findApk(v, "chromium", "x86_64"),
     w: findApk(v, "webview", "x86_64"),
   }))
-  .filter((row): row is { v: (typeof catalog.versions)[number]; c: NonNullable<ReturnType<typeof findApk>>; w: NonNullable<ReturnType<typeof findApk>> } =>
-    Boolean(row.c && row.w),
+  .filter(
+    (
+      row,
+    ): row is {
+      v: (typeof catalog.versions)[number]
+      c: NonNullable<ReturnType<typeof findApk>>
+      w: NonNullable<ReturnType<typeof findApk>>
+    } => Boolean(row.c && row.w),
   )
 
 const payloadJson = JSON.stringify({
@@ -97,6 +105,7 @@ const payloadJson = JSON.stringify({
   first: catalog.firstStable,
   icons: catalog.icons,
   repo: CHROMIUM_REPO,
+  base: url("/chromium-builds/"),
 })
 ---
 
@@ -135,10 +144,10 @@ const payloadJson = JSON.stringify({
     <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
   </head>
-  <body class="cb-page">
+  <body class="l-page cb-page">
     <div class="cb-notice" role="note">
-      <div class="cb-wrap">
-        <b>UNOFFICIAL</b>
+      <div class="l-wrap cb-notice-in">
+        <span class="cb-notice-badge">Unofficial</span>
         <p>
           A personal side project, not affiliated with, endorsed by or connected to Google, Google Chrome or the
           Chromium project. The APKs are built from Chromium's public source code by this project's own scripts. Chrome
@@ -147,370 +156,393 @@ const payloadJson = JSON.stringify({
       </div>
     </div>
 
-    <header class="cb-top">
-      <div class="cb-wrap">
-        <a class="cb-brand" href={url("/chromium-builds/")}><span class="p">$</span> chromium-builds</a>
-        <nav aria-label="Sections">
-          <a href="#versions">VERSIONS</a>
-          <a href="#install">INSTALL</a>
-          <a href="#chrome">VS CHROME</a>
-          <a href="#files">FILES</a>
-          <a href={url("/sources/chromium/")}>HOLTDROID DOCS</a>
-          <a class="cb-gh" href={CHROMIUM_REPO} target="_blank" rel="noopener">GitHub ↗</a>
-        </nav>
-      </div>
-    </header>
-
     <main id="top">
-      <section class="cb-hero">
-        <div class="cb-wrap">
-          <div>
-            <div class="cb-crumb">
-              <a href={url("/")}>holtdroid.dev</a>
-              <span>/</span>
-              <span>chromium-builds</span>
-            </div>
-            <div class="cb-label">NAME</div>
-            <h1>
-              Chromium &amp; Android WebView APKs, <span class="n">{minM}</span>–<span class="n" id="maxm">{maxM}</span>
+      <section class="l-wrap cb-hero-wrap">
+        <div class="cb-hero-glow" aria-hidden="true"></div>
+        <div class="cb-hero">
+          <div class="cb-hero-copy">
+            <a class="l-brand cb-brand-link" href={url("/")}>
+              <img src={logo.src} alt="" width="28" height="28" />
+              <span class="l-brand-name">holtdroid</span>
+              <span class="l-brand-sep" aria-hidden="true"></span>
+              <span class="l-brand-text">chromium-builds</span>
+            </a>
+
+            <h1 class="cb-hero-title">
+              Chromium &amp; Android WebView APKs{" "}
+              <span class="cb-hero-range">{minM}–{maxM}</span>
             </h1>
-            <p class="cb-lede">
-              Every Chromium milestone since Android 11, as the browser and the WebView. Plain upstream builds from
-              release tags, for testing a page or an app on the exact version a bug was reported on.
+
+            <p class="cb-hero-lead">
+              Every Chromium milestone since Android 11, as both the browser and the WebView provider. Plain upstream
+              builds from release tags for reproducing a bug on the exact version it was reported on.
             </p>
+
             <ul class="cb-facts">
               <li>x86_64 and arm64 for emulators, redroid and phones</li>
-              <li>installs next to Google Chrome</li>
-              <li>H.264, AAC and HEVC play</li>
-              <li>no auto-updates, no field trials</li>
+              <li>Installs next to Google Chrome</li>
+              <li>H.264, AAC and HEVC enabled</li>
+              <li>No auto-updates, no field trials</li>
             </ul>
+
+            <div class="cb-hero-actions">
+              <a class="hd-btn hd-btn-p" href="#versions">
+                Browse all versions
+                <DockIcon name="arrow" />
+              </a>
+              <a class="hd-btn" href={url("/sources/chromium/")}>Sync into Holtdroid</a>
+              <a class="hd-btn" href={CHROMIUM_REPO} target="_blank" rel="noopener">
+                <DockIcon name="git" />
+                GitHub
+              </a>
+            </div>
           </div>
 
-          <div class="cb-term" aria-label="Download command builder">
-            <div class="cb-term-top">
-              <i></i><i></i><i></i>
-              <span id="term-title">~/test-device</span>
+          <div class="l-card cb-builder" aria-label="Download command builder">
+            <div class="cb-builder-head">
+              <div class="cb-builder-title">
+                <span>Quick install</span>
+                <span class="cb-builder-preview" id="term-preview" hidden></span>
+              </div>
+              <a class="cb-builder-link" id="term-details" href={url(`/chromium-builds/${maxM}/`)}>
+                Milestone details →
+              </a>
             </div>
-            <div class="cb-term-body">
-              <div class="cb-opts">
-                <span>--milestone</span>
-                <select id="m" aria-label="Milestone"></select>
-                <span>--arch</span>
-                <div class="cb-chips" id="arch">
-                  <button type="button" class="cb-chip" data-v="a" aria-pressed="true">arm64</button>
-                  <button type="button" class="cb-chip" data-v="x" aria-pressed="false">x86_64</button>
+            <div class="cb-builder-body">
+              <div class="cb-controls">
+                <label class="cb-field">
+                  <span class="cb-field-label">Milestone</span>
+                  <select class="cb-select" id="m" aria-label="Milestone"></select>
+                </label>
+                <div class="cb-field">
+                  <span class="cb-field-label">Architecture</span>
+                  <div class="cb-seg" role="group" aria-label="Architecture" id="arch">
+                    <button type="button" data-v="a" aria-pressed="true">arm64</button>
+                    <button type="button" data-v="x" aria-pressed="false">x86_64</button>
+                  </div>
                 </div>
               </div>
-              <div class="cb-code" id="cmd">
-                <div class="cb-code-bar">
-                  <span>SHELL</span>
-                  <button class="cb-copy" type="button" data-copy="cmd">copy</button>
+
+              <div class="l-code cb-code" id="cmd">
+                <div class="l-code-head">
+                  <span class="l-mono">shell</span>
+                  <button class="hd-btn hd-btn-s" type="button" data-copy="cmd">Copy</button>
                 </div>
                 <pre></pre>
               </div>
+
               <div class="cb-dlrow">
-                <a id="d-c" target="_blank" rel="noopener">
-                  <span class="k"><img id="d-ic" alt="" width="20" height="20" />chromium</span>
+                <a class="cb-dl" id="d-c" target="_blank" rel="noopener">
+                  <span class="cb-dl-name"><img id="d-ic" alt="" width="20" height="20" />chromium</span>
                   <small></small>
                 </a>
-                <a id="d-w" target="_blank" rel="noopener">
-                  <span class="k"><img id="d-iw" alt="" width="20" height="20" />webview</span>
+                <a class="cb-dl" id="d-w" target="_blank" rel="noopener">
+                  <span class="cb-dl-name"><img id="d-iw" alt="" width="20" height="20" />webview</span>
                   <small></small>
                 </a>
               </div>
-              <div class="cb-out" id="out"></div>
+
+              <div class="cb-meta" id="out"></div>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="cb-ruler" aria-labelledby="ruler-title">
-        <div class="cb-wrap">
-          <div class="cb-ruler-head">
-            <h2 id="ruler-title" class="cb-label">MILESTONES</h2>
-            <p class="cb-legend">
-              <span class="l-year">new year</span>
-              <span>hover to preview · click or drag to choose</span>
-            </p>
-          </div>
-          <div class="cb-scale" id="scale">
-            <div class="cb-ticks" id="ticks"></div>
-          </div>
+      <section class="l-wrap cb-ruler-section" aria-labelledby="ruler-title">
+        <div class="cb-ruler-head">
+          <h2 id="ruler-title" class="l-eyebrow">Milestones</h2>
+          <p class="cb-legend">
+            <span class="cb-legend-year">new year</span>
+            <span>hover to preview · click or drag to choose</span>
+          </p>
+        </div>
+        <div class="l-card cb-scale" id="scale">
+          <div class="cb-ticks" id="ticks"></div>
         </div>
       </section>
 
-      <section class="cb-block" id="versions" aria-labelledby="versions-title">
-        <div class="cb-wrap">
-          <div class="cb-block-head">
-            <div class="cb-label">VERSIONS</div>
-            <h2 id="versions-title">Every release</h2>
-            <p>
-              The last Android Stable patch of each milestone, newer patches as Google ships them, and the current Beta.
-              Each file links straight to GitHub Releases.
-            </p>
+      <section class="l-wrap cb-section" id="versions" aria-labelledby="versions-title">
+        <div class="l-head">
+          <p class="l-eyebrow">Versions</p>
+          <h2 class="l-title" id="versions-title">Every release</h2>
+          <p class="l-lead l-lead-s">
+            The last Android Stable patch of each milestone, newer patches as Google ships them, and the current Beta.
+            Each file links straight to GitHub Releases.
+          </p>
+        </div>
+        <div class="cb-filters">
+          <input class="cb-search" type="search" id="q" placeholder="Filter e.g. 120" aria-label="Filter versions" />
+          <div class="cb-seg" role="group" aria-label="Channel" id="f-ch">
+            <button type="button" data-v="" aria-pressed="true">all</button>
+            <button type="button" data-v="s" aria-pressed="false">stable</button>
+            <button type="button" data-v="b" aria-pressed="false">beta</button>
           </div>
-          <div class="cb-filters">
-            <input type="search" id="q" placeholder="grep 120" aria-label="Filter versions" />
-            <div class="cb-seg" role="group" aria-label="Channel" id="f-ch">
-              <button type="button" data-v="" aria-pressed="true">all</button>
-              <button type="button" data-v="s" aria-pressed="false">stable</button>
-              <button type="button" data-v="b" aria-pressed="false">beta</button>
-            </div>
-            <div class="cb-seg" role="group" aria-label="Architecture" id="f-arch">
-              <button type="button" data-v="x" aria-pressed="true">x86_64</button>
-              <button type="button" data-v="a" aria-pressed="false">arm64</button>
-            </div>
-            <span class="cb-count" id="count"></span>
+          <div class="cb-seg" role="group" aria-label="Architecture" id="f-arch">
+            <button type="button" data-v="x" aria-pressed="true">x86_64</button>
+            <button type="button" data-v="a" aria-pressed="false">arm64</button>
           </div>
-          <div class="cb-table-wrap">
-            <table class="cb-vtable">
-              <colgroup>
-                <col style="width:26%" />
-                <col style="width:12%" />
-                <col style="width:15%" />
-                <col style="width:17%" />
-                <col style="width:17%" />
-                <col style="width:13%" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>Version</th>
-                  <th>Channel</th>
-                  <th>Released</th>
-                  <th>Browser</th>
-                  <th>WebView</th>
-                  <th>Checksums</th>
-                </tr>
-              </thead>
-              <tbody id="rows">
-                {
-                  initialRows.map(({ v, c, w }) => (
-                    <tr>
-                      <td>
-                        <div class="cb-ver">
-                          <img src={c.icon || ""} alt="" width="26" height="26" loading="lazy" />
-                          <a href={url(`/chromium-builds/${v.milestone}/`)}>{v.version}</a>
-                        </div>
-                      </td>
-                      <td>
-                        {v.latest ? (
-                          <span class="cb-pill cb-pill-l">latest</span>
-                        ) : v.channel === "Beta" ? (
-                          <span class="cb-pill cb-pill-b">beta</span>
-                        ) : (
-                          <span class="cb-pill cb-pill-s">stable</span>
-                        )}
-                      </td>
-                      <td class="cb-dt">{releasedDate(v)}</td>
-                      <td>
-                        <a class="cb-file" href={c.url} target="_blank" rel="noopener">
-                          <span class="k">chromium</span>
-                          <small>{formatMB(c.size)}</small>
-                        </a>
-                      </td>
-                      <td>
-                        <a class="cb-file" href={w.url} target="_blank" rel="noopener">
-                          <span class="k">webview</span>
-                          <small>{formatMB(w.size)}</small>
-                        </a>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          class="cb-sha"
-                          data-text={`${c.sha256}  ${c.name}\n${w.sha256}  ${w.name}`}
-                        >
-                          sha256
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                }
-              </tbody>
-            </table>
-          </div>
-          <button type="button" class="cb-more" id="more">ls --all</button>
+          <span class="cb-count" id="count"></span>
+        </div>
+        <div class="l-card cb-table-wrap">
+          <table class="cb-vtable">
+            <colgroup>
+              <col style="width:26%" />
+              <col style="width:12%" />
+              <col style="width:15%" />
+              <col style="width:17%" />
+              <col style="width:17%" />
+              <col style="width:13%" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Channel</th>
+                <th>Released</th>
+                <th>Browser</th>
+                <th>WebView</th>
+                <th>Checksums</th>
+              </tr>
+            </thead>
+            <tbody id="rows">
+              {
+                initialRows.map(({ v, c, w }) => (
+                  <tr>
+                    <td>
+                      <div class="cb-ver">
+                        <img src={c.icon || ""} alt="" width="24" height="24" loading="lazy" />
+                        <a href={url(`/chromium-builds/${v.milestone}/`)}>{v.version}</a>
+                      </div>
+                    </td>
+                    <td>
+                      {v.latest ? (
+                        <span class="cb-pill cb-pill-l">latest</span>
+                      ) : v.channel === "Beta" ? (
+                        <span class="cb-pill cb-pill-b">beta</span>
+                      ) : (
+                        <span class="cb-pill cb-pill-s">stable</span>
+                      )}
+                    </td>
+                    <td class="cb-dt">{releasedDate(v)}</td>
+                    <td>
+                      <a class="cb-file" href={c.url} target="_blank" rel="noopener">
+                        <span>chromium</span>
+                        <small>{formatMB(c.size)}</small>
+                      </a>
+                    </td>
+                    <td>
+                      <a class="cb-file" href={w.url} target="_blank" rel="noopener">
+                        <span>webview</span>
+                        <small>{formatMB(w.size)}</small>
+                      </a>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="hd-btn hd-btn-s cb-sha"
+                        data-text={`${c.sha256}  ${c.name}\n${w.sha256}  ${w.name}`}
+                      >
+                        sha256
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="cb-more-wrap">
+          <button type="button" class="hd-btn" id="more">Show all versions</button>
         </div>
       </section>
 
-      <section class="cb-block" id="install" aria-labelledby="install-title">
-        <div class="cb-wrap">
-          <div class="cb-block-head">
-            <div class="cb-label">INSTALL</div>
-            <h2 id="install-title">Three commands</h2>
-            <p>On an Android emulator, a redroid container or a phone with USB debugging.</p>
-          </div>
-          <ol class="cb-steps">
-            <li>
+      <section class="l-wrap cb-section" id="install" aria-labelledby="install-title">
+        <div class="l-head">
+          <p class="l-eyebrow">Install</p>
+          <h2 class="l-title" id="install-title">Three commands</h2>
+          <p class="l-lead l-lead-s">On an Android emulator, a redroid container or a phone with USB debugging.</p>
+        </div>
+        <ol class="cb-steps">
+          <li class="l-card cb-step">
+            <div class="cb-step-head">
+              <span class="cb-step-num" aria-hidden="true"></span>
               <h3>Install the browser</h3>
-              <p>It installs as <span class="cb-mono">org.chromium.chrome</span>, next to Chrome.</p>
-              <div class="cb-code" id="s1">
-                <div class="cb-code-bar">
-                  <span>SHELL</span>
-                  <button class="cb-copy" type="button" data-copy="s1">copy</button>
-                </div>
-                <pre><span class="cb-pr">$ </span>adb install chromium-<span class="cb-tn">120.0.6099.231</span>-x86_64.apk</pre>
+            </div>
+            <p>It installs as <code>org.chromium.chrome</code>, next to Google Chrome.</p>
+            <div class="l-code cb-code" id="s1">
+              <div class="l-code-head">
+                <span class="l-mono">shell</span>
+                <button class="hd-btn hd-btn-s" type="button" data-copy="s1">Copy</button>
               </div>
-            </li>
-            <li>
+              <pre><span class="cb-pr">$ </span>adb install chromium-<span class="cb-tn">120.0.6099.231</span>-x86_64.apk</pre>
+            </div>
+          </li>
+          <li class="l-card cb-step">
+            <div class="cb-step-head">
+              <span class="cb-step-num" aria-hidden="true"></span>
               <h3>Switch the WebView</h3>
-              <p>On AOSP images, redroid or rooted devices.</p>
-              <div class="cb-code" id="s2">
-                <div class="cb-code-bar">
-                  <span>SHELL</span>
-                  <button class="cb-copy" type="button" data-copy="s2">copy</button>
-                </div>
-                <pre><span class="cb-pr">$ </span>adb install webview-<span class="cb-tn">120.0.6099.231</span>-x86_64.apk
+            </div>
+            <p>On AOSP images, redroid or rooted devices.</p>
+            <div class="l-code cb-code" id="s2">
+              <div class="l-code-head">
+                <span class="l-mono">shell</span>
+                <button class="hd-btn hd-btn-s" type="button" data-copy="s2">Copy</button>
+              </div>
+              <pre><span class="cb-pr">$ </span>adb install webview-<span class="cb-tn">120.0.6099.231</span>-x86_64.apk
 <span class="cb-pr">$ </span>adb shell cmd webviewupdate \
     set-webview-implementation <span class="cb-ts">com.android.webview</span></pre>
-              </div>
-            </li>
-            <li>
+            </div>
+          </li>
+          <li class="l-card cb-step">
+            <div class="cb-step-head">
+              <span class="cb-step-num" aria-hidden="true"></span>
               <h3>Open DevTools</h3>
-              <p>Then <span class="cb-mono">chrome://inspect</span> in desktop Chrome.</p>
-              <div class="cb-code" id="s3">
-                <div class="cb-code-bar">
-                  <span>SHELL</span>
-                  <button class="cb-copy" type="button" data-copy="s3">copy</button>
-                </div>
-                <pre><span class="cb-pr">$ </span>adb shell am start -a android.intent.action.VIEW \
-    -d <span class="cb-ts">https://example.com</span> org.chromium.chrome</pre>
+            </div>
+            <p>Then open <code>chrome://inspect</code> in desktop Chrome.</p>
+            <div class="l-code cb-code" id="s3">
+              <div class="l-code-head">
+                <span class="l-mono">shell</span>
+                <button class="hd-btn hd-btn-s" type="button" data-copy="s3">Copy</button>
               </div>
-            </li>
-          </ol>
-
-          <div class="cb-callout">
-            <div>
-              <h3>Or launch any milestone right in your browser with Holtdroid</h3>
-              <p>
-                Holtdroid syncs these Chromium &amp; WebView builds automatically and boots Android 11–16 with Chrome
-                DevTools, MITM HTTPS proxy and recordings — on Docker Compose or Kubernetes.
-              </p>
+              <pre><span class="cb-pr">$ </span>adb shell am start -a android.intent.action.VIEW \
+    -d <span class="cb-ts">https://example.com</span> org.chromium.chrome</pre>
             </div>
-            <div class="cb-callout-actions">
-              <a class="hd-btn hd-btn-p" href={url("/start/docker/")}>Docker Compose quick start</a>
-              <a class="hd-btn" href={url("/sources/chromium/")}>Sync into Holtdroid</a>
-            </div>
-          </div>
-        </div>
-      </section>
+          </li>
+        </ol>
 
-      <section class="cb-block" id="chrome" aria-labelledby="chrome-title">
-        <div class="cb-wrap">
-          <div class="cb-block-head">
-            <div class="cb-label">CHROMIUM VS CHROME</div>
-            <h2 id="chrome-title">Same engine, no Google extras</h2>
+        <div class="l-card cb-callout">
+          <div>
+            <h3>Or launch any milestone right in your browser with Holtdroid</h3>
             <p>
-              Chrome is built from Chromium and shares its Blink, V8 and version numbers, so a rendering bug in Chrome
-              112 shows up in Chromium 112. These builds differ from Google's in packaging, signing and Google's own
-              services, and they are made for checking behaviour, not for benchmarks.
+              Holtdroid syncs these Chromium &amp; WebView builds automatically and boots Android 11–16 with Chrome
+              DevTools, MITM HTTPS proxy and recordings — on Docker Compose or Kubernetes.
             </p>
           </div>
-          <div class="cb-table-wrap">
-            <table class="cb-compare">
-              <thead>
-                <tr>
-                  <th></th>
-                  <th>chromium-builds</th>
-                  <th>Google Chrome &amp; System WebView</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>blink, v8, devtools</td><td class="cb-yes">same</td><td class="cb-yes">same</td></tr>
-                <tr><td>version numbers</td><td class="cb-yes">same release tags</td><td class="cb-yes">same release tags</td></tr>
-                <tr><td>h.264, aac, hevc</td><td class="cb-yes">yes</td><td class="cb-yes">yes</td></tr>
-                <tr><td>any old version</td><td class="cb-yes">yes, next to the current one</td><td class="cb-no">newest only</td></tr>
-                <tr><td>auto-updates</td><td class="cb-yes">never</td><td class="cb-no">Play Store</td></tr>
-                <tr><td>field trials</td><td class="cb-yes">none</td><td class="cb-no">differ per device</td></tr>
-                <tr><td>android:debuggable</td><td class="cb-yes">yes, run-as and debuggers work</td><td class="cb-no">no</td></tr>
-                <tr><td>browser package</td><td><span class="cb-mono">org.chromium.chrome</span></td><td><span class="cb-mono">com.android.chrome</span></td></tr>
-                <tr><td>webview package</td><td><span class="cb-mono">com.android.webview</span> (AOSP)</td><td><span class="cb-mono">com.google.android.webview</span></td></tr>
-                <tr><td>apk layout</td><td>standalone, 64-bit only</td><td>Trichrome, 32- and 64-bit</td></tr>
-                <tr><td>compiler optimizations</td><td class="cb-no">no PGO, no ThinLTO: larger, a bit slower</td><td class="cb-yes">PGO and ThinLTO</td></tr>
-                <tr><td>google api keys</td><td class="cb-no">none</td><td class="cb-yes">yes</td></tr>
-                <tr><td>sign-in, sync, safe browsing</td><td class="cb-no">no</td><td class="cb-yes">yes</td></tr>
-                <tr><td>widevine drm</td><td class="cb-no">no</td><td class="cb-yes">yes</td></tr>
-                <tr><td>signed by</td><td>Chromium's public debug key</td><td>Google</td></tr>
-              </tbody>
-            </table>
+          <div class="cb-callout-actions">
+            <a class="hd-btn hd-btn-p" href={url("/start/docker/")}>Docker Compose quick start</a>
+            <a class="hd-btn" href={url("/sources/chromium/")}>Sync into Holtdroid</a>
           </div>
         </div>
       </section>
 
-      <section class="cb-block" id="files" aria-labelledby="files-title">
-        <div class="cb-wrap">
-          <div class="cb-block-head">
-            <div class="cb-label">FILES</div>
-            <h2 id="files-title">For scripts and CI</h2>
-            <p>The same data as this page, as JSON, refreshed automatically.</p>
-          </div>
-          <div class="cb-files">
-            <article class="cb-fcard">
-              <h3><span class="ext">JSON</span>releases.json</h3>
-              <p>Every version, newest first, with direct APK links, icons, sizes, SHA-256 and dates.</p>
-              <a
-                class="path"
-                href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json"
-                target="_blank"
-                rel="noopener"
-              >
-                https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json
-              </a>
-            </article>
-            <article class="cb-fcard">
-              <h3><span class="ext">JSON</span>release.json</h3>
-              <p>One version's entry, attached to its own release. The latest link always points at the newest Stable.</p>
-              <a
-                class="path"
-                href="https://github.com/holtdroid/chromium-builds/releases/latest/download/release.json"
-                target="_blank"
-                rel="noopener"
-              >
-                https://github.com/holtdroid/chromium-builds/releases/latest/download/release.json
-              </a>
-            </article>
-            <article class="cb-fcard">
-              <h3><span class="ext">TXT</span>llms.txt</h3>
-              <p>A short summary for AI assistants: what the builds are, when to use them, how the URLs are formed.</p>
-              <a
-                class="path"
-                href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/llms.txt"
-                target="_blank"
-                rel="noopener"
-              >
-                https://raw.githubusercontent.com/holtdroid/chromium-builds/main/llms.txt
-              </a>
-            </article>
-          </div>
-          <div class="cb-code" id="j1">
-            <div class="cb-code-bar">
-              <span>SHELL · WEBVIEW 120 FOR AN X86_64 EMULATOR</span>
-              <button class="cb-copy" type="button" data-copy="j1">copy</button>
+      <section class="l-wrap cb-section" id="chrome" aria-labelledby="chrome-title">
+        <div class="l-head">
+          <p class="l-eyebrow">Chromium vs Chrome</p>
+          <h2 class="l-title" id="chrome-title">Same engine, no Google extras</h2>
+          <p class="l-lead l-lead-s">
+            Chrome is built from Chromium and shares its Blink, V8 and version numbers, so a rendering bug in Chrome
+            112 shows up in Chromium 112. These builds differ from Google's in packaging, signing and Google's own
+            services, and are made for reproducing behaviour rather than benchmarks.
+          </p>
+        </div>
+        <div class="l-card cb-table-wrap">
+          <table class="cb-compare">
+            <thead>
+              <tr>
+                <th>Area</th>
+                <th>chromium-builds</th>
+                <th>Google Chrome &amp; System WebView</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>blink, v8, devtools</td><td class="cb-yes">same</td><td class="cb-yes">same</td></tr>
+              <tr><td>version numbers</td><td class="cb-yes">same release tags</td><td class="cb-yes">same release tags</td></tr>
+              <tr><td>h.264, aac, hevc</td><td class="cb-yes">yes</td><td class="cb-yes">yes</td></tr>
+              <tr><td>any old version</td><td class="cb-yes">yes, next to the current one</td><td class="cb-no">newest only</td></tr>
+              <tr><td>auto-updates</td><td class="cb-yes">never</td><td class="cb-no">Play Store</td></tr>
+              <tr><td>field trials</td><td class="cb-yes">none</td><td class="cb-no">differ per device</td></tr>
+              <tr><td>android:debuggable</td><td class="cb-yes">yes, run-as and debuggers work</td><td class="cb-no">no</td></tr>
+              <tr><td>browser package</td><td><code>org.chromium.chrome</code></td><td><code>com.android.chrome</code></td></tr>
+              <tr><td>webview package</td><td><code>com.android.webview</code> (AOSP)</td><td><code>com.google.android.webview</code></td></tr>
+              <tr><td>apk layout</td><td>standalone, 64-bit only</td><td>Trichrome, 32- and 64-bit</td></tr>
+              <tr><td>compiler optimizations</td><td class="cb-no">no PGO, no ThinLTO: larger, a bit slower</td><td class="cb-yes">PGO and ThinLTO</td></tr>
+              <tr><td>google api keys</td><td class="cb-no">none</td><td class="cb-yes">yes</td></tr>
+              <tr><td>sign-in, sync, safe browsing</td><td class="cb-no">no</td><td class="cb-yes">yes</td></tr>
+              <tr><td>widevine drm</td><td class="cb-no">no</td><td class="cb-yes">yes</td></tr>
+              <tr><td>signed by</td><td>Chromium's public debug key</td><td>Google</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="l-wrap cb-section" id="files" aria-labelledby="files-title">
+        <div class="l-head">
+          <p class="l-eyebrow">Files</p>
+          <h2 class="l-title" id="files-title">For scripts and CI</h2>
+          <p class="l-lead l-lead-s">The same catalogue data as JSON, refreshed automatically.</p>
+        </div>
+        <div class="cb-files">
+          <article class="l-card cb-fcard">
+            <div class="cb-fcard-head">
+              <span class="hd-badge">JSON</span>
+              <h3>releases.json</h3>
             </div>
-            <pre><span class="cb-pr">$ </span>curl -fsSL <span class="cb-ts">https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json</span> \
+            <p>Every version, newest first, with direct APK links, icons, sizes, SHA-256 and dates.</p>
+            <a
+              class="cb-path"
+              href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json"
+              target="_blank"
+              rel="noopener"
+            >
+              raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json
+            </a>
+          </article>
+          <article class="l-card cb-fcard">
+            <div class="cb-fcard-head">
+              <span class="hd-badge">JSON</span>
+              <h3>release.json</h3>
+            </div>
+            <p>One version's entry, attached to its own release. The latest link always points at the newest Stable.</p>
+            <a
+              class="cb-path"
+              href="https://github.com/holtdroid/chromium-builds/releases/latest/download/release.json"
+              target="_blank"
+              rel="noopener"
+            >
+              github.com/holtdroid/chromium-builds/releases/latest/download/release.json
+            </a>
+          </article>
+          <article class="l-card cb-fcard">
+            <div class="cb-fcard-head">
+              <span class="hd-badge">TXT</span>
+              <h3>llms.txt</h3>
+            </div>
+            <p>A short summary for AI assistants: what the builds are, when to use them, how the URLs are formed.</p>
+            <a
+              class="cb-path"
+              href="https://raw.githubusercontent.com/holtdroid/chromium-builds/main/llms.txt"
+              target="_blank"
+              rel="noopener"
+            >
+              raw.githubusercontent.com/holtdroid/chromium-builds/main/llms.txt
+            </a>
+          </article>
+        </div>
+        <div class="l-code cb-code" id="j1">
+          <div class="l-code-head">
+            <span class="l-mono">shell · WebView 120 for an x86_64 emulator</span>
+            <button class="hd-btn hd-btn-s" type="button" data-copy="j1">Copy</button>
+          </div>
+          <pre><span class="cb-pr">$ </span>curl -fsSL <span class="cb-ts">https://raw.githubusercontent.com/holtdroid/chromium-builds/main/releases.json</span> \
   | jq -r <span class="cb-ts">{`'.versions[] | select(.milestone == 120)
       | .apks[] | select(.kind == "webview" and .arch == "x86_64")
       | .url'`}</span></pre>
-          </div>
         </div>
       </section>
 
-      <section class="cb-block" aria-labelledby="notes-title">
-        <div class="cb-wrap">
-          <div class="cb-block-head">
-            <div class="cb-label">NOTES</div>
-            <h2 id="notes-title">Questions</h2>
-          </div>
-          <div class="cb-qa">
-            {
-              faqs.map((f) => (
-                <div>
-                  <h3>{f.q}</h3>
-                  <p>{f.a}</p>
-                </div>
-              ))
-            }
-          </div>
+      <section class="l-wrap cb-section" aria-labelledby="notes-title">
+        <div class="l-head">
+          <p class="l-eyebrow">FAQ</p>
+          <h2 class="l-title" id="notes-title">Common questions</h2>
+        </div>
+        <div class="cb-qa">
+          {
+            faqs.map((f) => (
+              <div class="l-card cb-qa-card">
+                <h3>{f.q}</h3>
+                <p>{f.a}</p>
+              </div>
+            ))
+          }
         </div>
       </section>
     </main>
@@ -523,7 +555,7 @@ const payloadJson = JSON.stringify({
       ;(() => {
         const raw = document.getElementById("cb-payload")
         if (!raw) return
-        const { data: DATA, first: FIRST, icons: ICONS, repo: REPO } = JSON.parse(raw.textContent || "{}")
+        const { data: DATA, first: FIRST, icons: ICONS, repo: REPO, base: BASE } = JSON.parse(raw.textContent || "{}")
         const $ = (id) => document.getElementById(id)
         const name = (v, k, r) => `${k === "c" ? "chromium" : "webview"}-${v}-${r === "a" ? "arm64" : "x86_64"}.apk`
         const apkUrl = (v, k, r) => `${REPO}/releases/download/${v}/${name(v, k, r)}`
@@ -538,8 +570,17 @@ const payloadJson = JSON.stringify({
 
         function renderHero(m = st.m) {
           const preview = m !== st.m
-          document.querySelector(".cb-term")?.classList.toggle("previewing", preview)
-          $("term-title").innerHTML = preview ? `~/test-device <b>· preview ${m}</b>` : "~/test-device"
+          document.querySelector(".cb-builder")?.classList.toggle("previewing", preview)
+          const badge = $("term-preview")
+          if (badge) {
+            badge.hidden = !preview
+            badge.textContent = preview ? `preview ${m}` : ""
+          }
+          const details = $("term-details")
+          if (details) {
+            details.href = `${BASE}${m}/`
+            details.textContent = `Chromium ${m} →`
+          }
           const e = byM.get(m)
           const c = apk(e, "c", st.arch) || apk(e, "c", st.arch === "a" ? "x" : "a")
           const w = apk(e, "w", st.arch) || apk(e, "w", st.arch === "a" ? "x" : "a")
@@ -559,7 +600,13 @@ const payloadJson = JSON.stringify({
             $("d-w").querySelector("small").textContent = mb(w.s)
             $("d-iw").src = ICONS[w.i] || ""
           }
-          $("out").innerHTML = `${e.c === "b" ? "beta" : "stable"} · released to Android ${e.d}\nsha256 ${(c?.h || "").slice(0, 32)}…\nSuccess <span class="cb-cursor"></span>`
+          const pill = e.l
+            ? '<span class="cb-pill cb-pill-l">latest</span>'
+            : e.c === "b"
+              ? '<span class="cb-pill cb-pill-b">beta</span>'
+              : '<span class="cb-pill cb-pill-s">stable</span>'
+          $("out").innerHTML =
+            `${pill}<span>released ${e.d}</span><span class="cb-meta-sha">sha256 ${(c?.h || "").slice(0, 24)}…</span>`
           $("m").value = String(m)
           document
             .querySelectorAll(".cb-tick")
@@ -643,7 +690,8 @@ const payloadJson = JSON.stringify({
           })
           if (peekM !== null) st.m = peekM
           const box = ticksEl.getBoundingClientRect()
-          const inside = ev.clientX >= box.left && ev.clientX < box.right && ev.clientY >= box.top && ev.clientY < box.bottom
+          const inside =
+            ev.clientX >= box.left && ev.clientX < box.right && ev.clientY >= box.top && ev.clientY < box.bottom
           if (inside) renderHero(peekM ?? st.m)
           else endPeek()
         })
@@ -671,12 +719,12 @@ const payloadJson = JSON.stringify({
                   ? '<span class="cb-pill cb-pill-b">beta</span>'
                   : '<span class="cb-pill cb-pill-s">stable</span>'
               return `<tr>
-                <td><div class="cb-ver"><img src="${ICONS[c.i] || ""}" alt="" width="26" height="26" loading="lazy"><a href="${e.m}/">${e.v}</a></div></td>
+                <td><div class="cb-ver"><img src="${ICONS[c.i] || ""}" alt="" width="24" height="24" loading="lazy"><a href="${BASE}${e.m}/">${e.v}</a></div></td>
                 <td>${pill}</td>
                 <td class="cb-dt">${e.d}</td>
-                <td><a class="cb-file" href="${apkUrl(e.v, "c", r)}" target="_blank" rel="noopener"><span class="k">chromium</span><small>${mb(c.s)}</small></a></td>
-                <td><a class="cb-file" href="${apkUrl(e.v, "w", r)}" target="_blank" rel="noopener"><span class="k">webview</span><small>${mb(w.s)}</small></a></td>
-                <td><button type="button" class="cb-sha" data-text="${c.h}  ${name(e.v, "c", r)}\n${w.h}  ${name(e.v, "w", r)}">sha256</button></td>
+                <td><a class="cb-file" href="${apkUrl(e.v, "c", r)}" target="_blank" rel="noopener"><span>chromium</span><small>${mb(c.s)}</small></a></td>
+                <td><a class="cb-file" href="${apkUrl(e.v, "w", r)}" target="_blank" rel="noopener"><span>webview</span><small>${mb(w.s)}</small></a></td>
+                <td><button type="button" class="hd-btn hd-btn-s cb-sha" data-text="${c.h}  ${name(e.v, "c", r)}\n${w.h}  ${name(e.v, "w", r)}">sha256</button></td>
               </tr>`
             })
             .join("")
@@ -723,9 +771,9 @@ const payloadJson = JSON.stringify({
           const old = b.textContent
           try {
             await navigator.clipboard.writeText(text)
-            b.textContent = "copied"
+            b.textContent = "Copied"
           } catch {
-            b.textContent = "select it"
+            b.textContent = "Select it"
           }
           setTimeout(() => {
             b.textContent = old

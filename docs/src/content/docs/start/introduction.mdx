@@ -5,10 +5,15 @@ sidebar:
   order: 1
 ---
 
-Holtdroid is a self-hosted web portal that launches Android devices on demand
-for testing APKs. It is built for teams whose builds land in a chat channel
-and whose apps lean on WebViews: QA engineers, web developers working on
-hybrid apps, support engineers reproducing a customer bug.
+Holtdroid is a self-hosted Android debugging and testing workstation in a
+browser tab. It handles full native and hybrid app debugging — Native UI
+Inspector, decrypted HTTPS MITM proxy with live traffic rules, Frida scripts,
+Logcat, Files, Terminal, recordings, W3C WebDriver/Appium and an MCP server
+for AI agents — with a particular focus on **browsers and WebViews**: Chrome
+DevTools attached at runtime without patching the APK and any Chromium or
+WebView milestone (83–159) on demand. It is built for QA engineers, mobile and
+web developers working on hybrid or native apps, and support engineers
+reproducing customer bugs.
 
 ## Why it exists
 
@@ -89,8 +94,14 @@ stays open.
 4. The session page has a header, the **Device** panel on the left, the
    device's screen in the middle and the tools on the right: Chrome DevTools
    with a picker for the inspected target (any WebView page, iframe or
-   worker in any process), Logcat, DNS, Routes, Files, Terminal, Deep link and Pixel
-   perfect, with WebSockets and Cache under **More**. The header shows the
+   worker in any process), [Native UI Inspector](/session-tools/inspector/)
+   (view hierarchy, bounds highlights, live selector verifier and action
+   emulation), [HTTPS MITM proxy](/session-tools/mitm/) (decrypted traffic with
+   live block, mock, redirect and rewrite rules), [Frida scripts](/concepts/frida-scripts/),
+   Logcat, DNS, Routes, Files, Terminal, Deep link and Pixel perfect, with
+   WebSockets and Cache under **More**. The same live sessions can also be
+   driven over [W3C WebDriver / Appium](/tools/webdriver/) or by AI coding
+   agents through the [MCP server](/tools/mcp/). The header shows the
    app and its build (click the name to switch to another build) with the
    device, Android, WebView and VPN location under it; the time left,
    **Extend** and **Stop** sit on its right. By default the screen's side
@@ -189,12 +200,15 @@ stays open.
 
 ## What it is not
 
-- Not a device farm for automated test runs (yet). The contracts allow it,
-  but the first goal is interactive debugging.
+- Not a massive commercial cloud device farm for thousands of parallel CI runs:
+  Holtdroid supports automated runs via [W3C WebDriver / Appium](/tools/webdriver/)
+  and [MCP](/tools/mcp/), but it is designed first for interactive debugging
+  and focused team suites on your own hardware.
 - Not a way to modify or re-sign APKs. Anything that needs repackaging is out
   of scope on purpose.
-- Not a Play Store environment: sessions run redroid, a rooted AOSP
-  userdebug build without Google services.
+- Not a Play Store environment: virtual sessions run redroid, a rooted AOSP
+  userdebug build without Google services (connect real phones over USB when
+  you need Play Services).
 
 ## Requirements
 
