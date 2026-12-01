@@ -24,6 +24,7 @@ import (
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/db"
 	"github.com/holtdroid/holtdroid/internal/hostinfo"
+	dockerprovider "github.com/holtdroid/holtdroid/internal/provider/docker"
 	emulatorprovider "github.com/holtdroid/holtdroid/internal/provider/emulator"
 	"github.com/holtdroid/holtdroid/internal/provider/fake"
 	"github.com/holtdroid/holtdroid/internal/provider/physical"
@@ -102,6 +103,31 @@ func providerEmulatorCmd(c *common) *cobra.Command {
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid emulator provider"), p)
 			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux}}, p.RefreshPrepull)
+		},
+	}
+}
+
+func providerDockerCmd(c *common) *cobra.Command {
+	return &cobra.Command{
+		Use:   "provider-docker",
+		Short: "Run the device provider that starts Android redroid containers on Docker",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg := dockerprovider.DefaultConfig()
+			rt, err := loadConfig(c.configPath, &cfg)
+			if err != nil {
+				return err
+			}
+			client, err := dockerprovider.NewClient(cfg.Host)
+			if err != nil {
+				return err
+			}
+			p, err := dockerprovider.New(cmd.Context(), cfg, client, rt.secrets)
+			if err != nil {
+				return err
+			}
+			mux := http.NewServeMux()
+			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid docker provider"), p)
+			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux}})
 		},
 	}
 }

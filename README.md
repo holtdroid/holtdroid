@@ -83,19 +83,22 @@ make build && ./bin/holtdroid dev --apks ~/Downloads
 
 ## Architecture at a glance
 
-Kubernetes-native. One Go binary (`holtdroid`) runs as several small services
-(`api`, `provider-emulator`, `agent`), a React + shadcn/ui
-frontend is embedded in `api`, and a Helm chart ties it together. See
-[`design/architecture.md`](design/architecture.md).
+Kubernetes-native, with a Docker Compose option for single-host setups. One Go
+binary (`holtdroid`) runs as several small services (`api`, `provider-emulator`,
+`provider-docker`, `agent`), a React + shadcn/ui frontend is embedded in `api`,
+and a Helm chart (`deploy/helm/holtdroid`) or Docker Compose file
+(`deploy/docker/compose.yaml`) ties it together. See
+[`design/architecture.md`](design/architecture.md) and the
+[Docker Compose quick start](https://holtdroid.github.io/start/docker/).
 
 ## Requirements
 
-- x86_64 Kubernetes nodes with binder and a Mesa GPU for sessions,
-  dedicated to them (root in a session is root on the node).
-- Pods with extra capabilities (Pod Security level `privileged`) allowed in
-  the Holtdroid namespace, and NRI in the nodes' runtime (containerd 2.0+).
+- Linux x86_64 host(s) with binder (`CONFIG_ANDROID_BINDERFS`) and optionally a
+  Mesa GPU for sessions, dedicated to them (root in a session is root on the
+  node): either Kubernetes nodes (Pod Security level `privileged` and NRI in
+  containerd 2.0+) or a Docker Engine 25+ host with Docker Compose.
 - Optionally an OIDC provider, an S3 bucket for the APK cache, or a
-  forward-auth proxy.
+  forward-auth proxy (local disk works out of the box).
 
 ## Acknowledgements
 

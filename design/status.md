@@ -11,6 +11,7 @@ _Last updated: 2026-12-01._
 **Works today** (deployed at https://holtdroid.homelab.example, see "Maintainer's
 deployment"):
 
+- **Docker Compose / `provider-docker`** (decision #207, checked through unit, contract round-trip and `docker compose config` tests): runtime-neutral `internal/session` spec shared with `provider-emulator`, `holtdroid provider-docker` talking to Docker Engine API v1.44 over plain `net/http`, `HOLTDROID_CONTAINERID` cgroup metrics in `agent`, `redroid.gpu: ""` software fallback, `deploy/docker/compose.yaml` (local volumes, `auth.mode: none`, `holtdroid-github-sync` for Holtdroid WebView + Chromium x86_64) and docs (`start/docker` in EN/RU/UK, `configuration/docker`).
 - **MCP server & Agent Skill** (decision #205, checked through unit/integration tests and `fake` provider; live `/api/v1/mcp` checked): stateless Streamable HTTP MCP endpoint at `/api/v1/mcp` (`holtdroid_discover`, `holtdroid_inspect`, `holtdroid_act`; `mcp.enabled: true` and `mcp.allowADB: true` by default), `mcp` access-token scope, agent batch actions/logcat/CDP/`adb.run` helpers + `/devtools/{socket}/json/{version,list}` & `/browser`, UI formatter/diff/selector engine (`internal/mcpfmt`), local stdio bridge `holtdroid mcp` / `holtdroid token` / `holtdroid skill install`, dedicated `/mcp` dock tab (with per-client setup & token management, duplicated in `/account`), stateless login-free live session watch links (`/watch/<token>` via `POST /api/v1/sessions/{provider}/{id}/share`, `watchUrl` returned on `sessions.launch`/`sessions.status`, **Share live** button, compact `< 960px` phone-only view with `"Widen window to see all tools"` hint, and docs Hero `04 AI agent` demo), and `skills/holtdroid/` + docs in EN/RU/UK.
 
 - Redesign foundation (decision #184): the token set for light and dark
@@ -340,7 +341,7 @@ deployment"):
   for a persistent one: the `computers` table and revocation (4.11).
 - The rest of Phase 7 for phones: the layer-3 root hardening, cleanup
   verification and quarantine (threat model in
-  architecture.md "Physical devices"); Docker-only provider — "Later".
+  architecture.md "Physical devices"); macOS / arm64 images for Docker — "Later".
 
 ## Next steps, in order
 

@@ -22,25 +22,26 @@ import (
 // Metrics samples the device, the app and the session Pod, but only while
 // someone watches.
 type Metrics struct {
-	dev       Device
-	pkg       string
-	root      fs.FS
-	cgroup    fs.FS
-	podUID    string
-	cgroupDir string
-	dataLimit int64
-	interval  time.Duration
-	now       func() time.Time
-	log       *slog.Logger
+	dev         Device
+	pkg         string
+	root        fs.FS
+	cgroup      fs.FS
+	podUID      string
+	containerID string
+	cgroupDir   string
+	dataLimit   int64
+	interval    time.Duration
+	now         func() time.Time
+	log         *slog.Logger
 
 	mu   sync.Mutex
 	subs map[chan contract.Metrics]struct{}
 	stop context.CancelFunc
 }
 
-func NewMetrics(dev Device, pkg string, root, cgroup fs.FS, podUID string, dataLimit int64, log *slog.Logger) *Metrics {
+func NewMetrics(dev Device, pkg string, root, cgroup fs.FS, podUID, containerID string, dataLimit int64, log *slog.Logger) *Metrics {
 	return &Metrics{
-		dev: dev, pkg: pkg, root: root, cgroup: cgroup, podUID: podUID, dataLimit: dataLimit,
+		dev: dev, pkg: pkg, root: root, cgroup: cgroup, podUID: podUID, containerID: containerID, dataLimit: dataLimit,
 		interval: 2 * time.Second, now: time.Now, log: log, subs: map[chan contract.Metrics]struct{}{},
 	}
 }
@@ -176,7 +177,7 @@ func (m *Metrics) sample(ctx context.Context) (*sample, error) {
 	if m.dataLimit > 0 {
 		s.dataTotal = m.dataLimit
 	}
-	s.host = readHost(m.cgroup, containerCgroup(m.cgroup, m.podCgroup()), m.root)
+	s.host = readHost(m.cgroup, m.targetCgroup(), m.root)
 	s.temps = append(s.temps, hostinfo.Zones(m.root)...)
 	return s, nil
 }
@@ -354,6 +355,16 @@ func parseThermal(lines []string) []contract.Temperature {
 	return bySection[false]
 }
 
+func (m *Metrics) targetCgroup() string {
+	if m.containerID != "" {
+		if m.cgroupDir == "" {
+			m.cgroupDir = findCgroup(m.cgroup, []string{m.containerID})
+		}
+		return m.cgroupDir
+	}
+	return containerCgroup(m.cgroup, m.podCgroup())
+}
+
 // podCgroup finds the session Pod's cgroup in the node's tree: kubelet names
 // it after the Pod's uid (dashes or underscores, systemd or cgroupfs driver).
 func (m *Metrics) podCgroup() string {
@@ -367,7 +378,10 @@ func (m *Metrics) podCgroup() string {
 }
 
 func podCgroup(root fs.FS, uid string) string {
-	names := []string{"pod" + uid, "pod" + strings.ReplaceAll(uid, "-", "_")}
+	return findCgroup(root, []string{"pod" + uid, "pod" + strings.ReplaceAll(uid, "-", "_")})
+}
+
+func findCgroup(root fs.FS, names []string) string {
 	found := ""
 	_ = fs.WalkDir(root, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

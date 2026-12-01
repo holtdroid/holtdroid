@@ -176,10 +176,29 @@ A session that fails to boot under the profile shows it in the node's
 audit log (`apparmor="DENIED"`). If you write a profile that boots every
 Android version, please share it upstream.
 
+### Docker provider
+
+With [`provider-docker`](/configuration/docker/), the same kernel-sharing
+boundary applies on the Docker host. Two differences matter operationally:
+
+- **Docker socket access.** `provider-docker` talks to `/var/run/docker.sock`
+  to start and stop session containers, which is equivalent to root on the
+  Docker host. Run the stack on a host dedicated to testing and never expose
+  the Docker socket to the `api` container or to session containers.
+- **No NRI plugin needed.** Unlike Kubernetes, Docker Engine accepts
+  `device_cgroup_rules` directly, so `redroid.privileged: false` (the default)
+  applies the same seccomp profile (Docker's default plus `userfaultfd`),
+  AppArmor `unconfined`, private cgroup namespace, `/dev/null` on `/dev/kmsg`
+  and device cgroup rules for binder and loop devices directly on each Android
+  container (adding `CAP_MKNOD` so `apexd` can create `/dev/block/loopN` nodes
+  within the loop cgroup rule).
+
 ## See also
 
 - [Security](/operations/security/), the threat model of the whole portal.
 - [Emulator provider](/configuration/emulator/): node requirements, Pod
   layout and session devices.
+- [Docker provider](/configuration/docker/): running sessions on Docker without
+  Kubernetes.
 - [ADB tools](/concepts/adb/) and [Connecting your computer](/concepts/ssh/),
   the ways users reach a session's adbd.

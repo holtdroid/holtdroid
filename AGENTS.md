@@ -50,7 +50,7 @@ or cluster layout. The maintainer's homelab is just the first deployment.
 ## Repository layout
 
 ```
-cmd/holtdroid/            main + cobra subcommands (api, provider-fake, provider-emulator, provider-physical, node-info, agent, ssh-gateway, dev)
+cmd/holtdroid/            main + cobra subcommands (api, provider-fake, provider-emulator, provider-docker, provider-physical, node-info, agent, ssh-gateway, dev)
 cmd/holtdroid-connect/    `holtdroid`, the client users run on their computers (served by the api via /tunnel.sh)
 internal/
   contract/               shared request/response types + huma operations for Provider/Agent/SSH-gateway APIs
@@ -59,7 +59,8 @@ internal/
   connect/tui/            the client's full-screen UI (bubbletea); golden frames double as the docs demo
   api/                    BFF: UI REST API, registries, APK cache, session proxy, activity, reaper
   source/                 artifact sources: *.apk + .meta.json sidecars in a storage.Store (folder or S3), listed by the api
-  provider/               provider implementations: provider/fake (simulated devices for dev/tests), provider/emulator, provider/physical (USB phones)
+  session/                runtime-neutral redroid session spec (screens, boot args, env, capabilities, seccomp) shared by provider-emulator and provider-docker
+  provider/               provider implementations: provider/fake (simulated devices for dev/tests), provider/emulator (k8s), provider/docker (Docker Engine), provider/physical (USB phones)
   agent/                  device agent: adb, frida or a launcher, devtools proxy, clipboard, scrcpy screen bridge, ssh tunnels; agent/redroid, agent/phone, agent/mitm (traffic proxy)
   sshgateway/             SSH gateway for connect clients: certificates from the api's CA, ADB and published ports, no shells
   hostinfo/               a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)
@@ -80,6 +81,7 @@ frida/                    Frida scripts (TypeScript, own bun.lock), bundled into
 docs/                     public documentation site (Astro Starlight); interactive guides: scenes and scenarios in docs/src/guides
 design/                   internal design docs for contributors and agents (this is not the public site)
 deploy/helm/holtdroid/    Helm chart
+deploy/docker/            Docker Compose deployment (local storage, auth none, Chromium + Holtdroid WebView sync)
 images/                   Dockerfile (distroless holtdroid), session.Dockerfile (agent + adb, frida-server, scrcpy-server; Android runs from holtdroid-redroid), physical.Dockerfile (provider-physical + adb, sing-box, tunnel)
 .github/workflows/        CI, release, docs
 ```

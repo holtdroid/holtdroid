@@ -1,4 +1,4 @@
-package emulator
+package session
 
 import (
 	"cmp"
@@ -10,11 +10,123 @@ import (
 	"strconv"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/contract"
+)
+
+const (
+	// DefaultImage is the Android image when redroid.images is empty; config
+	// maps merge with defaults, so the default can't be a map entry.
+	DefaultImage      = "ghcr.io/holtdroid/holtdroid-redroid:15"
+	DefaultAgentImage = "ghcr.io/holtdroid/holtdroid-session:main"
+	DefaultAgentPort  = 18580
+	DefaultTunnelPort = 18581
+
+	ContainerAndroid = "android"
+	ContainerAgent   = "agent"
+	ContainerVPN     = "vpn"
+	VPNConfigKey     = "config.json"
+	HostCgroup       = "/host/cgroup"
 )
 
 //go:embed devices.json
 var devicesJSON []byte
+
+// Redroid describes the Android container shared by the Kubernetes and Docker
+// providers: one image per Android version, the screens a session may pick,
+// the GPU render node (empty for software rendering), the ADB shell policy
+// and whether the container runs privileged.
+type Redroid struct {
+	Images     map[string]string
+	Screens    []contract.Display
+	FPS        int
+	GPU        string
+	DataSize   string
+	Args       []string
+	Shell      agent.ShellPolicy
+	Privileged bool
+}
+
+func DefaultRedroid() Redroid {
+	return Redroid{
+		Screens:  DefaultScreens(),
+		FPS:      60,
+		GPU:      "/dev/dri/renderD128",
+		DataSize: "8Gi",
+		Shell:    agent.ShellAllowlist,
+	}
+}
+
+func (r Redroid) Validate() error {
+	var errs []error
+	for v, image := range r.Images {
+		if v == "" || image == "" {
+			errs = append(errs, fmt.Errorf("redroid.images: version %q and image %q must not be empty", v, image))
+		}
+	}
+	if err := ValidateScreens(r.Screens); err != nil {
+		errs = append(errs, err)
+	}
+	if err := r.Shell.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("redroid.shell: %w", err))
+	}
+	if r.FPS <= 0 {
+		errs = append(errs, errors.New("redroid.fps must be positive"))
+	}
+	if r.DataSize != "" {
+		if _, err := resource.ParseQuantity(r.DataSize); err != nil {
+			errs = append(errs, fmt.Errorf("redroid.dataSize: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r Redroid) Normalize() Redroid {
+	if len(r.Images) == 0 {
+		r.Images = map[string]string{"15": DefaultImage}
+	}
+	r.Screens = CompleteScreens(r.Screens)
+	return r
+}
+
+// DataLimit returns redroid.dataSize in bytes, or 0 when unset.
+func (r Redroid) DataLimit() int64 {
+	if r.DataSize == "" {
+		return 0
+	}
+	q, err := resource.ParseQuantity(r.DataSize)
+	if err != nil {
+		return 0
+	}
+	return q.Value()
+}
+
+// BootArgs are redroid's kernel-style boot arguments: the GPU (or software
+// guest rendering when gpu is empty), the screen and memfd instead of ashmem.
+func (r Redroid) BootArgs(screen contract.Display) []string {
+	args := []string{
+		"qemu=1",
+		"androidboot.hardware=redroid",
+		"androidboot.use_memfd=true",
+	}
+	if r.GPU != "" {
+		args = append(args,
+			"androidboot.redroid_gpu_mode=host",
+			"androidboot.redroid_gpu_node="+r.GPU,
+		)
+	} else {
+		args = append(args, "androidboot.redroid_gpu_mode=guest")
+	}
+	args = append(args,
+		"androidboot.redroid_width="+strconv.Itoa(screen.Width),
+		"androidboot.redroid_height="+strconv.Itoa(screen.Height),
+		"androidboot.redroid_dpi="+strconv.Itoa(screen.DPI),
+		"androidboot.redroid_fps="+strconv.Itoa(r.FPS),
+	)
+	return append(args, r.Args...)
+}
 
 // DefaultScreens are the generic screens of popular budget and mid-range
 // phones, by resolution and density class, followed by a catalog of real
@@ -35,12 +147,11 @@ func DefaultScreens() []contract.Display {
 	}
 	var catalog []contract.Display
 	if err := json.Unmarshal(devicesJSON, &catalog); err != nil {
-		panic("emulator: devices.json: " + err.Error())
+		panic("session: devices.json: " + err.Error())
 	}
 	return append(screens, catalog...)
 }
 
-// overlayFor is the Android cutout overlay whose insets are closest to a shape.
 func overlayFor(s *contract.CutoutShape) string {
 	switch {
 	case s == nil:
@@ -54,7 +165,6 @@ func overlayFor(s *contract.CutoutShape) string {
 	}
 }
 
-// shapeFor draws what an overlay would look like when a screen only names it.
 func shapeFor(cutout string) *contract.CutoutShape {
 	switch cutout {
 	case "tall", "double":
@@ -67,8 +177,8 @@ func shapeFor(cutout string) *contract.CutoutShape {
 	return nil
 }
 
-// complete fills a screen's Cutout and Shape from each other.
-func complete(screens []contract.Display) []contract.Display {
+// CompleteScreens fills each screen's Cutout and Shape from each other.
+func CompleteScreens(screens []contract.Display) []contract.Display {
 	out := slices.Clone(screens)
 	for i, s := range out {
 		switch {
@@ -84,7 +194,7 @@ func complete(screens []contract.Display) []contract.Display {
 	return out
 }
 
-func validateScreens(screens []contract.Display) error {
+func ValidateScreens(screens []contract.Display) error {
 	if len(screens) == 0 {
 		return errors.New("redroid.screens: at least one screen is required")
 	}
@@ -109,7 +219,7 @@ func validateScreens(screens []contract.Display) error {
 	return nil
 }
 
-func (r Redroid) screen(id string) (contract.Display, error) {
+func (r Redroid) Screen(id string) (contract.Display, error) {
 	if id == "" {
 		return r.Screens[0], nil
 	}
@@ -120,8 +230,8 @@ func (r Redroid) screen(id string) (contract.Display, error) {
 	return r.Screens[i], nil
 }
 
-// versions lists the configured Android versions, newest first.
-func (r Redroid) versions() []string {
+// Versions lists the configured Android versions, newest first.
+func (r Redroid) Versions() []string {
 	out := slices.Collect(func(yield func(string) bool) {
 		for v := range r.Images {
 			if !yield(v) {
@@ -133,9 +243,9 @@ func (r Redroid) versions() []string {
 	return out
 }
 
-func (r Redroid) image(version string) (string, string, error) {
+func (r Redroid) Image(version string) (string, string, error) {
 	if version == "" {
-		version = r.versions()[0]
+		version = r.Versions()[0]
 	}
 	image, ok := r.Images[version]
 	if !ok {
@@ -161,8 +271,8 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
-// model names a screen for the session's capabilities.
-func model(d contract.Display) string {
+// Model names a screen for the session's capabilities.
+func Model(d contract.Display) string {
 	m := strings.TrimSpace(d.Brand + " " + d.Label)
 	m = fmt.Sprintf("%s %d×%d", m, d.Width, d.Height)
 	if d.Like != "" {

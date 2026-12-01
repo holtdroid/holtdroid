@@ -84,10 +84,11 @@ type Config struct {
 	AppLanguage bool
 	USBNetwork  bool
 	// HostCgroup is where the node's cgroup tree is mounted read-only, so the
-	// device card reads Android's container in the session Pod found by
-	// PodUID; empty leaves the Pod out of the metrics.
-	HostCgroup string
-	PodUID     string
+	// device card reads Android's container in the session Pod (PodUID) or
+	// Docker container (ContainerID); empty leaves the container out of metrics.
+	HostCgroup  string
+	PodUID      string
+	ContainerID string
 	// DataLimit is the size limit of redroid's /data emptyDir in bytes: the
 	// device's storage is that limit and du of /data instead of the node's disk.
 	DataLimit int64
@@ -240,7 +241,7 @@ func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Log
 		clip:     NewClipboard(screen, log),
 		controls: newControls(cfg, dev, log),
 		tunnels:  NewTunnels(newADBTunnels(cfg, dev, log), cfg.ADBShell, log),
-		metrics:  NewMetrics(dev, cfg.Package, host, cgroup, cfg.PodUID, cfg.DataLimit, log),
+		metrics:  NewMetrics(dev, cfg.Package, host, cgroup, cfg.PodUID, cfg.ContainerID, cfg.DataLimit, log),
 		vibes:    NewVibrations(dev, log),
 		display:  NewScreenState(dev, log),
 		cam:      NewCamera(dev, cfg.FFmpeg, cfg.CameraFont, filepath.Join(cfg.CacheDir, "camera"), log),

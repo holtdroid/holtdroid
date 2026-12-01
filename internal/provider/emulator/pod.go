@@ -2,12 +2,10 @@ package emulator
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net"
 	"strconv"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -15,9 +13,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/internal/session"
 )
 
 const (
@@ -37,21 +34,13 @@ const (
 	annotationCreatedAt    = "holtdroid/created-at"
 	annotationLastActivity = "holtdroid/last-activity"
 
-	containerAndroid = "android"
-	containerAgent   = "agent"
-	containerVPN     = "vpn"
-	vpnConfigKey     = "config.json"
+	containerAndroid = session.ContainerAndroid
+	containerAgent   = session.ContainerAgent
+	containerVPN     = session.ContainerVPN
+	vpnConfigKey     = session.VPNConfigKey
 	hostnameLabel    = "kubernetes.io/hostname"
-	hostCgroup       = "/host/cgroup"
+	hostCgroup       = session.HostCgroup
 )
-
-// device is what a launch picked for its Android container.
-type device struct {
-	screen   contract.Display
-	version  string
-	image    string
-	location string
-}
 
 var podSelector = map[string]string{
 	"app.kubernetes.io/name":       "holtdroid-session",
@@ -79,13 +68,12 @@ func (p *Provider) tolerations() []corev1.Toleration {
 	return out
 }
 
-// androidCapabilities is what Android's init and services need when the
-// container isn't privileged; holtdroid-redroid trims its init files'
-// capabilities to the same set.
-var androidCapabilities = []corev1.Capability{
-	"CHOWN", "DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "SETPCAP",
-	"NET_BIND_SERVICE", "NET_ADMIN", "NET_RAW", "IPC_LOCK", "SYS_CHROOT", "SYS_PTRACE", "SYS_ADMIN", "SYS_BOOT",
-	"SYS_NICE", "SYS_RESOURCE", "WAKE_ALARM", "BLOCK_SUSPEND", "BPF",
+func androidCapabilities() []corev1.Capability {
+	out := make([]corev1.Capability, len(session.AndroidCapabilities))
+	for i, c := range session.AndroidCapabilities {
+		out[i] = corev1.Capability(c)
+	}
+	return out
 }
 
 func (p *Provider) androidSecurity() *corev1.SecurityContext {
@@ -94,74 +82,36 @@ func (p *Provider) androidSecurity() *corev1.SecurityContext {
 		sc.Privileged = new(true)
 		return sc
 	}
-	sc.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}, Add: androidCapabilities}
+	sc.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}, Add: androidCapabilities()}
 	sc.SeccompProfile = &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}
 	sc.AppArmorProfile = &corev1.AppArmorProfile{Type: corev1.AppArmorProfileTypeUnconfined}
 	return sc
 }
 
-func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, dev device, now time.Time) *corev1.Pod {
+func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, dev session.Device, now time.Time) *corev1.Pod {
 	name := podName(id)
 	at := now.UTC().Format(time.RFC3339Nano)
-	location := dev.location
+	location := dev.Location
 
-	env := []corev1.EnvVar{
-		{Name: "HOLTDROID_LISTEN", Value: ":" + strconv.Itoa(p.cfg.AgentPort)},
-		{Name: "HOLTDROID_TUNNELLISTEN", Value: ":" + strconv.Itoa(p.cfg.TunnelPort)},
-		{Name: "HOLTDROID_ARTIFACTURL", Value: req.ArtifactURL},
-		{Name: "HOLTDROID_PACKAGE", Value: req.Package},
-		{Name: "HOLTDROID_SESSION__ID", Value: id},
-		{Name: "HOLTDROID_SESSION__OWNER", Value: req.Owner},
-		{Name: "HOLTDROID_SESSION__ARTIFACTREF", Value: req.ArtifactRef},
-		{Name: "HOLTDROID_SESSION__SLOT", Value: slot},
-		{Name: "HOLTDROID_SESSION__CREATEDAT", Value: at},
-		{Name: "HOLTDROID_ADBSHELL", Value: string(p.cfg.Redroid.Shell)},
-		{Name: "ANDROID_ADB_SERVER_PORT", Value: "5038"},
-		{Name: "HOLTDROID_HOSTCGROUP", Value: hostCgroup},
-		{Name: "HOLTDROID_PODUID", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.uid"}}},
-	}
-	if c := dev.screen.Cutout; c != "" && c != "none" {
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_REDROID__CUTOUT", Value: c})
-	}
-	if location != "" {
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_LOCATION", Value: location})
-	}
-	if req.AppData != nil {
-		env = append(env,
-			corev1.EnvVar{Name: "HOLTDROID_APPDATA__URL", Value: req.AppData.URL},
-			corev1.EnvVar{Name: "HOLTDROID_APPDATA__CACHE", Value: strconv.FormatBool(req.AppData.Cache)},
-		)
-	}
-	if w := req.WebView; w != nil {
-		env = append(env,
-			corev1.EnvVar{Name: "HOLTDROID_WEBVIEW__URL", Value: w.URL},
-			corev1.EnvVar{Name: "HOLTDROID_WEBVIEW__VERSION", Value: w.Version},
-		)
-		if w.Package != "" {
-			env = append(env, corev1.EnvVar{Name: "HOLTDROID_WEBVIEW__PACKAGE", Value: w.Package})
-		}
-		if w.Frontend != "" {
-			env = append(env, corev1.EnvVar{Name: "HOLTDROID_WEBVIEW__FRONTEND", Value: w.Frontend})
-		}
-		if w.ABI != "" {
-			env = append(env, corev1.EnvVar{Name: "HOLTDROID_WEBVIEW__ABI", Value: w.ABI})
+	rawEnv := session.AgentEnv(session.Options{
+		AgentPort:  p.cfg.AgentPort,
+		TunnelPort: p.cfg.TunnelPort,
+		Redroid:    p.cfg.Redroid,
+		VPN:        p.cfg.VPN,
+		Telemetry:  p.cfg.SessionTelemetry,
+		HostCgroup: hostCgroup,
+	}, id, slot, req, dev, now)
+	env := make([]corev1.EnvVar, 0, len(rawEnv)+1)
+	for _, e := range rawEnv {
+		env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+		if e.Name == "HOLTDROID_HOSTCGROUP" {
+			env = append(env, corev1.EnvVar{
+				Name:      "HOLTDROID_PODUID",
+				ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.uid"}},
+			})
 		}
 	}
-	if req.Frontend != "" {
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_FRONTEND", Value: req.Frontend})
-	}
-	if req.Scripts != "" {
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_SCRIPTS", Value: req.Scripts})
-	}
-	if req.DarkMode != nil {
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_DARKMODE", Value: strconv.FormatBool(*req.DarkMode)})
-	}
-	if r := req.Recording; r != nil {
-		env = append(env,
-			corev1.EnvVar{Name: "HOLTDROID_RECORDING__ID", Value: r.ID},
-			corev1.EnvVar{Name: "HOLTDROID_RECORDING__URL", Value: r.URL},
-		)
-	}
+
 	resources, ok := p.nodeRes[node]
 	if !ok {
 		resources = p.resources
@@ -171,47 +121,17 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		{Name: "tunnel", ContainerPort: int32(p.cfg.TunnelPort)},
 	}
 	if mp := p.cfg.SessionTelemetry.MetricsPort; mp != 0 {
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_TELEMETRY__METRICS__LISTEN", Value: ":" + strconv.Itoa(mp)})
 		ports = append(ports, corev1.ContainerPort{Name: "metrics", ContainerPort: int32(mp)})
-	}
-	if tr := p.cfg.SessionTelemetry.Tracing; tr.Enabled {
-		env = append(env,
-			corev1.EnvVar{Name: "HOLTDROID_TELEMETRY__TRACING__ENABLED", Value: "true"},
-			corev1.EnvVar{Name: "HOLTDROID_TELEMETRY__TRACING__ENDPOINT", Value: tr.Endpoint},
-			corev1.EnvVar{Name: "HOLTDROID_TELEMETRY__TRACING__INSECURE", Value: strconv.FormatBool(tr.Insecure)},
-			corev1.EnvVar{Name: "HOLTDROID_TELEMETRY__TRACING__SAMPLERATIO", Value: strconv.FormatFloat(tr.SampleRatio, 'g', -1, 64)},
-		)
 	}
 	data := &corev1.EmptyDirVolumeSource{}
 	if q, err := resource.ParseQuantity(p.cfg.Redroid.DataSize); p.cfg.Redroid.DataSize != "" && err == nil {
 		data.SizeLimit = &q
-		env = append(env, corev1.EnvVar{Name: "HOLTDROID_DATALIMIT", Value: strconv.FormatInt(q.Value(), 10)})
 	}
 	volumes := []corev1.Volume{
 		{Name: "data", EmptyDir: data},
 		{Name: "cgroup", HostPath: &corev1.HostPathVolumeSource{Path: "/sys/fs/cgroup", Type: new(corev1.HostPathDirectory)}},
 	}
 	if p.cfg.VPN.Enabled() {
-		env = append(env,
-			corev1.EnvVar{Name: "HOLTDROID_CLASHAPI", Value: "http://" + vpn.ClashAPI},
-			corev1.EnvVar{Name: "HOLTDROID_CONNECTIONSAPI", Value: vpn.ConnectionsAPI},
-			corev1.EnvVar{Name: "HOLTDROID_IPINFOPROXY", Value: "http://" + vpn.Proxy},
-			corev1.EnvVar{Name: "HOLTDROID_REDROID__VPN", Value: "true"},
-			corev1.EnvVar{Name: "HOLTDROID_REDROID__BYPASS", Value: strings.Join(p.cfg.VPN.BypassCIDRs, ",")},
-		)
-		if p.cfg.VPN.MITM {
-			env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__LISTEN", Value: vpn.MITMListen})
-			if req.InspectHTTPS {
-				env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__INSPECT", Value: "true"})
-			}
-			if p.cfg.VPN.MITMCertTTL > 0 {
-				env = append(env, corev1.EnvVar{Name: "HOLTDROID_MITM__CERTTTL", Value: p.cfg.VPN.MITMCertTTL.String()})
-			}
-		}
-		env = append(env, geoEnv(p.cfg.VPN)...)
-		if r, err := json.Marshal(req.Route); req.Route != nil && err == nil {
-			env = append(env, corev1.EnvVar{Name: "HOLTDROID_NETWORKROUTE", Value: string(r)})
-		}
 		volumes = append(volumes,
 			corev1.Volume{Name: "tun", HostPath: &corev1.HostPathVolumeSource{Path: "/dev/net/tun", Type: new(corev1.HostPathCharDev)}},
 			corev1.Volume{Name: "vpn-config", Secret: &corev1.SecretVolumeSource{SecretName: name}},
@@ -221,9 +141,9 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 	containers := []corev1.Container{
 		{
 			Name:            containerAndroid,
-			Image:           dev.image,
+			Image:           dev.Image,
 			ImagePullPolicy: corev1.PullPolicy(p.cfg.ImagePullPolicy),
-			Args:            p.bootArgs(dev.screen),
+			Args:            p.cfg.Redroid.BootArgs(dev.Screen),
 			Resources:       resources,
 			SecurityContext: p.androidSecurity(),
 			VolumeMounts:    []corev1.VolumeMount{{Name: "data", MountPath: "/data"}},
@@ -272,8 +192,8 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		annotationPackage:      req.Package,
 		annotationArtifactRef:  req.ArtifactRef,
 		annotationLocation:     location,
-		annotationScreen:       dev.screen.ID,
-		annotationAndroid:      dev.version,
+		annotationScreen:       dev.Screen.ID,
+		annotationAndroid:      dev.Version,
 		annotationCreatedAt:    at,
 		annotationLastActivity: at,
 	}
@@ -318,45 +238,6 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 	}
 }
 
-// bootArgs are redroid's kernel-style boot arguments: the GPU, the screen
-// and memfd instead of ashmem, which mainline kernels no longer have.
-func (p *Provider) bootArgs(screen contract.Display) []string {
-	r := p.cfg.Redroid
-	args := []string{
-		"qemu=1",
-		"androidboot.hardware=redroid",
-		"androidboot.use_memfd=true",
-		"androidboot.redroid_gpu_mode=host",
-		"androidboot.redroid_gpu_node=" + r.GPU,
-		"androidboot.redroid_width=" + strconv.Itoa(screen.Width),
-		"androidboot.redroid_height=" + strconv.Itoa(screen.Height),
-		"androidboot.redroid_dpi=" + strconv.Itoa(screen.DPI),
-		"androidboot.redroid_fps=" + strconv.Itoa(r.FPS),
-	}
-	return append(args, r.Args...)
-}
-
-// geoEnv hands the agent where each location is, so the GPS and the time
-// zone follow a location switch.
-func geoEnv(v vpn.Config) []corev1.EnvVar {
-	var env []corev1.EnvVar
-	for _, l := range v.Locations {
-		key := "HOLTDROID_GEO__" + strings.ToUpper(l.ID) + "__"
-		if l.Timezone != "" {
-			env = append(env, corev1.EnvVar{Name: key + "TIMEZONE", Value: l.Timezone})
-		}
-		if g := l.Geo; g != nil {
-			f := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
-			env = append(env,
-				corev1.EnvVar{Name: key + "LAT", Value: f(g.Lat)},
-				corev1.EnvVar{Name: key + "LNG", Value: f(g.Lng)},
-				corev1.EnvVar{Name: key + "RADIUS", Value: f(g.Radius)},
-			)
-		}
-	}
-	return env
-}
-
 func renderSecret(pod *corev1.Pod, config []byte) *corev1.Secret {
 	return &corev1.Secret{
 		Name:      pod.Name,
@@ -397,19 +278,6 @@ func (p *Provider) podSession(pod corev1.Pod) contract.Session {
 		agentURL = "http://" + net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(podPort(pod, "agent", p.cfg.AgentPort)))
 		tunnelURL = "http://" + net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(podPort(pod, "tunnel", p.cfg.TunnelPort)))
 	}
-	caps := &contract.SlotCapabilities{
-		Android:  a[annotationAndroid],
-		ABIs:     []string{"x86_64", "x86", "arm64-v8a"},
-		Root:     true,
-		DevTools: contract.DevToolsAll,
-		ADB:      true,
-		Shell:    p.cfg.Redroid.Shell == agent.ShellFull,
-		AppData:  true,
-	}
-	if screen, err := p.cfg.Redroid.screen(a[annotationScreen]); err == nil {
-		caps.Model = model(screen)
-		caps.Screen = &screen
-	}
 	return contract.Session{
 		ID:           pod.Labels[labelSession],
 		Slot:         pod.Labels[labelSlot],
@@ -424,7 +292,7 @@ func (p *Provider) podSession(pod corev1.Pod) contract.Session {
 		State:        state,
 		Reason:       reason,
 		Detail:       detail,
-		Capabilities: caps,
+		Capabilities: session.SlotCapabilities(p.cfg.Redroid, a[annotationScreen], a[annotationAndroid]),
 		AgentURL:     agentURL,
 		TunnelURL:    tunnelURL,
 		CreatedAt:    created,

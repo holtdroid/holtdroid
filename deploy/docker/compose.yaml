@@ -1,0 +1,130 @@
+# Lightweight Holtdroid setup for Docker Compose on Linux x86_64:
+# - Authentication disabled (auth.mode: none)
+# - Local disk storage (no S3 required)
+# - Preconfigured Chromium and Holtdroid WebView synced from GitHub releases
+#
+# Run: docker compose up -d
+# Open: http://localhost:8080
+
+services:
+  api:
+    image: ghcr.io/holtdroid/holtdroid:main
+    command: ["api", "--config", "/etc/holtdroid/config.yaml"]
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      - provider-docker
+    configs:
+      - source: api-config
+        target: /etc/holtdroid/config.yaml
+    volumes:
+      - holtdroid-data:/var/lib/holtdroid
+      - holtdroid-cache:/var/cache/holtdroid
+      - holtdroid-sync:/var/lib/holtdroid/sync:ro
+    networks:
+      - holtdroid
+
+  provider-docker:
+    image: ghcr.io/holtdroid/holtdroid:main
+    command: ["provider-docker", "--config", "/etc/holtdroid/config.yaml"]
+    restart: unless-stopped
+    # Access to /var/run/docker.sock requires root (or the host's docker GID).
+    user: "0:0"
+    configs:
+      - source: provider-docker-config
+        target: /etc/holtdroid/config.yaml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - holtdroid-provider-state:/var/lib/holtdroid
+    networks:
+      - holtdroid
+
+  sync:
+    image: ghcr.io/holtdroid/holtdroid-sync:main
+    command: ["holtdroid-github-sync", "--config", "/etc/holtdroid-sync/config.yaml"]
+    restart: unless-stopped
+    depends_on:
+      - api
+    configs:
+      - source: sync-config
+        target: /etc/holtdroid-sync/config.yaml
+    volumes:
+      - holtdroid-sync:/var/lib/holtdroid/sync
+    networks:
+      - holtdroid
+
+configs:
+  api-config:
+    content: |
+      listen: ":8080"
+      internalListen: ":8081"
+      internalURL: http://api:8081
+      auth:
+        mode: none
+      database:
+        type: sqlite
+        path: /var/lib/holtdroid/holtdroid.db
+      storage:
+        type: filesystem
+        filesystem:
+          dir: /var/cache/holtdroid
+      recordings:
+        enabled: true
+        quota: 5GiB
+      appData:
+        enabled: true
+      sources:
+        - name: local
+          type: filesystem
+          filesystem:
+            dir: /var/lib/holtdroid/apks
+        - name: github
+          type: filesystem
+          readOnly: true
+          pollInterval: 15s
+          filesystem:
+            dir: /var/lib/holtdroid/sync/github
+      providers:
+        - name: docker
+          url: http://provider-docker:8080
+
+  provider-docker-config:
+    content: |
+      listen: ":8080"
+      network: holtdroid
+      slots: 2
+      image: ghcr.io/holtdroid/holtdroid-session:main
+      redroid:
+        images:
+          "15": ghcr.io/holtdroid/holtdroid-redroid:15
+        # Set gpu: "" on servers without /dev/dri/renderD128 to use software rendering.
+        gpu: /dev/dri/renderD128
+      stateFile: /var/lib/holtdroid/docker-state.json
+
+  sync-config:
+    content: |
+      interval: 6h
+      repos:
+        - repo: holtdroid/holtdroid-webview
+          releases: 2
+          include:
+            - "!*-arm64-v8a.apk"
+        - repo: holtdroid/chromium-builds
+          releases: 2
+          include:
+            - "*/chromium-*-x86_64.apk"
+      target:
+        type: filesystem
+        filesystem:
+          dir: /var/lib/holtdroid/sync/github
+
+networks:
+  holtdroid:
+    name: holtdroid
+
+volumes:
+  holtdroid-data:
+  holtdroid-cache:
+  holtdroid-sync:
+  holtdroid-provider-state:

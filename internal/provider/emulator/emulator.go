@@ -6,8 +6,6 @@ package emulator
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,9 +28,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/telemetry"
+	"github.com/holtdroid/holtdroid/internal/session"
 	"github.com/holtdroid/holtdroid/internal/vpn"
 )
 
@@ -73,10 +70,7 @@ type NodeInfo struct {
 }
 
 // SessionTelemetry is what session agents get of the telemetry settings.
-type SessionTelemetry struct {
-	MetricsPort int
-	Tracing     telemetry.TracingConfig
-}
+type SessionTelemetry = session.Telemetry
 
 type Toleration struct {
 	Key      string
@@ -92,20 +86,11 @@ type Node struct {
 	Resources Resources
 }
 
-// Redroid is the Android container: one image per Android version, the
-// screens a session may pick (fixed at boot), the node's DRI render node,
-// the shell policy of users' ADB, and whether the container is privileged
-// instead of getting its devices from the session-devices NRI plugin.
-type Redroid struct {
-	Images     map[string]string
-	Screens    []contract.Display
-	FPS        int
-	GPU        string
-	DataSize   string
-	Args       []string
-	Shell      agent.ShellPolicy
-	Privileged bool
-}
+// Redroid is the Android container config shared with provider-docker.
+type Redroid = session.Redroid
+
+// DefaultScreens returns the built-in screen presets and device catalog.
+func DefaultScreens() []contract.Display { return session.DefaultScreens() }
 
 type Resources struct {
 	Requests map[string]string
@@ -117,17 +102,11 @@ func DefaultConfig() Config {
 		Listen:          ":8080",
 		Namespace:       "holtdroid",
 		SlotsPerNode:    1,
-		Image:           "ghcr.io/holtdroid/holtdroid-session:main",
+		Image:           session.DefaultAgentImage,
 		ImagePullPolicy: string(corev1.PullIfNotPresent),
-		AgentPort:       18580,
-		TunnelPort:      18581,
-		Redroid: Redroid{
-			Screens:  DefaultScreens(),
-			FPS:      60,
-			GPU:      "/dev/dri/renderD128",
-			DataSize: "8Gi",
-			Shell:    agent.ShellAllowlist,
-		},
+		AgentPort:       session.DefaultAgentPort,
+		TunnelPort:      session.DefaultTunnelPort,
+		Redroid:         session.DefaultRedroid(),
 		Resources: Resources{
 			Requests: map[string]string{"cpu": "500m", "memory": "1536Mi"},
 			Limits:   map[string]string{"memory": "3Gi"},
@@ -151,27 +130,11 @@ func (c Config) Validate() error {
 	if c.Image == "" {
 		errs = append(errs, errors.New("image is required"))
 	}
-	for v, image := range c.Redroid.Images {
-		if v == "" || image == "" {
-			errs = append(errs, fmt.Errorf("redroid.images: version %q and image %q must not be empty", v, image))
-		}
-	}
-	if err := validateScreens(c.Redroid.Screens); err != nil {
+	if err := c.Redroid.Validate(); err != nil {
 		errs = append(errs, err)
-	}
-	if err := c.Redroid.Shell.Validate(); err != nil {
-		errs = append(errs, fmt.Errorf("redroid.shell: %w", err))
 	}
 	if c.Slots < 0 || c.SlotsPerNode < 0 {
 		errs = append(errs, errors.New("slots and slotsPerNode must not be negative"))
-	}
-	if c.Redroid.FPS <= 0 {
-		errs = append(errs, errors.New("redroid.fps must be positive"))
-	}
-	if c.Redroid.DataSize != "" {
-		if _, err := resource.ParseQuantity(c.Redroid.DataSize); err != nil {
-			errs = append(errs, fmt.Errorf("redroid.dataSize: %w", err))
-		}
 	}
 	if c.AgentPort <= 0 || c.AgentPort > 65535 {
 		errs = append(errs, fmt.Errorf("agentPort %d is not a port", c.AgentPort))
@@ -291,16 +254,13 @@ func WithClock(now func() time.Time) Option { return func(p *Provider) { p.now =
 
 // DefaultImage is the Android image when redroid.images is empty; config
 // maps merge with defaults, so the default can't be a map entry.
-const DefaultImage = "ghcr.io/holtdroid/holtdroid-redroid:15"
+const DefaultImage = session.DefaultImage
 
 func New(cfg Config, kube kubernetes.Interface, sec vpn.Secrets, opts ...Option) (*Provider, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	if len(cfg.Redroid.Images) == 0 {
-		cfg.Redroid.Images = map[string]string{"15": DefaultImage}
-	}
-	cfg.Redroid.Screens = complete(cfg.Redroid.Screens)
+	cfg.Redroid = cfg.Redroid.Normalize()
 	res, _ := cfg.Resources.requirements()
 	agentRes, _ := cfg.AgentResources.requirements()
 	nodeRes := map[string]corev1.ResourceRequirements{}
@@ -319,21 +279,7 @@ func New(cfg Config, kube kubernetes.Interface, sec vpn.Secrets, opts ...Option)
 }
 
 func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) {
-	return contract.Capabilities{
-		Kind:            "emulator",
-		WebDriver:       true,
-		Scripts:         true,
-		Display:         contract.DisplayScrcpy,
-		DevTools:        true,
-		Clipboard:       true,
-		Locations:       p.cfg.VPN.Offered(),
-		DefaultLocation: p.cfg.VPN.DefaultLocation(),
-		ABIs:            []string{"x86_64", "x86", "arm64-v8a"},
-		Screens:         p.cfg.Redroid.Screens,
-		Versions:        p.cfg.Redroid.versions(),
-		WebView:         true,
-		MITM:            p.cfg.VPN.Enabled() && p.cfg.VPN.MITM,
-	}, nil
+	return session.Capabilities(p.cfg.VPN, p.cfg.Redroid), nil
 }
 
 func (p *Provider) Capacity(ctx context.Context) (contract.Capacity, error) {
@@ -502,11 +448,11 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 	case req.Location != "":
 		return contract.Session{}, fmt.Errorf("%w: unknown location %q", contract.ErrInvalid, req.Location)
 	}
-	screen, err := p.cfg.Redroid.screen(req.Screen)
+	screen, err := p.cfg.Redroid.Screen(req.Screen)
 	if err != nil {
 		return contract.Session{}, err
 	}
-	version, image, err := p.cfg.Redroid.image(req.Android)
+	version, image, err := p.cfg.Redroid.Image(req.Android)
 	if err != nil {
 		return contract.Session{}, err
 	}
@@ -522,7 +468,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 		return contract.Session{}, err
 	}
 
-	pod := p.renderPod(randomID(), c.Slots[i].ID, c.nodes[i].Name, req, device{screen, version, image, location}, p.now())
+	pod := p.renderPod(session.RandomID(), c.Slots[i].ID, c.nodes[i].Name, req, session.Device{Screen: screen, Version: version, Image: image, Location: location}, p.now())
 	created, err := p.kube.CoreV1().Pods(p.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
 		return contract.Session{}, fmt.Errorf("create session pod: %w", err)
@@ -617,10 +563,4 @@ func (p *Provider) Install(ctx context.Context, id string, req contract.Install)
 		return contract.Session{}, fmt.Errorf("record the installed build: %w", err)
 	}
 	return p.podSession(*updated), nil
-}
-
-func randomID() string {
-	b := make([]byte, 5)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }

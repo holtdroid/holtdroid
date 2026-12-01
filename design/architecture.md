@@ -1176,25 +1176,30 @@ still make a phone unusable for a while (reboot loops, airplane mode, broken
 settings until cleanup); recovery from a damaged base system may need hands
 on the phone. Untrusted users should get `allowlist` or `off`.
 
-## Future: Docker-only deployment
+## Docker-only deployment (`provider-docker`)
 
-Kubernetes is not required by the design, only by the first provider. A
-`provider-docker` service would implement the same Provider contract against
-the Docker Engine API on one host:
+Kubernetes is not required by the design, only by `provider-emulator`. The
+`provider-docker` service implements the same Provider contract against the
+Docker Engine HTTP API (`/v1.44`, plain `net/http` over Unix socket or TCP) on
+one Linux x86_64 host (decision #207):
 
-| Concern            | Kubernetes (`provider-emulator`) | Docker (`provider-docker`)                                                             |
-| ------------------ | -------------------------------- | -------------------------------------------------------------------------------------- |
-| Session state      | Pod labels/annotations           | Container labels (`holtdroid.session=…`)                                               |
-| Slots              | `slotsPerNode` on matching nodes | Fixed `slots` per host (CPU/RAM budget)                                                |
-| VPN                | `vpn` container in the Pod       | sing-box container, redroid and the agent join it with `network_mode: container:<vpn>` |
-| Per-session secret | Secret with ownerReference       | Config written to a per-session volume, removed with the session                       |
-| Agent reachability | Pod IP                           | Container IP on a dedicated bridge network the api is attached to                      |
-| Cleanup            | Owner references                 | Delete everything carrying the session label                                           |
+| Concern            | Kubernetes (`provider-emulator`) | Docker (`provider-docker`)                                                                                    |
+| ------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Session state      | Pod labels/annotations           | Container labels (`holtdroid.session=…`) + optional `stateFile` for mutable `lastActivity`/`artifactRef`/holds |
+| Slots              | `slotsPerNode` on matching nodes | Fixed `slots` per host (CPU/RAM budget)                                                                       |
+| VPN                | `vpn` container in the Pod       | `sing-box` container owns netns; `android` and `agent` join it with `network_mode: container:<vpn>`           |
+| Without VPN        | Pod netns                        | `android` container owns netns; `agent` joins it with `network_mode: container:<android>`                     |
+| Per-session secret | Secret with ownerReference       | `config.json` uploaded into `vpn` container via `PUT /containers/{id}/archive` before start                   |
+| Devices & seccomp  | `session-devices` NRI plugin     | `CapAdd`, `SecurityOpt` (`seccomp=<json>`, `apparmor=unconfined`), `Devices` and `DeviceCgroupRules` directly |
+| Agent reachability | Pod IP                           | Container IP on the shared Docker bridge network (`network`, auto-detected when empty)                        |
+| Cleanup            | Owner references                 | Remove all containers and `/data` volume carrying the session label                                           |
 
-The session image, the agent and everything above the Provider contract stay
-the same. To keep the two providers from drifting, the session's container
-set (images, env, devices, mounts, the sing-box config) should be described
-once in a neutral `internal/session` spec that each provider renders into its
-own objects. Several Docker hosts are simply several providers in the api's
-`providers` list. Caveat: the provider needs the Docker socket, i.e. root on
-that host — document it next to the privileged-pod warning. Contributors' brief, with the macOS and arm64 open questions: [docker-compose.md](docker-compose.md).
+Both providers share the runtime-neutral redroid spec (`internal/session`:
+screens, boot args including `gpu: ""` software fallback, agent env,
+capabilities, seccomp profile and `/proc/devices` binder parser) so they cannot
+drift. The agent's cgroup metrics (`internal/agent/metrics.go`) also accept
+`HOLTDROID_CONTAINERID` alongside `HOLTDROID_PODUID`. Several Docker hosts are
+simply several providers in the api's `providers` list. Ready-to-run Compose
+setup: `deploy/docker/compose.yaml`. Caveat: the provider needs the Docker
+socket, i.e. root on that host — documented next to the privileged-pod warning.
+Remaining macOS and arm64 questions: [docker-compose.md](docker-compose.md).

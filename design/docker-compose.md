@@ -33,24 +33,19 @@ directly, so no NRI plugin is needed.
 
 ## Steps
 
-### 1. Linux x86_64
+### 1. Linux x86_64 — done (decision #207)
 
-The useful core, and doable with the existing images.
+Implemented and covered by unit/contract tests:
 
-- `internal/provider/docker` with the contract round-trip tests every
-  provider has (`internal/contract/contract_test.go`), Docker faked with an
-  `httptest` server.
-- A neutral session spec (`internal/session`: images, env, devices, mounts,
-  the sing-box config) that both providers render, so they can't drift.
-  Today it lives in `internal/provider/emulator/pod.go`.
-- A `holtdroid provider-docker` subcommand, a `compose.yaml` with the api
-  and the provider, and a docs page under `docs/src/content/docs/start/`
-  in all three languages.
-- Host requirements to document: a kernel with binder
-  (`CONFIG_ANDROID_BINDERFS`), a Mesa-supported `/dev/dri` render node for
-  the GPU, and the provider needs the Docker socket, which means root on
-  the host. As on Kubernetes, root inside a redroid session is root on the
-  host ([emulator security](../docs/src/content/docs/operations/emulator-security.md)).
+- `internal/session` shares the redroid spec (screens, boot args with `gpu: ""`
+  software fallback, agent env, capabilities, seccomp profile, binder major)
+  between `provider-emulator` and `provider-docker`.
+- `internal/provider/docker` implements the Provider contract against Docker
+  Engine API v1.44 over plain `net/http` (Unix socket or TCP), tested against
+  an `httptest` fake Engine + contract round-trip test.
+- `holtdroid provider-docker`, `deploy/docker/compose.yaml` (local volumes,
+  `auth.mode: none`, preconfigured Chromium + Holtdroid WebView sync) and
+  public docs (`start/docker.mdx` in EN/RU/UK, `configuration/docker.md`).
 
 ### 2. Check macOS before building for it
 

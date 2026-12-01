@@ -25,6 +25,7 @@ import (
 	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/secrets"
+	"github.com/holtdroid/holtdroid/internal/session"
 	"github.com/holtdroid/holtdroid/internal/telemetry"
 	"github.com/holtdroid/holtdroid/internal/vpn"
 )
@@ -123,15 +124,15 @@ func TestRender(t *testing.T) {
 			if tt.webview != nil {
 				r.Frontend = "8d486529e60e7be71049111bc75420a018caf6f1"
 			}
-			screen, err := p.cfg.Redroid.screen(tt.screen)
+			screen, err := p.cfg.Redroid.Screen(tt.screen)
 			if err != nil {
 				t.Fatal(err)
 			}
-			version, image, err := p.cfg.Redroid.image(tt.android)
+			version, image, err := p.cfg.Redroid.Image(tt.android)
 			if err != nil {
 				t.Fatal(err)
 			}
-			pod := p.renderPod("0a1b2c3d4e", "k3s-1-2", "k3s-1", r, device{screen, version, image, tt.location}, epoch)
+			pod := p.renderPod("0a1b2c3d4e", "k3s-1-2", "k3s-1", r, session.Device{Screen: screen, Version: version, Image: image, Location: tt.location}, epoch)
 			got, err := yaml.Marshal(pod)
 			if err != nil {
 				t.Fatal(err)
@@ -651,14 +652,14 @@ func TestFillOrder(t *testing.T) {
 
 func TestScreenCatalog(t *testing.T) {
 	screens := DefaultScreens()
-	if err := validateScreens(screens); err != nil {
+	if err := session.ValidateScreens(screens); err != nil {
 		t.Fatal(err)
 	}
 	if len(screens) < 40 {
 		t.Fatalf("only %d screens", len(screens))
 	}
 	done := map[string]contract.Display{}
-	for _, s := range complete(screens) {
+	for _, s := range session.CompleteScreens(screens) {
 		done[s.ID] = s
 	}
 	for id, want := range map[string]string{
@@ -668,7 +669,7 @@ func TestScreenCatalog(t *testing.T) {
 			t.Errorf("%s: overlay %q, want %q", id, got.Cutout, want)
 		}
 	}
-	if s := complete([]contract.Display{{ID: "x", Width: 1, Height: 1, DPI: 1, Cutout: "hole"}})[0]; s.Shape == nil || s.Shape.Kind != "circle" {
+	if s := session.CompleteScreens([]contract.Display{{ID: "x", Width: 1, Height: 1, DPI: 1, Cutout: "hole"}})[0]; s.Shape == nil || s.Shape.Kind != "circle" {
 		t.Errorf("a screen that only names an overlay gets no shape: %+v", s)
 	}
 }

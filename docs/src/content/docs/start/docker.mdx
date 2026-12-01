@@ -1,0 +1,209 @@
+---
+title: Docker Compose
+description: Run Holtdroid on a single Linux x86_64 host with Docker Compose, local storage, no sign-in and preconfigured Chromium and Holtdroid WebView builds.
+sidebar:
+  order: 4
+---
+
+import { Steps, Aside } from "@astrojs/starlight/components"
+
+Holtdroid does not require Kubernetes. With `provider-docker`, the portal, device provider and sync job start from one
+`compose.yaml` on a Linux x86_64 machine using local Docker volumes — no cluster, no S3 bucket and no sign-in setup.
+
+## Host requirements
+
+- **Linux x86_64** with **Docker Engine 25+** and **Docker Compose v2.23+**.
+- **Android binderfs** enabled in the host kernel (`CONFIG_ANDROID_BINDERFS`). Check with:
+
+  ```sh
+  grep -w binder /proc/devices
+  ```
+
+  If nothing is printed, load the module or install your distribution's extra kernel modules package (for example
+  `linux-modules-extra-$(uname -r)` on Ubuntu and `modprobe binder_linux`).
+
+- **GPU (optional).** Hardware rendering uses a Mesa-supported `/dev/dri/renderD128` node (Intel or AMD integrated
+  graphics). On headless servers or VMs without a GPU, set `redroid.gpu: ""` to fall back to software rendering.
+- **ARM64 / macOS.** The `holtdroid-redroid` and `holtdroid-session` images currently publish `linux/amd64` only.
+  macOS and arm64 Linux support is tracked in `design/docker-compose.md`.
+
+<Aside type="caution">
+  `provider-docker` mounts `/var/run/docker.sock` and runs as `root` inside its container, which is equivalent to root
+  on the Docker host. As on Kubernetes, root inside a redroid session shares the host kernel. Run sessions on a machine
+  dedicated to testing for users you trust — see [Emulator security](/operations/emulator-security/).
+</Aside>
+
+## Quick start
+
+This lightweight example disables authentication (`auth.mode: none`), stores everything on local Docker volumes (APK
+cache, uploads, recordings, app data and SQLite database), and runs
+[holtdroid-github-sync](https://github.com/holtdroid/holtdroid-sync) to pull the latest
+[Holtdroid WebView](/tools/webview/) and [Chromium](/sources/chromium/#prebuilt-releases) (`x86_64`) builds directly
+from our GitHub repositories (~350 MB total).
+
+<Steps>
+
+1. **Save `compose.yaml`** (also shipped in the repository at `deploy/docker/compose.yaml`):
+
+   ```yaml title="compose.yaml"
+   services:
+     api:
+       image: ghcr.io/holtdroid/holtdroid:main
+       command: ["api", "--config", "/etc/holtdroid/config.yaml"]
+       restart: unless-stopped
+       ports:
+         - "8080:8080"
+       depends_on:
+         - provider-docker
+       configs:
+         - source: api-config
+           target: /etc/holtdroid/config.yaml
+       volumes:
+         - holtdroid-data:/var/lib/holtdroid
+         - holtdroid-cache:/var/cache/holtdroid
+         - holtdroid-sync:/var/lib/holtdroid/sync:ro
+       networks:
+         - holtdroid
+
+     provider-docker:
+       image: ghcr.io/holtdroid/holtdroid:main
+       command: ["provider-docker", "--config", "/etc/holtdroid/config.yaml"]
+       restart: unless-stopped
+       user: "0:0"
+       configs:
+         - source: provider-docker-config
+           target: /etc/holtdroid/config.yaml
+       volumes:
+         - /var/run/docker.sock:/var/run/docker.sock
+         - holtdroid-provider-state:/var/lib/holtdroid
+       networks:
+         - holtdroid
+
+     sync:
+       image: ghcr.io/holtdroid/holtdroid-sync:main
+       command: ["holtdroid-github-sync", "--config", "/etc/holtdroid-sync/config.yaml"]
+       restart: unless-stopped
+       depends_on:
+         - api
+       configs:
+         - source: sync-config
+           target: /etc/holtdroid-sync/config.yaml
+       volumes:
+         - holtdroid-sync:/var/lib/holtdroid/sync
+       networks:
+         - holtdroid
+
+   configs:
+     api-config:
+       content: |
+         listen: ":8080"
+         internalListen: ":8081"
+         internalURL: http://api:8081
+         auth:
+           mode: none
+         database:
+           type: sqlite
+           path: /var/lib/holtdroid/holtdroid.db
+         storage:
+           type: filesystem
+           filesystem:
+             dir: /var/cache/holtdroid
+         recordings:
+           enabled: true
+           quota: 5GiB
+         appData:
+           enabled: true
+         sources:
+           - name: local
+             type: filesystem
+             filesystem:
+               dir: /var/lib/holtdroid/apks
+           - name: github
+             type: filesystem
+             readOnly: true
+             pollInterval: 15s
+             filesystem:
+               dir: /var/lib/holtdroid/sync/github
+         providers:
+           - name: docker
+             url: http://provider-docker:8080
+
+     provider-docker-config:
+       content: |
+         listen: ":8080"
+         network: holtdroid
+         slots: 2
+         image: ghcr.io/holtdroid/holtdroid-session:main
+         redroid:
+           images:
+             "15": ghcr.io/holtdroid/holtdroid-redroid:15
+           # Set gpu: "" on servers without /dev/dri/renderD128 to use software rendering.
+           gpu: /dev/dri/renderD128
+         stateFile: /var/lib/holtdroid/docker-state.json
+
+     sync-config:
+       content: |
+         interval: 6h
+         repos:
+           - repo: holtdroid/holtdroid-webview
+             releases: 2
+             include:
+               - "!*-arm64-v8a.apk"
+           - repo: holtdroid/chromium-builds
+             releases: 2
+             include:
+               - "*/chromium-*-x86_64.apk"
+         target:
+           type: filesystem
+           filesystem:
+             dir: /var/lib/holtdroid/sync/github
+
+   networks:
+     holtdroid:
+       name: holtdroid
+
+   volumes:
+     holtdroid-data:
+     holtdroid-cache:
+     holtdroid-sync:
+     holtdroid-provider-state:
+   ```
+
+2. **Start the stack:**
+
+   ```sh
+   docker compose up -d
+   ```
+
+3. **Open [http://localhost:8080](http://localhost:8080).**
+
+   Within half a minute the `sync` service finishes downloading **Holtdroid WebView** and **Chromium** into the `github`
+   source, and they appear on the Apps page automatically. You can also upload any APK with the **Upload** button — it
+   is stored in the local `local` source volume.
+
+   On the very first launch, `provider-docker` pulls `holtdroid-redroid:15` and `holtdroid-session:main` in the
+   background while the session card displays pull progress. Every launch after that starts immediately from the local
+   image cache.
+
+   If you want to pre-pull the session images ahead of time:
+
+   ```sh
+   docker pull ghcr.io/holtdroid/holtdroid-session:main
+   docker pull ghcr.io/holtdroid/holtdroid-redroid:15
+   ```
+
+</Steps>
+
+## Next steps
+
+- **No GPU on the host?** Change `gpu: /dev/dri/renderD128` to `gpu: ""` in `provider-docker-config` and restart
+  `provider-docker`. Sessions will boot with `androidboot.redroid_gpu_mode=guest`.
+- **Full Chromium & WebView milestone catalog.** The lightweight example above keeps only the 2 newest Chromium browser
+  APKs. To mirror every milestone from Chromium 83+ and enable the launch dialog's WebView version selector on local
+  disk (~55 GB), replace or complement `sync` with `holtdroid-chromium-builds-sync` writing to
+  `/var/lib/holtdroid/sync/chromium-builds`, then point a read-only source at `…/browser` and `webview.storage` at
+  `…/webview` (see [Chromium versions](/sources/chromium/#prebuilt-releases)).
+- **Turn on sign-in before exposing to a network.** Replace `auth.mode: none` with `anonymous`, `password`, `oidc`,
+  `header` or `users` — see [Authentication](/configuration/authentication/).
+- **Add VPN locations, more Android versions or S3 storage.** See the full [Docker provider](/configuration/docker/)
+  and [Storage](/configuration/storage/) configuration references.

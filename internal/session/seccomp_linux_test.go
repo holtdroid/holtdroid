@@ -1,21 +1,25 @@
-package emulator
+//go:build linux
+
+package session
 
 import (
 	"slices"
 	"testing"
+
+	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
 
 func TestAndroidSeccomp(t *testing.T) {
-	sp, err := androidSeccomp()
+	sp, err := AndroidSeccomp()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sp.DefaultAction != "SCMP_ACT_ERRNO" {
-		t.Errorf("default action = %s, want SCMP_ACT_ERRNO", sp.DefaultAction)
+	if sp.DefaultAction != specs.ActErrno {
+		t.Errorf("default action = %s, want %s", sp.DefaultAction, specs.ActErrno)
 	}
 	allowed := map[string]bool{}
 	for _, sc := range sp.Syscalls {
-		if sc.Action == "SCMP_ACT_ALLOW" && len(sc.Args) == 0 {
+		if sc.Action == specs.ActAllow && len(sc.Args) == 0 {
 			for _, n := range sc.Names {
 				allowed[n] = true
 			}
@@ -31,7 +35,7 @@ func TestAndroidSeccomp(t *testing.T) {
 			t.Errorf("%s is allowed", name)
 		}
 	}
-	if !slices.Contains(sp.Architectures, "SCMP_ARCH_X86_64") && !slices.Contains(sp.Architectures, "SCMP_ARCH_AARCH64") {
+	if !slices.Contains(sp.Architectures, specs.ArchX86_64) && !slices.Contains(sp.Architectures, specs.ArchAARCH64) {
 		t.Errorf("architectures = %v", sp.Architectures)
 	}
 }

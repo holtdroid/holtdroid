@@ -35,7 +35,7 @@ func (c Prepull) active(pullPolicy string) bool {
 func (p *Provider) tagged() []string {
 	var out []string
 	images := []string{p.cfg.Image}
-	for _, v := range p.cfg.Redroid.versions() {
+	for _, v := range p.cfg.Redroid.Versions() {
 		images = append(images, p.cfg.Redroid.Images[v])
 	}
 	for _, image := range images {

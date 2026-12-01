@@ -172,6 +172,22 @@ func TestReadHost(t *testing.T) {
 			}
 		})
 	}
+	t.Run("docker container", func(t *testing.T) {
+		const cid = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		tree := fstest.MapFS{
+			"system.slice/docker-" + cid + ".scope/cpu.stat":       {Data: []byte("usage_usec 2500\nthrottled_usec 50\n")},
+			"system.slice/docker-" + cid + ".scope/cpu.max":        {Data: []byte("200000 100000\n")},
+			"system.slice/docker-" + cid + ".scope/memory.current": {Data: []byte("6000\n")},
+			"system.slice/docker-" + cid + ".scope/memory.stat":    {Data: []byte("inactive_file 500\n")},
+			"system.slice/docker-" + cid + ".scope/memory.max":     {Data: []byte("9000\n")},
+		}
+		m := NewMetrics(nil, "com.example.app", host, tree, "", cid, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		got := readHost(tree, m.targetCgroup(), host)
+		want := &hostSample{dir: "system.slice/docker-" + cid + ".scope", usage: 2500, throttled: 50, limit: 2, working: 5500, memMax: 9000}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	})
 }
 
 type countingDevice struct {
@@ -195,7 +211,7 @@ func (d *countingDevice) count() int {
 
 func TestMetricsSampleOnlyWhileWatched(t *testing.T) {
 	dev := &countingDevice{}
-	m := NewMetrics(dev, "com.example.app", fstest.MapFS{}, fstest.MapFS{}, "", 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	m := NewMetrics(dev, "com.example.app", fstest.MapFS{}, fstest.MapFS{}, "", "", 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.interval = 10 * time.Millisecond
 
 	ctx, cancel := context.WithCancel(t.Context())

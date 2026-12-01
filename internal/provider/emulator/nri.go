@@ -1,20 +1,18 @@
 package emulator
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/containerd/nri/pkg/api"
 	"github.com/containerd/nri/pkg/stub"
-	"golang.org/x/sys/unix"
+
+	"github.com/holtdroid/holtdroid/internal/session"
 )
 
 // annotationDevices asks the session-devices NRI plugin for the Android
@@ -38,14 +36,6 @@ func DefaultDevicesConfig() DevicesConfig {
 	return DevicesConfig{Namespace: "holtdroid", GPU: "/dev/dri/renderD128", Loops: 512, Socket: "/var/run/nri/nri.sock"}
 }
 
-// devicePlugin adds the device nodes and device cgroup rules redroid needs to
-// unprivileged Android containers: binder (any minor, since each container
-// mounts its own binderfs), the loop devices APEX activation takes, FUSE, TUN,
-// the GPU render node, and /dev/kmsg pointed at /dev/null so Android's
-// kernel logging stays out of the node's log. It also replaces the
-// container's seccomp policy with Docker's default for its capabilities plus
-// userfaultfd: without it ART falls back to a GC its boot image wasn't built
-// for, and every Java process rebuilds the image in memory.
 type devicePlugin struct {
 	namespace string
 	devices   []*api.LinuxDevice
@@ -54,13 +44,17 @@ type devicePlugin struct {
 }
 
 func newDevicePlugin(cfg DevicesConfig, procDevices io.Reader, gpu func(string) (int64, int64, error)) (*devicePlugin, error) {
-	binder, err := charMajor(procDevices, "binder")
+	binder, err := session.CharMajor(procDevices, "binder")
 	if err != nil {
 		return nil, err
 	}
-	sp, err := androidSeccomp()
+	ociSeccomp, err := session.AndroidSeccomp()
 	if err != nil {
 		return nil, fmt.Errorf("seccomp: %w", err)
+	}
+	var sp *api.LinuxSeccomp
+	if ociSeccomp != nil {
+		sp = api.FromOCILinuxSeccomp(ociSeccomp)
 	}
 	p := &devicePlugin{namespace: cfg.Namespace, seccomp: sp}
 	add := func(path, typ string, major, minor int64) {
@@ -99,23 +93,6 @@ func deviceRule(typ string, major, minor int64) *api.LinuxDeviceCgroup {
 	return r
 }
 
-func charMajor(procDevices io.Reader, name string) (int64, error) {
-	s := bufio.NewScanner(procDevices)
-	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
-		if line == "Block devices:" {
-			break
-		}
-		if f := strings.Fields(line); len(f) == 2 && f[1] == name {
-			return strconv.ParseInt(f[0], 10, 64)
-		}
-	}
-	if err := s.Err(); err != nil {
-		return 0, err
-	}
-	return 0, fmt.Errorf("no %s character device in /proc/devices: the kernel needs CONFIG_ANDROID_BINDERFS", name)
-}
-
 func (p *devicePlugin) CreateContainer(_ context.Context, pod *api.PodSandbox, ctr *api.Container) (*api.ContainerAdjustment, []*api.ContainerUpdate, error) {
 	if pod.Namespace != p.namespace || ctr.Name != containerAndroid || pod.Annotations[annotationDevices] == "" ||
 		pod.Labels["app.kubernetes.io/managed-by"] != podSelector["app.kubernetes.io/managed-by"] {
@@ -140,7 +117,7 @@ func RunDevicePlugin(ctx context.Context, cfg DevicesConfig) error {
 	if err != nil {
 		return err
 	}
-	p, err := newDevicePlugin(cfg, f, statDevice)
+	p, err := newDevicePlugin(cfg, f, session.StatCharDevice)
 	_ = f.Close()
 	if err != nil {
 		return err
@@ -158,15 +135,4 @@ func RunDevicePlugin(ctx context.Context, cfg DevicesConfig) error {
 	default:
 		return errors.New("the runtime closed the NRI connection")
 	}
-}
-
-func statDevice(path string) (int64, int64, error) {
-	var st unix.Stat_t
-	if err := unix.Stat(path, &st); err != nil {
-		return 0, 0, err
-	}
-	if st.Mode&unix.S_IFMT != unix.S_IFCHR {
-		return 0, 0, &fs.PathError{Op: "stat", Path: path, Err: errors.New("not a character device")}
-	}
-	return int64(unix.Major(uint64(st.Rdev))), int64(unix.Minor(uint64(st.Rdev))), nil //nolint:unconvert // Rdev is int32 on darwin
 }

@@ -6350,3 +6350,47 @@ in-session version switching remain keyed by Android `package`.
 apps in the Apps list, detail pages and `⌘K` / `+` launch palette without
 configuration or app-specific rules. Single-label packages keep clean
 `/apps/$pkg` URLs.
+
+## 207. Docker-only provider (`provider-docker`) sharing `internal/session`
+
+**Context.** Running real Android devices required Kubernetes, the Helm chart
+and the `session-devices` NRI plugin. Single-host users want to start Holtdroid
+with `docker compose up` on a Linux x86_64 machine using local disk storage.
+
+**Decision.** Extract the runtime-neutral redroid session spec (screens,
+`devices.json`, boot arguments, agent env builder, capabilities, OCI seccomp
+profile with `userfaultfd` and `/proc/devices` binder parser) into
+`internal/session`, shared by `provider-emulator` and a new `provider-docker`.
+`redroid.gpu: ""` switches redroid to `androidboot.redroid_gpu_mode=guest` for
+hosts without `/dev/dri/renderD128`. `provider-docker` talks to Docker Engine
+API v1.44 over plain `net/http` (Unix socket or TCP, zero extra dependencies,
+tested against an `httptest` fake Engine). Container topology is
+`[vpn ->] android -> agent`, where `vpn` (when enabled) or `android` owns the
+shared network namespace on the bridge network (`network`, auto-detected when
+empty) and the remaining containers join with `network_mode: container:<owner>`.
+Because `android` is always created before `agent`, `agent` receives
+`HOLTDROID_CONTAINERID` so `internal/agent/metrics.go` reads its container
+cgroup directly. Unprivileged Android containers (`redroid.privileged: false`)
+apply `CapDrop: ALL`, `CapAdd` (the 22 Android capabilities plus `MKNOD` so
+`apexd` can create `/dev/block/loopN` nodes inside the loop cgroup rule),
+Docker's default seccomp + `userfaultfd`, `apparmor=unconfined`, private cgroup
+namespace, `/dev/null` on `/dev/kmsg` and `DeviceCgroupRules` for binder and
+loop directly — no NRI plugin needed. VPN `config.json` is uploaded into the
+`vpn` container via `PUT /containers/{id}/archive` before start so no host bind
+path translation is needed. Missing session images are pulled asynchronously
+while `Create` returns `provisioning` and `Delete` cancels the pull. Immutable
+container labels hold session state across restarts; an optional `stateFile`
+persists mutable `lastActivity`, in-place swapped `artifactRef` and maintenance
+holds. `images/Dockerfile` pre-creates `/var/lib/holtdroid/*` and
+`/var/cache/holtdroid` owned by `65532:65532` so fresh Docker named volumes work
+without manual `chown`. `deploy/docker/compose.yaml` provides a single-file
+quickstart (`auth.mode: none`, local SQLite/filesystem volumes,
+`holtdroid-github-sync` pulling `holtdroid/holtdroid-webview` and
+`holtdroid/chromium-builds`).
+
+**Consequences.** Holtdroid runs cleanly on a single Linux x86_64 Docker host
+with zero S3 or Kubernetes dependencies while sharing the session spec with
+Kubernetes so the two providers cannot drift. `provider-docker` still needs
+`/var/run/docker.sock` (root on the Docker host) and redroid shares the host
+kernel. macOS and arm64 support remains gated on arm64 `holtdroid-redroid` and
+`holtdroid-session` images (`design/docker-compose.md`).
