@@ -283,7 +283,11 @@ The agent (`internal/agent/redroid`):
      it loads the system WebView into their process, where it aborts on a
      `CHECK`; their own DevTools socket doesn't need it;
    - lets `NetworkSecurityPolicy.isCleartextTrafficPermitted(host)` return
-     `true` for `localhost`, `127.0.0.1` and `::1` (decision #45).
+     `true` for `localhost`, `127.0.0.1` and `::1` (decision #45);
+   - shims `MediaDrm` instances whose `native_setup` throws
+     `UnsupportedSchemeException` (no DRM HAL on redroid) so SDKs reading
+     `deviceUniqueId` do not crash, while leaving real DRM HALs untouched
+     (decision #204).
      Only the app's main process is instrumented.
 4. Polls the process list every second: when the device starts the app by
    itself (the launcher, a broadcast) the agent attaches to its main process

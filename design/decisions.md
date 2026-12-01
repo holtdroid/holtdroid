@@ -6220,3 +6220,30 @@ between `NATIVE_APP` and `WEBVIEW_<process>` inside the same session is
 supported by attaching an on-demand `chromedriver` process to the live
 WebView DevTools socket reported by the agent (`GET /contexts`,
 `POST /context`).
+
+## 204. Fallback `MediaDrm` shim in `frida/agent.ts` for devices without a DRM HAL
+
+**Context.** redroid ships without a DRM HAL, so `new MediaDrm(uuid)` throws
+`UnsupportedSchemeException: Failed to instantiate drm object: NO_INIT`. Many
+Android apps and attribution SDKs instantiate `MediaDrm` with the Widevine UUID
+to read `PROPERTY_DEVICE_UNIQUE_ID` as a device fingerprint without catching
+`UnsupportedSchemeException`, crashing the app shortly after launch. Shipping
+AOSP's ClearKey HAL would not help because apps ask for Widevine, and Widevine
+CDM binaries are proprietary and Android-version-specific.
+
+**Decision.** Add a fallback shim in `frida/drm.ts`, loaded by `frida/agent.ts`:
+hook `MediaDrm.native_setup` to call through to the real implementation first,
+and only when it throws `UnsupportedSchemeException` record that instance by
+`System.identityHashCode` and return normally. For shimmed instances, serve a
+stable 32-byte `deviceUniqueId` (SHA-256 of `Settings.Secure.ANDROID_ID`,
+returned as a fresh `Java.array("byte", ...)` on every call so JNI references
+are never reused across threads), basic Widevine L3 string properties, no-op
+property setters, and a no-op `native_release` that clears the instance record
+when `close()`, `release()`, or `finalize()` runs. Leave
+`isCryptoSchemeSupported` untouched so media players that check DRM support
+before requesting encrypted streams still see `false`.
+
+**Consequences.** Apps that fingerprint devices via `MediaDrm` no longer crash
+on redroid (Android 11–16). Physical phones with a working DRM HAL pass through
+`native_setup` untouched. DRM-protected media playback remains unsupported on
+redroid.

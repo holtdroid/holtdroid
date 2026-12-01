@@ -1,5 +1,6 @@
 import Java from "frida-java-bridge"
 import { spoofConnectivity } from "./connectivity"
+import { shimMediaDrm } from "./drm"
 import { runUser } from "./user"
 
 function enableDebugging() {
@@ -12,6 +13,7 @@ function enableDebugging() {
 
 Java.perform(() => {
   spoofConnectivity()
+  shimMediaDrm()
 
   const WebView = Java.use("android.webkit.WebView")
   WebView.setWebContentsDebuggingEnabled.implementation = function () {
