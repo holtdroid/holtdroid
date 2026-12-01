@@ -33,6 +33,7 @@ type Agent interface {
 	DeviceAction(ctx context.Context, action DeviceAction) error
 	DeviceInput(ctx context.Context, in DeviceInput) error
 	DeviceAct(ctx context.Context, in DeviceActRequest) (DeviceActResult, error)
+	ADBRun(ctx context.Context, in ADBRunRequest) (ADBRunResult, error)
 	Screenshot(ctx context.Context) ([]byte, error)
 	ScreenshotScaled(ctx context.Context, opts ScreenshotOptions) ([]byte, float64, string, error)
 	UIHierarchy(ctx context.Context) (UIHierarchy, error)
@@ -157,6 +158,10 @@ type deviceActInput struct {
 
 type cdpInput struct {
 	Body CDPRequest
+}
+
+type adbRunInput struct {
+	Body ADBRunRequest
 }
 
 func RegisterAgent(api huma.API, a Agent) {
@@ -506,6 +511,17 @@ func RegisterAgent(api huma.API, a Agent) {
 			return nil, toHuma(err)
 		}
 		return &body[CDPResponse]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "adbRun", Method: http.MethodPost, Path: "/v1/adb/run", Tags: tags,
+		Description: "Runs an adb shell command on the session device and returns captured output.",
+	}, func(ctx context.Context, in *adbRunInput) (*body[ADBRunResult], error) {
+		r, err := a.ADBRun(ctx, in.Body)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[ADBRunResult]{r}, nil
 	})
 
 	huma.Register(api, huma.Operation{

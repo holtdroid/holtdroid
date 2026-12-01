@@ -6277,9 +6277,10 @@ discovery:
 - `holtdroid_act` (`readOnlyHint: false`): all mutations (launch/stop/install/extend,
   batched UI steps with `observe=diff` and agent-side ref caching keyed by
   session ID, app lifecycle including `clear-webview` and deep links, WebView
-  actions/eval, device/VPN/network/GPS/clipboard settings, MITM decryption &
+  actions/eval, direct remote ADB shell commands via `adb.run` gated by
+  `mcp.allowADB`, device/VPN/network/GPS/clipboard settings, MITM decryption &
   rules, DNS rewrites, live Frida scripts, recording markers, and connect/DevTools
-  handoff).
+  handoff). Both `mcp.enabled` and `mcp.allowADB` default to `true`.
 
 Authentication reuses the `users` mode's revocable access tokens (#197) with a
 dedicated `mcp` scope (plus connect client credentials for `holtdroid mcp`).

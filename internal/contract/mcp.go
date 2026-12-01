@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"golang.org/x/image/draw"
 )
@@ -197,6 +198,46 @@ type CDPResponse struct {
 	Exception string         `json:"exception,omitempty"`
 }
 
+type ADBRunRequest struct {
+	Cmd       string `json:"cmd" minLength:"1" maxLength:"8192" doc:"shell command to run on the device via adb shell"`
+	TimeoutMS int    `json:"timeoutMs,omitempty" minimum:"100" maximum:"60000" doc:"command timeout in milliseconds (default 15000)"`
+}
+
+type ADBRunResult struct {
+	Output    string `json:"output"`
+	ExitCode  int    `json:"exitCode,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+var blockedADBTokens = map[string]bool{
+	"reboot": true, "shutdown": true, "poweroff": true, "halt": true,
+	"unroot": true, "remount": true, "tcpip": true, "usb": true,
+	"sideload": true, "disable-verity": true, "enable-verity": true,
+}
+
+// SanitizeADBShellCmd trims cmd (stripping a redundant "adb shell " prefix)
+// and rejects empty or session-disrupting commands.
+func SanitizeADBShellCmd(raw string) (string, error) {
+	cmd := strings.TrimSpace(raw)
+	if rest, ok := strings.CutPrefix(cmd, "adb shell "); ok {
+		cmd = strings.TrimSpace(rest)
+	}
+	if cmd == "" {
+		return "", fmt.Errorf("%w: adb cmd is required", ErrInvalid)
+	}
+	for stmt := range strings.FieldsFuncSeq(cmd, func(r rune) bool { return r == ';' || r == '&' || r == '|' || r == '\n' }) {
+		fields := strings.Fields(stmt)
+		if len(fields) == 0 {
+			continue
+		}
+		first := strings.TrimPrefix(fields[0], "/system/bin/")
+		if blockedADBTokens[first] {
+			return "", fmt.Errorf("%w: adb command %q is not allowed", ErrInvalid, first)
+		}
+	}
+	return cmd, nil
+}
+
 func (a *AgentClient) Targets(ctx context.Context) ([]DevToolsTarget, error) {
 	var out DevToolsTargets
 	err := a.c.do(ctx, http.MethodGet, "/v1/devtools/targets", nil, &out)
@@ -244,6 +285,12 @@ func (a *AgentClient) DeviceInput(ctx context.Context, in DeviceInput) error {
 func (a *AgentClient) DeviceAct(ctx context.Context, in DeviceActRequest) (DeviceActResult, error) {
 	var res DeviceActResult
 	err := a.c.withTimeout(webDriverStartTimeout).do(ctx, http.MethodPost, "/v1/device/act", in, &res)
+	return res, err
+}
+
+func (a *AgentClient) ADBRun(ctx context.Context, in ADBRunRequest) (ADBRunResult, error) {
+	var res ADBRunResult
+	err := a.c.withTimeout(webDriverStartTimeout).do(ctx, http.MethodPost, "/v1/adb/run", in, &res)
 	return res, err
 }
 

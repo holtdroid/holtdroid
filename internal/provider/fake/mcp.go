@@ -1,16 +1,41 @@
 package fake
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
+
+func (d *device) ADBRun(ctx context.Context, req contract.ADBRunRequest) (contract.ADBRunResult, error) {
+	cmd, err := contract.SanitizeADBShellCmd(req.Cmd)
+	if err != nil {
+		return contract.ADBRunResult{}, err
+	}
+	timeout := time.Duration(req.TimeoutMS) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	tctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	var buf bytes.Buffer
+	code := d.runShell(tctx, cmd, nil, &buf, &buf)
+	out := buf.String()
+	trunc := false
+	if len(out) > 64<<10 {
+		out = out[:64<<10]
+		trunc = true
+	}
+	return contract.ADBRunResult{Output: out, ExitCode: code, Truncated: trunc}, nil
+}
 
 func (d *device) ScreenshotScaled(ctx context.Context, opts contract.ScreenshotOptions) ([]byte, float64, string, error) {
 	png, err := d.Screenshot(ctx)

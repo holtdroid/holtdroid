@@ -2917,6 +2917,7 @@ export interface components {
             password: string;
         };
         MCPInfo: {
+            allowADB: boolean;
             allowEval: boolean;
             allowFrida: boolean;
             enabled: boolean;

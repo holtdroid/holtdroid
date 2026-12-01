@@ -3,6 +3,7 @@
 ## Diagnose crashes & native errors
 - **Crash stack traces:** `holtdroid_inspect` `logs.crash` `{limit: 50}`.
 - **App warnings & errors incrementally:** `logs.logcat` `{level: "W", packageOnly: true}` -> save returned `cursor` -> poll only new lines with `{cursor: "..."}`.
+- **Direct ADB shell inspection/commands (`adb.run`):** `holtdroid_act` `adb.run` `{cmd: "dumpsys window windows"}` (works directly over HTTP MCP without requiring local SSH/connect; supports `pm`, `dumpsys`, `settings`, `getprop`, `wm`, `ls`, `cat`, etc.).
 
 ## Inspect & manipulate HTTP(S) traffic (MITM)
 - **Check failures first:** `mitm.flows` `{failedOnly: true}` -> drill into bodies via `mitm.flow` `{id: "..."}`.

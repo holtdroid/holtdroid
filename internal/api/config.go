@@ -139,11 +139,12 @@ type ADBConfig struct {
 }
 
 // MCPConfig controls the Model Context Protocol server at /api/v1/mcp
-// (decision #204). Off by default.
+// (decision #205). On by default.
 type MCPConfig struct {
 	Enabled        bool
 	AllowEval      bool
 	AllowFrida     bool
+	AllowADB       bool
 	MaxOutputBytes int
 }
 
@@ -216,7 +217,7 @@ func DefaultConfig() Config {
 		Routing:   RoutingConfig{URL: "https://valhalla1.openstreetmap.de"},
 		WebDriver: defaultWebDriverConfig(),
 		Scripts:   ScriptsConfig{Enabled: true},
-		MCP:       MCPConfig{AllowEval: true, AllowFrida: true, MaxOutputBytes: 24 << 10},
+		MCP:       MCPConfig{Enabled: true, AllowEval: true, AllowFrida: true, AllowADB: true, MaxOutputBytes: 24 << 10},
 		GeoIP: geoip.Config{
 			Country: "/usr/share/holtdroid/geoip/dbip-country-lite.mmdb",
 			ASN:     "/usr/share/holtdroid/geoip/dbip-asn-lite.mmdb",

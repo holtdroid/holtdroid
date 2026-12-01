@@ -4,11 +4,48 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
+
+const maxADBOutputBytes = 64 << 10
+
+func (a *Agent) ADBRun(ctx context.Context, req contract.ADBRunRequest) (contract.ADBRunResult, error) {
+	if a.cfg.ADBShell == ShellOff {
+		return contract.ADBRunResult{}, fmt.Errorf("%w: adb shell is disabled on this provider", contract.ErrInvalid)
+	}
+	cmd, err := contract.SanitizeADBShellCmd(req.Cmd)
+	if err != nil {
+		return contract.ADBRunResult{}, err
+	}
+	timeout := time.Duration(req.TimeoutMS) * time.Millisecond
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	tctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	out, err := a.dev.Shell(tctx, cmd)
+	res := contract.ADBRunResult{Output: out}
+	if err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			return res, err
+		}
+		res.ExitCode = ee.ExitCode()
+		if _, after, ok := strings.Cut(err.Error(), ee.Error()+": "); ok {
+			res.Output = after
+		}
+	}
+	if len(res.Output) > maxADBOutputBytes {
+		res.Output = res.Output[:maxADBOutputBytes]
+		res.Truncated = true
+	}
+	return res, nil
+}
 
 func (a *Agent) ScreenshotScaled(ctx context.Context, opts contract.ScreenshotOptions) ([]byte, float64, string, error) {
 	png, err := a.Screenshot(ctx)

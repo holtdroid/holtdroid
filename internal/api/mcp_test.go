@@ -61,7 +61,13 @@ func mcpCallText(t *testing.T, cs *mcp.ClientSession, name string, args map[stri
 }
 
 func TestMCPEnabledFlagAndAnonymousGuard(t *testing.T) {
-	hDisabled := newHarness(t, 1)
+	hDefault := newHarness(t, 1)
+	defInfo := decode[MCPInfo](t, hDefault.do(http.MethodGet, "/api/v1/mcp/info", "otter", "", nil))
+	if !defInfo.Enabled || !defInfo.AllowADB || !defInfo.AllowEval || !defInfo.AllowFrida {
+		t.Fatalf("expected MCP + ADB enabled by default: %+v", defInfo)
+	}
+
+	hDisabled := newHarnessWith(t, 1, func(c *Config) { c.MCP.Enabled = false })
 	if rec := hDisabled.do(http.MethodPost, "/api/v1/mcp", "otter", "", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("disabled mcp HTTP status = %d, want 404", rec.Code)
 	}
@@ -72,7 +78,6 @@ func TestMCPEnabledFlagAndAnonymousGuard(t *testing.T) {
 
 	hAnon := newHarnessWith(t, 1, func(c *Config) {
 		c.Auth.Mode = auth.ModeAnonymous
-		c.MCP.Enabled = true
 	})
 	rec := hAnon.do(http.MethodPost, "/api/v1/mcp", "", "", nil)
 	if rec.Code != http.StatusUnauthorized {
@@ -363,6 +368,23 @@ func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
 	}); isErr || !strings.Contains(out, "location=pl") {
 		t.Fatalf("device.set failed (err=%v): %s", isErr, out)
 	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "adb.run", "session": handle, "params": map[string]any{"cmd": "getprop ro.product.cpu.abi"},
+	}); isErr || !strings.Contains(out, "x86_64") {
+		t.Fatalf("adb.run failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "adb.run", "session": handle, "params": map[string]any{"cmd": "reboot"},
+	}); !isErr || !strings.Contains(out, "not allowed") {
+		t.Fatalf("expected blocked reboot cmd, got err=%v: %s", isErr, out)
+	}
+	hu.srv.cfg.MCP.AllowADB = false
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "adb.run", "session": handle, "params": map[string]any{"cmd": "getprop ro.product.cpu.abi"},
+	}); !isErr || !strings.Contains(out, "disabled") {
+		t.Fatalf("expected allowADB=false block, got err=%v: %s", isErr, out)
+	}
+	hu.srv.cfg.MCP.AllowADB = true
 	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
 		"action": "connect.setup", "session": handle, "params": map[string]any{"need": "devtools"},
 	}); isErr || !strings.Contains(out, "chrome-devtools-mcp") {

@@ -11,7 +11,7 @@ _Last updated: 2026-12-01._
 **Works today** (deployed at https://holtdroid.homelab.example, see "Maintainer's
 deployment"):
 
-- **MCP server & Agent Skill** (decision #204, checked through unit/integration tests and `fake` provider; live cluster check pending): stateless Streamable HTTP MCP endpoint at `/api/v1/mcp` (`holtdroid_discover`, `holtdroid_inspect`, `holtdroid_act`), `mcp` access-token scope, agent batch actions/logcat/CDP helpers + `/devtools/{socket}/json/{version,list}` & `/browser`, UI formatter/diff/selector engine (`internal/mcpfmt`), local stdio bridge `holtdroid mcp` / `holtdroid token` / `holtdroid skill install`, UI "AI agents (MCP)" card, and `skills/holtdroid/` + docs in EN/RU/UK.
+- **MCP server & Agent Skill** (decision #205, checked through unit/integration tests and `fake` provider; live cluster check pending): stateless Streamable HTTP MCP endpoint at `/api/v1/mcp` (`holtdroid_discover`, `holtdroid_inspect`, `holtdroid_act`; `mcp.enabled: true` and `mcp.allowADB: true` by default), `mcp` access-token scope, agent batch actions/logcat/CDP/`adb.run` helpers + `/devtools/{socket}/json/{version,list}` & `/browser`, UI formatter/diff/selector engine (`internal/mcpfmt`), local stdio bridge `holtdroid mcp` / `holtdroid token` / `holtdroid skill install`, UI "AI agents (MCP)" card, and `skills/holtdroid/` + docs in EN/RU/UK.
 
 - Redesign foundation (decision #184): the token set for light and dark
   from the design boards, Inter and JetBrains Mono, restyled Button, Badge,

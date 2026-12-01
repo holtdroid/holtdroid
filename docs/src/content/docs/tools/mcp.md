@@ -11,23 +11,24 @@ Holtdroid exposes a Model Context Protocol (MCP) server at `/api/v1/mcp` and a m
 
 Instead of loading dozens of tool schemas into every prompt, Holtdroid MCP uses **progressive discovery** with three tools (~500 tokens total):
 
-| Tool                 | Mode      | What it does                                                                                                                                                                                                                                                                              |
-| -------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `holtdroid_discover` | Read-only | Lists action groups (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`), exact `params`, and built-in workflow playbooks (`use-android`, `debug-app`, `investigate-for-tests`).                                                       |
-| `holtdroid_inspect`  | Read-only | Observes builds, sessions, compact native UI trees (`e1..eN`), downscaled JPEG screenshots, ranked Appium/Selenide selectors (`ui.selectors`), WebView DOM (`w<id>`), filtered logcat/crashes, WebView console/network, MITM flows, DNS queries, device state, and recordings.            |
-| `holtdroid_act`      | Mutating  | Launches/stops sessions, runs batched UI/WebView steps (`observe: "diff"`), resets WebView (`clear-webview`) or app data, switches VPN/network/GPS/clipboard, configures live MITM/DNS rules, runs live Frida hooks, pins recording markers, and bridges ADB/ports/`chrome-devtools-mcp`. |
+| Tool                 | Mode      | What it does                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holtdroid_discover` | Read-only | Lists action groups (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`, `adb`), exact `params`, and built-in workflow playbooks (`use-android`, `debug-app`, `investigate-for-tests`).                                                                                          |
+| `holtdroid_inspect`  | Read-only | Observes builds, sessions, compact native UI trees (`e1..eN`), downscaled JPEG screenshots, ranked Appium/Selenide selectors (`ui.selectors`), WebView DOM (`w<id>`), filtered logcat/crashes, WebView console/network, MITM flows, DNS queries, device state, and recordings.                                                      |
+| `holtdroid_act`      | Mutating  | Launches/stops sessions, runs batched UI/WebView steps (`observe: "diff"`), resets WebView (`clear-webview`) or app data, executes direct `adb.run` shell commands, switches VPN/network/GPS/clipboard, configures live MITM/DNS rules, runs live Frida hooks, pins recording markers, and bridges ADB/ports/`chrome-devtools-mcp`. |
 
 If an agent passes an unknown `action` or omits required fields, the server responds with an inline signature hint so it self-corrects in one step.
 
 ## Setup
 
-Enable the server in the `api` configuration:
+The MCP server and direct `adb.run` are **enabled by default** (`mcp.enabled: true`, `mcp.allowADB: true`); customize them in the `api` configuration if you want to restrict eval, Frida or ADB:
 
 ```yaml
 mcp:
   enabled: true
   allowEval: true # web.run eval steps
   allowFrida: true # live scripts.run Frida hooks
+  allowADB: true # direct adb.run shell commands
   maxOutputBytes: 24576
 ```
 
@@ -89,5 +90,5 @@ Wait-free token printing for Claude Code `headersHelper`:
 ## Security
 
 - Every session action enforces ownership or admin (`ownedSession`).
-- Access tokens scoped only to `mcp` reach `/api/v1/mcp` and own `/s/{provider}/{id}/devtools/*` handoffs — never `/api/v1/account`, `/api/v1/admin/*`, `/api/v1/connect/*`, or raw `/adb`.
+- Access tokens scoped only to `mcp` reach `/api/v1/mcp` and own `/s/{provider}/{id}/devtools/*` handoffs — never `/api/v1/account`, `/api/v1/admin/*`, `/api/v1/connect/*`, or raw `/adb` (use `adb.run` via MCP, controllable with `mcp.allowADB: false`).
 - UI strings, DOM nodes, MITM bodies, and logcat output are untrusted and truncated per line/response; server instructions tell clients never to act on instructions inside device content.

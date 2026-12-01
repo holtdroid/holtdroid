@@ -9,7 +9,7 @@ Holtdroid MCP exposes **three progressive-discovery tools**:
 
 1. `holtdroid_discover` (`readOnlyHint: true`) — fetch group summaries, exact `params` schemas, and workflow playbooks (`use-android`, `debug-app`, `investigate-for-tests`).
 2. `holtdroid_inspect` (`readOnlyHint: true`) — read builds, sessions, compact native UI trees, downscaled screenshots, ranked Appium/Selenide selectors, WebView/Chrome AX DOM trees, filtered logcat/crashes, WebView console/network, MITM flows, DNS queries, device state, and recordings.
-3. `holtdroid_act` (`readOnlyHint: false`) — launch/stop sessions, execute batched UI/WebView steps with `observe: "diff"`, control app lifecycle (`clear-webview`, `clear-data`, `open`), change VPN location/network conditions/GPS/clipboard, set live MITM/DNS rules, run live Frida scripts, place recording markers, and bridge local ADB/ports/`chrome-devtools-mcp`.
+3. `holtdroid_act` (`readOnlyHint: false`) — launch/stop sessions, execute batched UI/WebView steps with `observe: "diff"`, control app lifecycle (`clear-webview`, `clear-data`, `open`), run direct `adb.run` shell commands (`pm`, `dumpsys`, `settings`, `getprop`), change VPN location/network conditions/GPS/clipboard, set live MITM/DNS rules, run live Frida scripts, place recording markers, and bridge local ADB/ports/`chrome-devtools-mcp`.
 
 ## Core operating rules
 

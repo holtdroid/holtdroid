@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +151,9 @@ func TestAgentMCPRoundTrip(t *testing.T) {
 	cdp, err := ac.DevToolsCDP(ctx, contract.CDPRequest{Op: "snapshot"})
 	if err != nil || len(cdp.AXNodes) == 0 {
 		t.Fatalf("cdp = %+v, %v", cdp, err)
+	}
+	adbRes, err := ac.ADBRun(ctx, contract.ADBRunRequest{Cmd: "getprop ro.product.cpu.abi"})
+	if err != nil || adbRes.ExitCode != 0 || !strings.Contains(adbRes.Output, "x86_64") {
+		t.Fatalf("adb = %+v, %v", adbRes, err)
 	}
 }

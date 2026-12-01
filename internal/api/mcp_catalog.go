@@ -227,6 +227,12 @@ var mcpCatalog = []mcpActionSpec{
 		Example: `{"action":"recording.mark","session":"emulator/abc123","params":{"op":"mark","label":"Login reached WebView","icon":"flag"}}`,
 	},
 	{
+		Name: "adb.run", Tool: "act", Group: "adb", NeedsSession: true,
+		Summary: "Run an adb shell command directly on the session device (pm, dumpsys, settings, getprop, wm, ls, cat, etc.; reboot/usb refused).",
+		Params:  "{cmd, timeoutMs?=15000}",
+		Example: `{"action":"adb.run","session":"emulator/abc123","params":{"cmd":"getprop ro.product.cpu.abi"}}`,
+	},
+	{
 		Name: "connect.setup", Tool: "act", Group: "connect",
 		Summary: "Get or set up local ADB serial, published ports, or chrome-devtools-mcp DevTools handoff.",
 		Params:  "{need:adb|ports|devtools|client, publish?:int[], unpublish?:int[], target?}",
@@ -253,7 +259,8 @@ var mcpPlaybooks = map[string]string{
 4. Test hypotheses live:
    - Mock/block/replace/delay HTTP endpoints via act mitm.set {rules:[...]}
    - Emulate poor networks via act device.set {networkProfile:"subway"} or switch VPN via {location:"de"}
-   - Hook Java/WebView methods live via act scripts.run {name:"probe", source:"Java.perform(...)"}.`,
+   - Hook Java/WebView methods live via act scripts.run {name:"probe", source:"Java.perform(...)"}
+   - Inspect packages, permissions, windows or files directly via act adb.run {cmd:"..."}.`,
 
 	"investigate-for-tests": `Playbook — Investigating an App to Author Automated Tests (Native -> WebView)
 1. Launch cleanly with MITM enabled (inspectHttps:true) so you see API/WebView URLs and login screens cleanly.
@@ -343,7 +350,7 @@ func findSpec(name string) (mcpActionSpec, bool) {
 }
 
 func unknownTopicHint(topic string) string {
-	return fmt.Sprintf("unknown topic %q. Available groups: builds, sessions, ui, web, logs, mitm, dns, device, scripts, recording, connect. Playbooks: use-android, debug-app, investigate-for-tests.", topic)
+	return fmt.Sprintf("unknown topic %q. Available groups: builds, sessions, ui, web, logs, mitm, dns, device, scripts, recording, connect, adb. Playbooks: use-android, debug-app, investigate-for-tests.", topic)
 }
 
 func unknownActionHint(tool, action, wantTool string) string {

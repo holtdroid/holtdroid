@@ -887,6 +887,35 @@ func (m *mcpHandler) actRecordingMark(ctx context.Context, prov, id string, p ma
 	}
 }
 
+func (m *mcpHandler) actADBRun(ctx context.Context, prov, id string, p map[string]any) (string, error) {
+	if !m.s.cfg.MCP.AllowADB {
+		return "", fmt.Errorf("%w: adb.run in MCP is disabled", contract.ErrInvalid)
+	}
+	cmd := strArg(p, "cmd")
+	if cmd == "" {
+		return "", fmt.Errorf("%w: adb.run requires cmd", contract.ErrInvalid)
+	}
+	ac, err := m.s.agentClient(ctx, prov, id)
+	if err != nil {
+		return "", err
+	}
+	res, err := ac.ADBRun(ctx, contract.ADBRunRequest{
+		Cmd:       cmd,
+		TimeoutMS: intArg(p, "timeoutMs", 15000),
+	})
+	if err != nil {
+		return "", err
+	}
+	out := strings.TrimSpace(res.Output)
+	if res.Truncated {
+		out += "\n... [output truncated at 64 KiB]"
+	}
+	if out == "" {
+		return fmt.Sprintf("exit=%d", res.ExitCode), nil
+	}
+	return fmt.Sprintf("exit=%d\n%s", res.ExitCode, out), nil
+}
+
 func (m *mcpHandler) actConnectSetup(ctx context.Context, p map[string]any) (string, error) {
 	need := strArg(p, "need")
 	sessHandle := strArg(p, "session")
@@ -912,7 +941,7 @@ func (m *mcpHandler) actConnectSetup(ctx context.Context, p map[string]any) (str
 				}
 			}
 		}
-		lines = append(lines, "policy=allowlist (shell input/screencap/uiautomator blocked over proxy — use holtdroid_inspect ui.tree / holtdroid_act ui.run)")
+		lines = append(lines, "policy=allowlist over SSH/connect; direct remote MCP shell is available via holtdroid_act {action:\"adb.run\", session:\"...\", params:{cmd:\"...\"}}")
 		if base != "" {
 			lines = append(lines, "for automatic local ADB + port relay run: holtdroid mcp --portal "+base)
 		}

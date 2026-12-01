@@ -215,15 +215,16 @@ chromedriver (the emulator provider, not phones yet).
 
 ### MCP server
 
-Enable the progressive-discovery [MCP server](/tools/mcp/) at `/api/v1/mcp`
-(`mcp.enabled: false` by default). In `users` mode, agents authenticate
-with an [access token](/configuration/authentication/#access-tokens) holding
-the `mcp` scope or through the local `holtdroid mcp` connect bridge.
+The progressive-discovery [MCP server](/tools/mcp/) at `/api/v1/mcp` is **on by
+default** (`mcp.enabled: true`, `mcp.allowADB: true`). In `users` mode, agents
+authenticate with an [access token](/configuration/authentication/#access-tokens)
+holding the `mcp` scope or through the local `holtdroid mcp` connect bridge.
 
 ```yaml
 mcp:
-  enabled: true
+  enabled: true # expose /api/v1/mcp (on by default)
   allowEval: true # allow JavaScript evaluation in web.run
   allowFrida: true # allow live Frida scripts via scripts.run
+  allowADB: true # allow direct adb shell commands via adb.run
   maxOutputBytes: 24576 # truncate oversized tool outputs cleanly
 ```
