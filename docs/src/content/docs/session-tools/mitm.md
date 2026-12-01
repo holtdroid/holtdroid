@@ -56,6 +56,16 @@ network security config, refuse the proxy's certificate while decryption is
 on: their requests fail, and the [Routes](/session-tools/routes/) tab still
 shows their connections. Turn decryption off for those apps.
 
+Apps that authenticate to their backends with a client TLS certificate (mTLS,
+such as Cloudflare mTLS) keep working with decryption on: Holtdroid's Frida
+agent captures exportable client keys and certificate chains passed to Java's
+`SSLContext.init` or WebView's `ClientCertRequest.proceed` and hands them to
+the proxy. The proxy only presents a captured certificate when the upstream
+server requests one from a matching issuer, so it is never sent to unrelated
+hosts. Keys stored in a non-exportable `AndroidKeyStore` or loaded directly
+through native BoringSSL/OpenSSL outside Java are not captured — turn
+decryption off for those apps.
+
 Android then shows its usual "Network may be monitored" warning sign in the
 status bar. A browser that was already open when you turned decryption on
 may still show **Your connection is not private** until you restart it
