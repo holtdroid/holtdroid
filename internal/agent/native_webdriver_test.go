@@ -347,6 +347,20 @@ func TestNativeWebDriverFlow(t *testing.T) {
 		t.Fatalf("app_state: %d %s", rec.Code, rec.Body)
 	}
 
+	// Standard Selenium W3C execute/sync atoms (isDisplayed, getAttribute, getPageSource, scrollIntoView)
+	if rec := do(http.MethodPost, "/execute/sync", map[string]any{
+		"script": "/* isDisplayed */return (function isShownElement(e){}).apply(null, arguments);",
+		"args":   []any{map[string]any{w3cElementKey: "elem-42"}},
+	}); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &boolResp) != nil || !boolResp.Value {
+		t.Fatalf("W3C isDisplayed atom: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodPost, "/execute/sync", map[string]any{
+		"script": "/* getAttribute */return (function(e,a){}).apply(null, arguments);",
+		"args":   []any{map[string]any{w3cElementKey: "elem-42"}, "text"},
+	}); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"Sign in"`) {
+		t.Fatalf("W3C getAttribute atom: %d %s", rec.Code, rec.Body)
+	}
+
 	// mobile:* execute/sync
 	if rec := do(http.MethodPost, "/execute/sync", map[string]any{
 		"script": "mobile: swipeGesture",

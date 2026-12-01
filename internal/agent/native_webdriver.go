@@ -607,12 +607,15 @@ func (w *WebDriver) nativeExecute(rw http.ResponseWriter, r *http.Request, addr,
 		writeAgentWDError(rw, http.StatusBadRequest, "invalid argument", err.Error())
 		return
 	}
-	cmd, ok := strings.CutPrefix(strings.TrimSpace(in.Script), "mobile:")
-	if !ok {
+	trimmed := strings.TrimSpace(in.Script)
+	if !strings.HasPrefix(trimmed, "mobile:") {
+		if w.nativeW3CAtom(rw, r, addr, session, trimmed, in.Args) {
+			return
+		}
 		writeAgentWDError(rw, http.StatusBadRequest, "unsupported operation", "only mobile: scripts are supported in native sessions")
 		return
 	}
-	cmd = strings.TrimSpace(cmd)
+	cmd := strings.TrimSpace(strings.TrimPrefix(trimmed, "mobile:"))
 	arg := map[string]any{}
 	if len(in.Args) > 0 {
 		if m, ok := in.Args[0].(map[string]any); ok {
@@ -712,6 +715,51 @@ func (w *WebDriver) nativeExecute(rw http.ResponseWriter, r *http.Request, addr,
 	default:
 		writeAgentWDError(rw, http.StatusBadRequest, "unsupported operation", "unsupported mobile command: "+cmd)
 	}
+}
+
+func (w *WebDriver) nativeW3CAtom(rw http.ResponseWriter, r *http.Request, addr, session, script string, args []any) bool {
+	switch {
+	case strings.HasPrefix(script, "/* isDisplayed */") || strings.Contains(script, "function isShownElement("):
+		id := extractArgElementID(args)
+		if id == "" {
+			return false
+		}
+		w.nativeBoolAttr(rw, r, addr, session, id, "displayed")
+		return true
+	case strings.HasPrefix(script, "/* getAttribute */") || strings.Contains(script, "PROPERTY_ALIASES"):
+		id := extractArgElementID(args)
+		if id == "" || len(args) < 2 {
+			return false
+		}
+		attr, ok := args[1].(string)
+		if !ok || attr == "" {
+			return false
+		}
+		w.forwardUpstream(rw, r.Context(), http.MethodGet, "http://"+addr+"/session/"+session+"/element/"+url.PathEscape(id)+"/attribute/"+url.PathEscape(attr), nil)
+		return true
+	case strings.Contains(script, "document.documentElement.outerHTML"):
+		w.forwardUpstream(rw, r.Context(), http.MethodGet, "http://"+addr+"/session/"+session+"/source", nil)
+		return true
+	case strings.Contains(script, "scrollIntoView(") && strings.Contains(script, "getBoundingClientRect"):
+		id := extractArgElementID(args)
+		if id == "" {
+			return false
+		}
+		w.forwardUpstream(rw, r.Context(), http.MethodGet, "http://"+addr+"/session/"+session+"/element/"+url.PathEscape(id)+"/rect", nil)
+		return true
+	}
+	return false
+}
+
+func extractArgElementID(args []any) string {
+	if len(args) == 0 {
+		return ""
+	}
+	m, ok := args[0].(map[string]any)
+	if !ok {
+		return ""
+	}
+	return strField(m, w3cElementKey, "ELEMENT")
 }
 
 func (w *WebDriver) openDeepLink(ctx context.Context, link, pkg string) error {
