@@ -2,7 +2,6 @@
 import LanguageSelect from "@astrojs/starlight/components/LanguageSelect.astro"
 import SidebarPersister from "@astrojs/starlight/components/SidebarPersister.astro"
 import { localized, topics } from "../../topics.mjs"
-import AiDisclaimer from "../AiDisclaimer.astro"
 import DockIcon from "../dock/DockIcon.astro"
 import SidebarList from "./SidebarList.astro"
 
@@ -64,10 +63,6 @@ const tabIcons = ["book", "guide"] as const
 <SidebarPersister>
   <SidebarList entries={sidebar} icons={topic?.groupIcons} />
 </SidebarPersister>
-
-<div class="hd-sidebar-note">
-  <AiDisclaimer compact />
-</div>
 
 <div class="hd-sheet-foot md:sl-hidden">
   {translated && <LanguageSelect />}

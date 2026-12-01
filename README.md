@@ -86,10 +86,7 @@ Generated avatars use [DiceBear](https://www.dicebear.com) (MIT) with the “Vox
 
 ---
 
-<p align="center">
-  <img src="https://github.com/holtdroid/.github/raw/main/profile/assets/ai-disclaimer.png" alt="Disclaimer: fully AI-generated. Not a single line of code was written or reviewed by a human. Use at your own risk.">
-</p>
-
-> [!CAUTION]
-> **Fully AI-generated.** Not a single line of this project was written or reviewed by a human: all of it was
-> written by Claude through Claude Code. It's a Pandora's box, so use it at your own risk.
+> [!NOTE]
+> I originally built Holtdroid for myself, delegating most of the coding to AI agents while making the architecture and security decisions myself. Teammates eventually started using it as well, and it grew into a production tool.
+>
+> Even though session containers are tightly locked down (unprivileged containers, NRI device scoping, seccomp, egress policies), running Android containers on a shared Linux kernel alongside Frida, ADB, and MITM tooling still carries a meaningful attack surface. Run Holtdroid on dedicated, isolated infrastructure rather than alongside sensitive workloads.

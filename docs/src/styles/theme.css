@@ -251,11 +251,6 @@ header.header {
   display: none;
 }
 
-.hd-sidebar-note {
-  margin-top: auto;
-  padding: 1rem 0.25rem 0;
-}
-
 .hd-sheet-foot {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -438,10 +433,6 @@ header.header {
 
   .hd-nav-nested :is(a, summary) {
     min-height: 40px;
-  }
-
-  .hd-sidebar-note {
-    display: none;
   }
 }
 
