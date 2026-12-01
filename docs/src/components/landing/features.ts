@@ -60,7 +60,6 @@ export type Tile = {
   size: "xl" | "l" | "m" | "s"
   scene?: { state: Partial<PortalState>; view: View; label: string }
   vignette?: Vignette
-  wipe?: boolean
 }
 
 const ready: Partial<PortalState> = { page: "session", sessions: 1, start: "ready" }
@@ -121,7 +120,6 @@ export const bento: Tile[] = [
     text: "Lay the design mockup over a picture of the screen, mark what is off and export one picture with everything.",
     href: "/session-tools/pixel-perfect/",
     size: "m",
-    wipe: true,
     scene: {
       state: {
         ...ready,

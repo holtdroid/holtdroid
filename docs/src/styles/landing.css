@@ -789,40 +789,6 @@ html:not(.js) :is(.l-ticker-copy, .l-ticker-toggle) {
   }
 }
 
-.l-wipe {
-  position: absolute;
-  top: 16px;
-  bottom: 0;
-  left: 50%;
-  max-width: calc(100% - 32px);
-  aspect-ratio: 864 / 540;
-  container-type: inline-size;
-  translate: -50% 0;
-  pointer-events: none;
-}
-
-.l-wipe span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 1px;
-  background: var(--hd-vi);
-  box-shadow: 0 0 12px var(--hd-vi);
-  opacity: 0;
-  animation: l-wipe 5s ease-in-out infinite alternate;
-}
-
-@keyframes l-wipe {
-  0% {
-    opacity: 1;
-    transform: translateX(0);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateX(100cqw);
-  }
-}
-
 .v-chip {
   display: inline-flex;
   gap: 6px;
