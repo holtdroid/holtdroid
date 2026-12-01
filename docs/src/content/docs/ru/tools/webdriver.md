@@ -90,7 +90,9 @@ curl -u "ci:$HOLTDROID_TOKEN" -d '{"capabilities":{"alwaysMatch":{"browserName":
 загрузки не подвешивали поиск элементов (переопределяется через
 `appium:settings[…]` или `POST /appium/settings`); поддерживаются локаторы
 `id`, `accessibility id`, `xpath`, `class name`, `-android uiautomator` и
-CSS `#id` из Selenium, implicit waits, жесты и основные команды `mobile:*`:
+CSS `#id` из Selenium, implicit waits, жесты, переключение контекста
+`NATIVE_APP` ↔ `WEBVIEW_<process>` (`getContextHandles()` / `context(...)`)
+и основные команды `mobile:*`:
 
 ```java
 var options = new UiAutomator2Options()
@@ -454,6 +456,109 @@ class CheckoutTest {
 `shareRecording()`, чтобы они открывались только после входа. При параллельном
 запуске JUnit у каждого потока свой драйвер и значит своё устройство;
 сколько их работает одновременно, ограничивает лимит устройств аккаунта.
+
+## Кросс-таргетные и гибридные тесты (`chrome` + `native` WebView)
+
+Частый сценарий — прогон одного и того же веб-теста как в мобильном **Chromium**
+(`target: chrome`), так и внутри **нативного Android-контейнера** (`target: native`),
+переиспользуя одно устройство между тестами без пересборки APK.
+
+### Динамический выбор сборки APK и совместимого WebView
+
+Вместо захардкоженных ID в тестах выбирайте артефакт и WebView через API
+портала перед открытием `/wd/hub/session` (токеном со scope `api`):
+
+- `GET /api/v1/artifacts` — фильтр по `source` и префиксу/версии сборки, с выбором
+  самой свежей по `uploadedAt`.
+- `GET /api/v1/providers` — получить `abis` и `webviewPackages` нужного провайдера.
+- `GET /api/v1/webviews` — подобрать нужный milestone (например `159`) или канал
+  (`stable`) под `abis` провайдера и передать `id` в `holtdroid:options.webview`.
+- Для стендов с HTTP/тестовыми доменами в Chromium можно добавить
+  `"--disable-features=HttpsUpgrades"` в `goog:chromeOptions.args`.
+
+### Сохранение входа в приложение через `app/clear-webview`
+
+Если веб-тест запускается внутри авторизованного нативного приложения, полный
+сброс через `app/clear-data` заставляет каждый тест заново проходить вход и
+онбординг. Вместо этого вызывайте между тестами `app/clear-webview`: он очищает
+только `app_webview/`, `cache/` и `code_cache/` с перезапуском приложения, но
+оставляет `shared_prefs/` и `databases/` (сессию входа в приложение) нетронутыми:
+
+```java
+// Вызывается в BeforeEach при переиспользовании нативного устройства между тестами
+Holtdroid.call("POST", "app/clear-webview", null);
+```
+
+Надёжная схема: войти **один раз** при старте свежей сессии и явно проверить
+успех авторизации (например, ID аккаунта в профиле) до запуска тестов самой
+фичи — тогда сбой логина упадёт сразу на предусловии. В следующих тестах после
+`app/clear-webview` достаточно убедиться, что сессия активна, без повторного входа.
+
+### Подмена URL через Frida и переключение в `WEBVIEW_*`
+
+Если нативный экран открывает нужный URL только по клику на карточку, а deep link
+не подходит, подгрузите Frida-хук через Scripts API перед открытием раздела
+(`POST /s/{provider}/{id}/v1/scripts/run`):
+
+```js
+Java.perform(function () {
+  var WebView = Java.use("android.webkit.WebView")
+  try {
+    WebView.setWebContentsDebuggingEnabled(true)
+  } catch (e) {}
+
+  var oneArg = WebView.loadUrl.overload("java.lang.String")
+  oneArg.implementation = function (url) {
+    if (url && /^https?:/i.test(url) && typeof params !== "undefined" && params && params.WEBVIEW_URL) {
+      return oneArg.call(this, params.WEBVIEW_URL)
+    }
+    return oneArg.call(this, url)
+  }
+
+  var twoArg = WebView.loadUrl.overload("java.lang.String", "java.util.Map")
+  twoArg.implementation = function (url, headers) {
+    if (url && /^https?:/i.test(url) && typeof params !== "undefined" && params && params.WEBVIEW_URL) {
+      return twoArg.call(this, params.WEBVIEW_URL, headers)
+    }
+    return twoArg.call(this, url, headers)
+  }
+})
+```
+
+Важно перехватывать **оба** overload'а (`loadUrl(String)` и `loadUrl(String, Map)`),
+так как разные экраны и SDK внутри приложения вызывают разные перегрузки. Передавайте
+`keep: false` и `params: {"WEBVIEW_URL": targetUrl}`, чтобы каждый тест после
+`app/clear-webview` задавал свой свежий URL (например, со своим токеном).
+
+При поиске подходящей карточки в списке (например, с кнопкой **Demo** / **Free play**
+без авторизации):
+
+- Промо-баннеры и неподходящие диалоги удобно закрывать через `driver.navigate().back()`.
+- Для прокрутки списков (включая Jetpack Compose и RecyclerView) используйте
+  `mobile: scrollGesture` (`area`, `direction: "down"`, `percent: 0.8`) с учётом
+  уже проверенных карточек.
+
+Когда WebView открылся, переключение контекста работает прямо из обычного
+Selenium `RemoteWebDriver` + Selenide (через `/contexts` и `/context`):
+
+```java
+// 1. Опрос GET /wd/hub/session/{sid}/contexts до появления "WEBVIEW_..."
+String webViewContext = pollForWebViewContext(sessionId);
+
+// 2. Переключение через POST /wd/hub/session/{sid}/context {"name": webViewContext}
+Holtdroid.switchContext(sessionId, webViewContext);
+
+// 3. Обычные веб-проверки Selenide / Selenium внутри WebView приложения
+$(".balance").shouldHave(text("100.00"));
+assertThat(WebDriverRunner.getWebDriver().getTitle()).isNotBlank();
+
+// 4. При необходимости — возврат в нативный интерфейс
+Holtdroid.switchContext(sessionId, "NATIVE_APP");
+```
+
+Если дополнительно нужно проверять HTTPS-запросы самого нативного контейнера до
+открытия WebView, включите `"inspectHttps": true` в `holtdroid:options` и читайте
+`GET /s/{provider}/{id}/v1/mitm/flows`.
 
 ## Ошибки
 

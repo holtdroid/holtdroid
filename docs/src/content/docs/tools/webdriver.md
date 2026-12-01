@@ -455,6 +455,113 @@ links open from a dashboard without a portal account; drop
 parallel execution each thread keeps its own driver and so its own device;
 the account's device limit caps how many run at once.
 
+## Cross-target & hybrid app testing (`chrome` + `native` WebView)
+
+Many teams test the same web feature both in mobile **Chromium** (`target: chrome`)
+and embedded inside a **native Android container app** (`target: native`), reusing
+one device across tests without rebuilding the APK.
+
+### Resolving the latest APK build and compatible WebView
+
+Instead of hardcoding artifact IDs in tests, resolve them dynamically from the
+portal API using the `api`-scoped token before opening `/wd/hub/session`:
+
+- `GET /api/v1/artifacts` — filter by `source` and build prefix or exact
+  version, picking the newest `uploadedAt`.
+- `GET /api/v1/providers` — inspect the target provider's `abis` and
+  `webviewPackages`.
+- `GET /api/v1/webviews` — match the requested milestone (e.g. `159`) or
+  channel (`stable`) whose `abis` fit the provider, then pass its `id` in
+  `holtdroid:options.webview`.
+- If running against custom test environments on Chromium, add
+  `"--disable-features=HttpsUpgrades"` to `goog:chromeOptions.args` so test hosts
+  are not upgraded unexpectedly.
+
+### Preserving app login across tests with `app/clear-webview`
+
+When testing web flows inside an authenticated native app, wiping the whole app
+with `app/clear-data` forces every test to repeat login and onboarding.
+Use `app/clear-webview` between tests instead: it clears only `app_webview/`,
+`cache/` and `code_cache/` and restarts the app while keeping `shared_prefs/`
+and `databases/` (the app's auth session) intact:
+
+```java
+// Called from BeforeEach when reusing the same native device across tests
+Holtdroid.call("POST", "app/clear-webview", null);
+```
+
+A robust pattern is to sign in **once** when a fresh session starts, verify
+the signed-in account explicitly before any feature test runs (so auth issues fail
+the precondition rather than masking feature assertions), and on subsequent reused
+tests check that the authenticated marker is still present without logging in again.
+
+### Injecting a test URL via Frida and switching to `WEBVIEW_*`
+
+If a native screen opens an arbitrary web URL when tapping a tile or card and
+deep links are unavailable, install a Frida hook over the agent Scripts API
+right before opening the section (`POST /s/{provider}/{id}/v1/scripts/run`):
+
+```js
+Java.perform(function () {
+  var WebView = Java.use("android.webkit.WebView")
+  try {
+    WebView.setWebContentsDebuggingEnabled(true)
+  } catch (e) {}
+
+  var oneArg = WebView.loadUrl.overload("java.lang.String")
+  oneArg.implementation = function (url) {
+    if (url && /^https?:/i.test(url) && typeof params !== "undefined" && params && params.WEBVIEW_URL) {
+      return oneArg.call(this, params.WEBVIEW_URL)
+    }
+    return oneArg.call(this, url)
+  }
+
+  var twoArg = WebView.loadUrl.overload("java.lang.String", "java.util.Map")
+  twoArg.implementation = function (url, headers) {
+    if (url && /^https?:/i.test(url) && typeof params !== "undefined" && params && params.WEBVIEW_URL) {
+      return twoArg.call(this, params.WEBVIEW_URL, headers)
+    }
+    return twoArg.call(this, url, headers)
+  }
+})
+```
+
+Hook **both** `loadUrl(String)` and `loadUrl(String, Map)` overloads: Android
+apps vary in which overload they call when opening an embedded view. Pass `keep: false`
+with `params: {"WEBVIEW_URL": targetUrl}` so each reused test injects its own fresh
+session URL after `app/clear-webview`.
+
+When browsing a list or grid to open the WebView (for example, looking for cards
+that offer a **Demo** / **Free play** mode without logging in):
+
+- Dismiss promo popups or unsupported bottom sheets cleanly with
+  `driver.navigate().back()`.
+- Scroll Jetpack Compose or RecyclerView lists with `mobile: scrollGesture`
+  (`area`, `direction: "down"`, `percent: 0.8`) and track visited card labels so
+  each card is tried once.
+
+Once the WebView opens, plain Selenium `RemoteWebDriver` works without switching
+to an Appium-specific client by calling `/contexts` and `/context`:
+
+```java
+// 1. Poll GET /wd/hub/session/{sid}/contexts until a "WEBVIEW_..." handle appears
+String webViewContext = pollForWebViewContext(sessionId);
+
+// 2. Switch context with POST /wd/hub/session/{sid}/context {"name": webViewContext}
+Holtdroid.switchContext(sessionId, webViewContext);
+
+// 3. Run standard Selenide / Selenium web assertions inside the app's WebView
+$(".balance").shouldHave(text("100.00"));
+assertThat(WebDriverRunner.getWebDriver().getTitle()).isNotBlank();
+
+// 4. Switch back to native UI when needed
+Holtdroid.switchContext(sessionId, "NATIVE_APP");
+```
+
+If a test also needs to verify native API calls made before opening the WebView,
+start the session with `"inspectHttps": true` in `holtdroid:options` and query
+`GET /s/{provider}/{id}/v1/mitm/flows`.
+
 ## Errors
 
 | What you see                                            | Why                                                                                                       |

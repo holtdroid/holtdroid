@@ -61,9 +61,16 @@ Java.perform(function () {
 
   WebView.setWebContentsDebuggingEnabled(true)
 
-  WebView.loadUrl.overload("java.lang.String", "java.util.Map").implementation = function (url, headers) {
+  var oneArg = WebView.loadUrl.overload("java.lang.String")
+  oneArg.implementation = function (url) {
     console.log("[loadUrl] " + url + "  ->  " + params.MY_URL)
-    return this.loadUrl(params.MY_URL, headers)
+    return oneArg.call(this, params.MY_URL)
+  }
+
+  var twoArg = WebView.loadUrl.overload("java.lang.String", "java.util.Map")
+  twoArg.implementation = function (url, headers) {
+    console.log("[loadUrl] " + url + "  ->  " + params.MY_URL)
+    return twoArg.call(this, params.MY_URL, headers)
   }
 })
 ```
