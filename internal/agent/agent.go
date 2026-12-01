@@ -213,6 +213,10 @@ type Agent struct {
 	recCancel context.CancelFunc
 	recThumb  *thumbPicker
 	recLast   contract.RecordingState
+
+	uiMu    sync.Mutex
+	uiGen   int64
+	uiCache map[string]contract.UIHierarchy
 }
 
 func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Logger) *Agent {
@@ -296,6 +300,10 @@ func (a *Agent) Handler() http.Handler {
 	mux.HandleFunc("GET "+contract.AgentADBPath, a.tunnels.ServeADB(contract.ADBClientBrowser))
 	mux.HandleFunc("GET "+contract.AgentMicrophonePath, a.mic.ServeBrowser)
 	mux.HandleFunc("GET "+contract.AgentCameraPath, a.cam.ServeBrowser)
+	mux.HandleFunc("GET /devtools/{socket}/json/version", a.devtools.ServeDiscovery)
+	mux.HandleFunc("GET /devtools/{socket}/json/list", a.devtools.ServeDiscovery)
+	mux.HandleFunc("/devtools/{socket}/browser", a.devtools.ServeBrowserWS)
+	mux.HandleFunc("/devtools/{socket}/browser/{id}", a.devtools.ServeBrowserWS)
 	mux.HandleFunc("GET /devtools/{socket}/page/{id}", a.devtools.ServeCDP)
 	mux.Handle(contract.AgentWebDriverPath+"/", a.webdrv)
 	return mux

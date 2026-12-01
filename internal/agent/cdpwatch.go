@@ -44,6 +44,7 @@ type devtoolsWatch struct {
 	seq      int64
 	sockets  liveHistory
 	requests liveHistory
+	consoles liveHistory
 }
 
 // How much of the live lines the agent keeps for watchers that come later,
@@ -53,6 +54,7 @@ type devtoolsWatch struct {
 const (
 	socketHistory  = 16 << 20
 	requestHistory = 8 << 20
+	consoleHistory = 2 << 20
 )
 
 type liveHistory struct {
@@ -94,13 +96,16 @@ func lineSize(e contract.DevToolsEntry) int {
 			n += len(k) + len(v)
 		}
 	}
+	if e.Console != nil {
+		n += len(e.Console.Text) + len(e.Console.URL) + len(e.Console.Stack)
+	}
 	return n
 }
 
 func newDevToolsWatch(dt *DevTools, log *slog.Logger) *devtoolsWatch {
 	return &devtoolsWatch{
 		dt: dt, log: log, start: time.Now(), procs: map[string]*cdpProcess{}, subs: map[chan contract.DevToolsEntry]struct{}{},
-		sockets: liveHistory{max: socketHistory}, requests: liveHistory{max: requestHistory},
+		sockets: liveHistory{max: socketHistory}, requests: liveHistory{max: requestHistory}, consoles: liveHistory{max: consoleHistory},
 	}
 }
 
@@ -129,6 +134,15 @@ func (w *devtoolsWatch) DevTools(e contract.DevToolsEntry) {
 	if rec != nil {
 		rec.DevTools(e)
 	}
+}
+
+func (w *devtoolsWatch) KeepConsole(e contract.DevToolsEntry) {
+	w.mu.Lock()
+	e = w.stampLocked(e)
+	w.seq++
+	e.Seq = w.seq
+	w.consoles.add(e)
+	w.mu.Unlock()
 }
 
 func (w *devtoolsWatch) Proxied() bool { return w.proxy != nil }

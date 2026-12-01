@@ -226,6 +226,19 @@ func (d *DevTools) getJSON(ctx context.Context, port int, path string, v any) er
 // ServeCDP proxies WS /devtools/{socket}/page/{id} to the forwarded socket.
 // The DevTools server only accepts Host: localhost and no foreign Origin.
 func (d *DevTools) ServeCDP(w http.ResponseWriter, r *http.Request) {
+	d.serveSocketPath(w, r, "/devtools/page/"+r.PathValue("id"))
+}
+
+// ServeBrowserWS proxies WS /devtools/{socket}/browser[/{id}] for full DevTools clients.
+func (d *DevTools) ServeBrowserWS(w http.ResponseWriter, r *http.Request) {
+	p := "/devtools/browser"
+	if id := r.PathValue("id"); id != "" {
+		p += "/" + id
+	}
+	d.serveSocketPath(w, r, p)
+}
+
+func (d *DevTools) serveSocketPath(w http.ResponseWriter, r *http.Request, upstreamPath string) {
 	s, ok := d.socket(r.PathValue("socket"))
 	if !ok {
 		http.NotFound(w, r)
@@ -235,7 +248,7 @@ func (d *DevTools) ServeCDP(w http.ResponseWriter, r *http.Request) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = "127.0.0.1:" + strconv.Itoa(s.port)
-			pr.Out.URL.Path = "/devtools/page/" + r.PathValue("id")
+			pr.Out.URL.Path = upstreamPath
 			pr.Out.URL.RawPath = ""
 			pr.Out.URL.RawQuery = ""
 			pr.Out.Host = "localhost"
@@ -247,6 +260,88 @@ func (d *DevTools) ServeCDP(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// ServeDiscovery serves /json/version and /json/list with webSocketDebuggerUrl
+// rewritten to the portal proxy URL so external DevTools clients can connect.
+func (d *DevTools) ServeDiscovery(w http.ResponseWriter, r *http.Request) {
+	socket := r.PathValue("socket")
+	s, ok := d.socket(socket)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	jsonPath := "/json/list"
+	if strings.HasSuffix(r.URL.Path, "/json/version") {
+		jsonPath = "/json/version"
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", s.port, jsonPath), nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	req.Host = "localhost"
+	resp, err := d.hc.Do(req)
+	if err != nil {
+		http.Error(w, "devtools target unavailable", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	wsBase := externalWSBase(r, socket)
+	out := rewriteDiscoveryPayload(raw, wsBase, jsonPath == "/json/version")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(out)
+}
+
+func externalWSBase(r *http.Request, socket string) string {
+	scheme := "ws"
+	if proto := r.Header.Get("X-Forwarded-Proto"); proto == "https" || r.TLS != nil {
+		scheme = "wss"
+	}
+	host := cmp.Or(r.Header.Get("X-Forwarded-Host"), r.Host)
+	prefix := strings.TrimRight(r.Header.Get("X-Forwarded-Prefix"), "/")
+	return fmt.Sprintf("%s://%s%s/devtools/%s", scheme, host, prefix, socket)
+}
+
+func rewriteDiscoveryPayload(raw []byte, wsBase string, isVersion bool) []byte {
+	rewriteURL := func(m map[string]any) {
+		u, _ := m["webSocketDebuggerUrl"].(string)
+		if i := strings.Index(u, "/devtools/"); i >= 0 {
+			m["webSocketDebuggerUrl"] = wsBase + strings.TrimPrefix(u[i:], "/devtools")
+		} else if isVersion && u != "" {
+			m["webSocketDebuggerUrl"] = wsBase + "/browser"
+		}
+	}
+	if isVersion {
+		var obj map[string]any
+		if json.Unmarshal(raw, &obj) != nil {
+			return raw
+		}
+		rewriteURL(obj)
+		out, err := json.Marshal(obj)
+		if err != nil {
+			return raw
+		}
+		return out
+	}
+	var list []map[string]any
+	if json.Unmarshal(raw, &list) != nil {
+		return raw
+	}
+	for _, item := range list {
+		rewriteURL(item)
+	}
+	out, err := json.Marshal(list)
+	if err != nil {
+		return raw
+	}
+	return out
 }
 
 func parseDevToolsSockets(procNetUnix string) []string {

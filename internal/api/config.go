@@ -138,6 +138,15 @@ type ADBConfig struct {
 	OwnerOnly bool
 }
 
+// MCPConfig controls the Model Context Protocol server at /api/v1/mcp
+// (decision #204). Off by default.
+type MCPConfig struct {
+	Enabled        bool
+	AllowEval      bool
+	AllowFrida     bool
+	MaxOutputBytes int
+}
+
 type Config struct {
 	Listen         string
 	InternalListen string
@@ -163,6 +172,7 @@ type Config struct {
 	Routing        RoutingConfig
 	WebDriver      WebDriverConfig
 	Scripts        ScriptsConfig
+	MCP            MCPConfig
 	GeoIP          geoip.Config
 	Sources        []source.Config
 	Providers      []Endpoint
@@ -206,6 +216,7 @@ func DefaultConfig() Config {
 		Routing:   RoutingConfig{URL: "https://valhalla1.openstreetmap.de"},
 		WebDriver: defaultWebDriverConfig(),
 		Scripts:   ScriptsConfig{Enabled: true},
+		MCP:       MCPConfig{AllowEval: true, AllowFrida: true, MaxOutputBytes: 24 << 10},
 		GeoIP: geoip.Config{
 			Country: "/usr/share/holtdroid/geoip/dbip-country-lite.mmdb",
 			ASN:     "/usr/share/holtdroid/geoip/dbip-asn-lite.mmdb",
@@ -323,6 +334,9 @@ func (c Config) Validate() error {
 	}
 	if c.WebDriver.Enabled && c.WebDriver.StartTimeout <= 0 {
 		errs = append(errs, errors.New("webdriver.startTimeout must be positive"))
+	}
+	if c.MCP.MaxOutputBytes < 0 {
+		errs = append(errs, errors.New("mcp.maxOutputBytes must not be negative"))
 	}
 	if c.Routing.URL != "" {
 		if u, err := url.Parse(c.Routing.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

@@ -53,6 +53,10 @@ var (
 		Name: "holtdroid_session_proxy_connections",
 		Help: "Requests and WebSockets open through the session proxy.",
 	}, []string{"provider"})
+	mcpToolCalls = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "holtdroid_mcp_tool_calls_total",
+		Help: "MCP tool calls by top-level tool, sub-action and result.",
+	}, []string{"tool", "action", "result"})
 )
 
 // launches remembers sessions this replica launched until they are ready or

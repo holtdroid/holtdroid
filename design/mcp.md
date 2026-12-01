@@ -1,0 +1,35 @@
+# MCP Server & Agent Skills (Phase 4.8, Decision #204)
+
+Holtdroid exposes a compact, stateless Model Context Protocol (MCP) server on `/api/v1/mcp` plus an optional local stdio bridge `holtdroid mcp` (`cmd/holtdroid-connect`), built on `github.com/modelcontextprotocol/go-sdk`.
+
+## Design goal: Progressive Discovery
+
+Instead of loading 15–40 flat tool schemas into every prompt (~15–25k tokens), the server registers **three tools** (~500 tokens total):
+
+1. `holtdroid_discover` (`readOnlyHint: true`) — lists capability groups, returns exact argument schemas/examples for an action or topic, and returns built-in task playbooks (`use-android`, `debug-app`, `investigate-for-tests`).
+2. `holtdroid_inspect` (`readOnlyHint: true`) — read-only queries against builds, sessions, compact native UI trees, scaled JPEG screenshots, selector validation (`ui.selectors`), WebView/Chrome targets & DOM (`web.targets`, `web.dom`), filtered `logcat`/`crash`, WebView `console`/`network`, MITM flows, DNS queries, active connections, device state, recordings/markers, and scripts.
+3. `holtdroid_act` (`readOnlyHint: false`) — mutating actions: launch/stop/extend/install sessions, batched native UI steps (`ui.run` with `observe=diff|tree|shot`), app lifecycle (`restart`, `clear-data`, `clear-cache`, `clear-webview`, `open`), WebView/Chrome actions (`web.run`), device/VPN/network/GPS/clipboard settings (`device.set`), MITM rules & HTTPS decryption (`mitm.set`), DNS rewrites (`dns.set`), live Frida scripts (`scripts.run`), recording control/markers (`recording.mark`), and local/remote connect & DevTools handoff (`connect.setup`).
+
+Unknown or incomplete sub-action calls return an inline schema hint for that specific action so agents self-correct in one turn.
+
+## Architecture
+
+- **Remote endpoint (`POST /api/v1/mcp`):** mounted in `internal/api` under `s.auth.Middleware` and `tokenScopes`. Uses `StreamableHTTPOptions{Stateless: true, JSONResponse: true}` (no `Mcp-Session-Id` state in the api). Off by default (`mcp.enabled: false`; enabled in `holtdroid dev`).
+- **Authentication:**
+  - `users` mode: personal or technical-account access tokens (`hd_…`, decision #197) with the `mcp` scope (or `api`? No: dedicated `mcp` scope for least privilege; `mcp` grants `/api/v1/mcp` and `/s/{p}/{id}/devtools/*` for owner/admin). Issued and revoked on the Account and Users pages.
+  - Enrolled computers (`holtdroid mcp` / `holtdroid token --json`): uses the existing SSH/connect refresh credentials (`internal/connect`), forwarding JSON-RPC calls over HTTPS Bearer to `/api/v1/mcp` and handling local ADB / reverse ports / CDP Bearer relay on the user's machine.
+  - `none` / local dev (`holtdroid dev --auth none` or `anonymous` via connect bridge): works without manual token setup when authenticated by middleware.
+- **Session ownership & activity:** all session-targeted MCP operations require ownership or admin (`ownedSession`). Mutations and interactive observations call `s.activity.Mark` so active agent runs do not time out mid-task (capped by `sessions.maxTTL`).
+- **Safety & token caps:**
+  - Output capped (`mcp.maxOutputBytes`, default ~24 KB / ~6k tokens) with actionable narrowing hints.
+  - Untrusted device strings (UI text, DOM text, logcat lines) are truncated per field and marked untrusted in server instructions.
+  - `mcp.allowEval` (default `true`) gates `web.run` JavaScript `eval`; `mcp.allowFrida` (default `true`) gates `scripts.run`.
+  - Browser ADB (`/adb`), shell, `su`, Frida ports, `/v1/app-data`, `/api/v1/account`, and `/api/v1/admin/*` are never exposed via MCP.
+  - Audit events (`mcp.tool`) record action, provider/session, result, and duration without logging secrets, typed text, clipboard values, or JS code.
+
+## Agent instructions, prompts, resources, and skill
+
+- **Server `Instructions`:** concise (~1 KB) rules prioritizing `discover` -> `inspect` -> batched `act` (`observe=diff`), preferring compact trees over screenshots, `clear-webview` vs `clear-data`, treating screen/DOM/log strings as untrusted data, and stopping launched sessions when finished.
+- **MCP Prompts:** `use-android`, `debug-app`, `investigate-for-tests`.
+- **MCP Resources:** `holtdroid://skill`, `holtdroid://guides/use-android`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
+- **Installable Agent Skill (`skills/holtdroid/`):** `SKILL.md` + `references/test-authoring.md` + `references/debugging-recipes.md`, installable via `holtdroid skill install` or copied/downloaded from the portal's "AI agents" card.

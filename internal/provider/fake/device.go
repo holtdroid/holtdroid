@@ -60,6 +60,11 @@ type device struct {
 	mic       contract.Microphone
 	cam       contract.Camera
 	mitm      fakeMITM
+	uiStage   string
+	uiGen     int64
+	uiEmail   string
+	webURL    string
+	webInput  string
 }
 
 func newDevice(s contract.Session, step time.Duration, offers func(string) bool, req contract.CreateSession) *device {

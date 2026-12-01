@@ -106,6 +106,10 @@ if [ ! -x "$bin" ]; then
   mv "$tmp" "$bin"
 fi
 ln -sf "$bin" "$dir/holtdroid"
+if [ "${1:-}" = "--install-only" ]; then
+  echo "holtdroid: installed to $dir/holtdroid" >&2
+  exit 0
+fi
 echo "holtdroid: next time run $dir/holtdroid to reconnect without a new code" >&2
 if (: </dev/tty) 2>/dev/null; then
   exec "$bin" --portal "$portal" "$@" </dev/tty

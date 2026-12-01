@@ -1,0 +1,72 @@
+---
+title: AI-агенты (MCP)
+description: Подключение Claude Code, Cursor и Codex к Holtdroid через компактный MCP-сервер с ленивым раскрытием, локальный мост для ADB/DevTools и готовый скилл для агентов.
+sidebar:
+  order: 3
+---
+
+Holtdroid предоставляет MCP-сервер по адресу `/api/v1/mcp` и локальный stdio-мост `holtdroid mcp`, чтобы AI-агенты могли запускать устройства, управлять нативными приложениями и WebView/браузерами, отлаживать трафик/логи/Frida и исследовать экраны для написания автотестов.
+
+## 3 ручки вместо перегрузки контекста
+
+Вместо загрузки десятков определений инструментов в каждый промпт Holtdroid MCP использует **ленивое раскрытие (progressive discovery)** через три ручки (~500 токенов суммарно):
+
+| Инструмент           | Режим         | Назначение                                                                                                                                                                                                                                                                 |
+| -------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holtdroid_discover` | Только чтение | Отдаёт оглавление групп (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`), точные схемы `params` и плейбуки (`use-android`, `debug-app`, `investigate-for-tests`).                                                   |
+| `holtdroid_inspect`  | Только чтение | Сборки, сессии, сжатое UI-дерево (`e1..eN`), JPEG-скриншоты, оценка и ранжирование Appium/Selenide-локаторов (`ui.selectors`), DOM WebView (`w<id>`), logcat/crash, консоль/сеть WebView, MITM-потоки, DNS, состояние устройства и записи.                                 |
+| `holtdroid_act`      | Изменение     | Запуск/остановка/установка, батчи шагов UI/WebView (`observe: "diff"`), управление приложением (`clear-webview`, `clear-data`, `open`), смена VPN/сети/GPS/буфера, живые правила MITM/DNS, живые Frida-скрипты, маркеры записи и туннели ADB/портов/`chrome-devtools-mcp`. |
+
+Если агент вызвал неизвестный `action` или перепутал ручку, сервер сам подскажет верную сигнатуру за один шаг.
+
+## Подключение
+
+Включите MCP в конфиге `api`:
+
+```yaml
+mcp:
+  enabled: true
+  allowEval: true # разрешить eval в web.run
+  allowFrida: true # разрешить живые Frida-скрипты scripts.run
+  maxOutputBytes: 24576
+```
+
+В режиме `users` выпустите [токен доступа](/configuration/authentication/#access-tokens) со скоупом **`mcp`** на странице **Аккаунт и ключи доступа** (там же появится карточка **AI agents (MCP)**).
+
+### По HTTP (Claude Code, Cursor, Codex)
+
+```sh
+claude mcp add --transport http holtdroid https://android.example.com/api/v1/mcp \
+  --header "Authorization: Bearer ${HOLTDROID_TOKEN}"
+```
+
+### Локальный мост (`holtdroid mcp`)
+
+Нужен, если агенту требуется локальный `adb`, публикация портов на устройство, локальный Bearer-relay `--browserUrl` для `chrome-devtools-mcp` или авторизация через enrollment без PAT:
+
+```sh
+curl -fsSL https://android.example.com/tunnel.sh | sh -s -- --install-only
+claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://android.example.com
+```
+
+## Скилл, промпты и ресурсы для агентов
+
+- **Установка скилла** (`SKILL.md` + справочники по отладке и написанию автотестов):
+  ```sh
+  ~/.cache/holtdroid/holtdroid skill install --portal https://android.example.com
+  # для .agents/skills: --target agents
+  ```
+- **MCP Resources:** `holtdroid://skill`, `holtdroid://guides/use-android`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
+- **MCP Prompts:** `use-android`, `debug-app`, `investigate-for-tests`.
+
+## Основные сценарии работы агента
+
+1. **Обычное использование Android и браузера:** `builds.list` → `sessions.launch` → `ui.tree` / `web.targets` + `web.dom` → батчи `ui.run` / `web.run` → `sessions.stop`.
+2. **Отладка и QA-проверка:** запуск с `inspectHttps: true`, сбор `logs.crash`, `logs.logcat` (`packageOnly: true`), `mitm.flows` и `logs.console`; живая проверка гипотез через `mitm.set` (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, VPN `location`) и живые Frida-хуки `scripts.run`.
+3. **Исследование приложения под автотесты:** обход экранов входа и его вариаций через `ui.tree`, подбор уникальных локаторов через `ui.selectors`, переход в WebView (`web.targets` + `web.dom`), проверка `app.control {op: "clear-webview"}` (сброс WebView без потери нативной авторизации) и генерация тестов под [`/wd/hub`](/ru/tools/webdriver/).
+
+## Безопасность
+
+- Все операции с сессией доступны только её владельцу или администратору (`ownedSession`).
+- Токен только со скоупом `mcp` видит `/api/v1/mcp` и DevTools собственных сессий — доступ к `/api/v1/account`, админке, кодам enrollment и браузерному `/adb` заблокирован.
+- Текст с экрана, DOM, тела MITM и logcat помечаются как недоверенные данные и ограничиваются по размеру.

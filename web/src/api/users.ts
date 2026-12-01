@@ -33,6 +33,11 @@ const userKeys = {
   user: (id: string) => ["admin", "users", id] as const,
   invites: ["admin", "invites"] as const,
   invite: (token: string) => ["invite", token] as const,
+  mcpInfo: ["mcp", "info"] as const,
+}
+
+export function useMCPInfo() {
+  return useQuery({ queryKey: userKeys.mcpInfo, queryFn: () => unwrap(api.GET("/api/v1/mcp/info")) })
 }
 
 function asRequest(options: unknown) {

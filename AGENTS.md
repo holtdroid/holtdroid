@@ -73,7 +73,9 @@ internal/
   apk/                    APK metadata (package, version, label, icon)
   audit/                  audit events (schema v1): stdout JSON lines, OTLP logs, webhook
   telemetry/              Prometheus metrics, OpenTelemetry tracing, huma request metrics
+  mcpfmt/                 UI/DOM tree formatter, diff and Appium/Selenide selector ranking for MCP
 web/                      React + Vite + TanStack Router/Query + shadcn/ui (embedded into the api binary)
+skills/                   Embedded Agent Skill bundle (`SKILL.md` and workflow references for AI agents)
 frida/                    Frida scripts (TypeScript, own bun.lock), bundled into agent.js/system.js by the session image build
 docs/                     public documentation site (Astro Starlight); interactive guides: scenes and scenarios in docs/src/guides
 design/                   internal design docs for contributors and agents (this is not the public site)

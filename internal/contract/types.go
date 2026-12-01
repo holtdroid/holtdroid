@@ -460,10 +460,11 @@ type NetworkRegionSettings struct {
 // UIHierarchy is the native view tree of the windows on the screen, read
 // with uiautomator.
 type UIHierarchy struct {
-	Rotation int      `json:"rotation" minimum:"0" maximum:"3" doc:"the display's rotation in quarter turns"`
-	Package  string   `json:"package,omitempty" doc:"the focused app's package"`
-	Activity string   `json:"activity,omitempty" doc:"the focused activity"`
-	Nodes    []UINode `json:"nodes" doc:"depth first"`
+	Rotation   int      `json:"rotation" minimum:"0" maximum:"3" doc:"the display's rotation in quarter turns"`
+	Generation int64    `json:"generation,omitempty" doc:"monotonic snapshot counter for resolving element refs"`
+	Package    string   `json:"package,omitempty" doc:"the focused app's package"`
+	Activity   string   `json:"activity,omitempty" doc:"the focused activity"`
+	Nodes      []UINode `json:"nodes" doc:"depth first"`
 }
 
 // SystemBars are the insets of the status and navigation bars of each

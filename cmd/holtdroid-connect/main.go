@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -130,6 +132,121 @@ func root() *cobra.Command {
 	cmd.Flags().BoolVar(&insecure, "insecure", false, "accept the portal's TLS certificate without checking it (self-signed portals); remembered for the portal")
 	cmd.Flags().BoolVar(&noCheck, "no-update-check", false, "don't ask the portal for a newer client")
 	cmd.Flags().BoolVar(&plain, "plain", false, "print status lines instead of the full-screen UI (the default without a terminal)")
+	cmd.AddCommand(mcpBridgeCmd(), tokenCmd(), skillCmd())
+	return cmd
+}
+
+func mcpBridgeCmd() *cobra.Command {
+	var portal, token string
+	var insecure, verbose bool
+	cmd := &cobra.Command{
+		Use:          "mcp",
+		Short:        "Run an MCP stdio bridge to the portal with local ADB, ports and DevTools relay",
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if portal == "" {
+				var err error
+				if portal, err = savedPortal(); err != nil {
+					return err
+				}
+			}
+			portal = strings.TrimRight(portal, "/")
+			insecure = insecure || connect.SavedInsecure(portal)
+			if token == "" {
+				token = os.Getenv("HOLTDROID_TOKEN")
+			}
+			level := slog.LevelInfo
+			if verbose {
+				level = slog.LevelDebug
+			}
+			log := slog.New(newLineHandler(os.Stderr, level))
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return connect.ServeMCP(ctx, connect.MCPOptions{
+				Portal: portal, Token: token, Insecure: insecure, Log: log,
+			})
+		},
+	}
+	cmd.Flags().StringVar(&portal, "portal", "", "portal URL")
+	cmd.Flags().StringVar(&token, "token", "", "access token (defaults to $HOLTDROID_TOKEN or connect enrollment)")
+	cmd.Flags().BoolVar(&insecure, "insecure", false, "skip TLS verification")
+	cmd.Flags().BoolVarP(&verbose, "verbose", "v", false, "debug logs on stderr")
+	return cmd
+}
+
+func tokenCmd() *cobra.Command {
+	var portal string
+	var asJSON, insecure bool
+	cmd := &cobra.Command{
+		Use:          "token",
+		Short:        "Print a fresh connect Bearer token (or Claude Code headersHelper JSON)",
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if portal == "" {
+				var err error
+				if portal, err = savedPortal(); err != nil {
+					return err
+				}
+			}
+			insecure = insecure || connect.SavedInsecure(portal)
+			creds, _, err := connect.RefreshCredentials(cmd.Context(), portal, insecure)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{
+					"Authorization": "Bearer " + creds.AccessToken,
+				})
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), creds.AccessToken)
+			return err
+		},
+	}
+	cmd.Flags().StringVar(&portal, "portal", "", "portal URL")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print {\"Authorization\":\"Bearer ...\"} for headersHelper")
+	cmd.Flags().BoolVar(&insecure, "insecure", false, "skip TLS verification")
+	return cmd
+}
+
+func skillCmd() *cobra.Command {
+	var portal, dir, target string
+	var insecure bool
+	install := &cobra.Command{
+		Use:          "install",
+		Short:        "Install the Holtdroid agent skill (SKILL.md + references) for Claude Code, Codex or Cursor",
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if dir == "" {
+				home, err := os.UserHomeDir()
+				if err != nil {
+					return err
+				}
+				switch target {
+				case "", "claude":
+					dir = filepath.Join(home, ".claude", "skills", "holtdroid")
+				case "agents":
+					dir = filepath.Join(home, ".agents", "skills", "holtdroid")
+				default:
+					return fmt.Errorf("unknown --target %q (use claude or agents, or pass --dir)", target)
+				}
+			}
+			installed, err := connect.InstallSkill(cmd.Context(), portal, dir, insecure)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Installed holtdroid skill to %s\n", installed)
+			return err
+		},
+	}
+	install.Flags().StringVar(&portal, "portal", "", "optional portal URL to fetch latest skill files")
+	install.Flags().StringVar(&dir, "dir", "", "destination directory")
+	install.Flags().StringVar(&target, "target", "claude", "shortcut target: claude (~/.claude/skills/holtdroid) or agents (~/.agents/skills/holtdroid)")
+	install.Flags().BoolVar(&insecure, "insecure", false, "skip TLS verification")
+	cmd := &cobra.Command{
+		Use:   "skill",
+		Short: "Manage Holtdroid AI agent skills",
+	}
+	cmd.AddCommand(install)
 	return cmd
 }
 

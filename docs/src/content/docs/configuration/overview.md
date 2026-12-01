@@ -212,3 +212,18 @@ and keeps it in its storage; agents fetch it from the api. Point
 `webdriver.chromedriver` at a mirror of that index where the api has no
 internet access. WebDriver sessions run only on providers whose agents run
 chromedriver (the emulator provider, not phones yet).
+
+### MCP server
+
+Enable the progressive-discovery [MCP server](/tools/mcp/) at `/api/v1/mcp`
+(`mcp.enabled: false` by default). In `users` mode, agents authenticate
+with an [access token](/configuration/authentication/#access-tokens) holding
+the `mcp` scope or through the local `holtdroid mcp` connect bridge.
+
+```yaml
+mcp:
+  enabled: true
+  allowEval: true # allow JavaScript evaluation in web.run
+  allowFrida: true # allow live Frida scripts via scripts.run
+  maxOutputBytes: 24576 # truncate oversized tool outputs cleanly
+```

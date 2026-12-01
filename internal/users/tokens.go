@@ -23,7 +23,7 @@ var ErrTooManyTokens = fmt.Errorf("%w: at most %d access tokens per user; revoke
 type AccessToken struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
-	Scopes     []string   `json:"scopes" enum:"api,webdriver"`
+	Scopes     []string   `json:"scopes" enum:"api,webdriver,mcp"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty" doc:"absent for a token that never expires"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty" doc:"updated at most hourly"`

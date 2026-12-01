@@ -50,9 +50,10 @@ const TokenPrefix = "hd_"
 const (
 	ScopeAPI       = "api"
 	ScopeWebDriver = "webdriver"
+	ScopeMCP       = "mcp"
 )
 
-var Scopes = []string{ScopeAPI, ScopeWebDriver}
+var Scopes = []string{ScopeAPI, ScopeWebDriver, ScopeMCP}
 
 // Directory resolves users of the users mode, whose role and existence live
 // in the api's database rather than in the session cookie.

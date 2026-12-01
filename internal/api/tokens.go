@@ -50,9 +50,19 @@ func tokenAllows(scopes []string, path string) bool {
 	switch {
 	case path == "/api/v1/account", strings.HasPrefix(path, "/api/v1/account/"), strings.HasPrefix(path, "/api/v1/connect/"):
 		return false
+	case path == "/api/v1/mcp":
+		return slices.Contains(scopes, auth.ScopeMCP) || slices.Contains(scopes, auth.ScopeAPI)
 	case strings.HasPrefix(path, "/s/"):
 		parts := strings.Split(strings.Trim(path, "/"), "/")
-		return slices.Contains(scopes, auth.ScopeAPI) && (len(parts) < 4 || parts[3] != "adb")
+		if len(parts) >= 4 && parts[3] == "adb" {
+			return false
+		}
+		if ((len(parts) >= 4 && parts[3] == "devtools") ||
+			(len(parts) >= 5 && parts[3] == "v1" && parts[4] == "devtools")) &&
+			slices.Contains(scopes, auth.ScopeMCP) {
+			return true
+		}
+		return slices.Contains(scopes, auth.ScopeAPI)
 	case strings.HasPrefix(path, "/wd/"):
 		return slices.Contains(scopes, auth.ScopeWebDriver)
 	default:
@@ -66,7 +76,7 @@ type AccessTokens struct {
 
 type newAccessToken struct {
 	Name          string   `json:"name" minLength:"1" maxLength:"100"`
-	Scopes        []string `json:"scopes" minItems:"1" enum:"api,webdriver"`
+	Scopes        []string `json:"scopes" minItems:"1" enum:"api,webdriver,mcp"`
 	ExpiresInDays int      `json:"expiresInDays" enum:"0,30,90,365" doc:"0 never expires"`
 }
 
@@ -95,8 +105,8 @@ func (s *Server) registerTokens(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "createAccessToken", Method: http.MethodPost, Path: tokensPath, Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "Issues an access token for clients without a browser (WebDriver, CI). It acts as the caller within its scopes: " +
-			"`api` for the portal API and the session proxy, `webdriver` for `/wd/`. 422 past 50 tokens.",
+		Description: "Issues an access token for clients without a browser (WebDriver, MCP, CI). It acts as the caller within its scopes: " +
+			"`api` for the portal API and the session proxy, `webdriver` for `/wd/`, `mcp` for `/api/v1/mcp` and DevTools handoff. 422 past 50 tokens.",
 	}, func(ctx context.Context, in *struct {
 		Body newAccessToken
 	},

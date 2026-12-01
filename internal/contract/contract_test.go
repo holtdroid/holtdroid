@@ -100,3 +100,55 @@ func TestNodeRoundTrip(t *testing.T) {
 		t.Fatalf("host %+v, %v", h, err)
 	}
 }
+
+func TestAgentMCPRoundTrip(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	p := fake.New(fake.Config{Slots: 1, StepDelay: time.Millisecond, PublicURL: srv.URL})
+	srv.Config.Handler = p.AgentHandler()
+
+	ctx := context.Background()
+	s, err := p.Create(ctx, contract.CreateSession{ArtifactURL: "http://api/x", ArtifactRef: "src/x", Package: "com.example.shop", Owner: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100 && s.State != contract.StateReady; i++ {
+		time.Sleep(5 * time.Millisecond)
+		s, _ = p.Get(ctx, s.ID)
+	}
+	if s.State != contract.StateReady {
+		t.Fatalf("session state = %s", s.State)
+	}
+
+	ac := contract.NewAgentClient(s.AgentURL, nil)
+	ui, err := ac.UIHierarchy(ctx)
+	if err != nil || ui.Activity != ".LoginActivity" || len(ui.Nodes) == 0 {
+		t.Fatalf("ui = %+v, %v", ui, err)
+	}
+	act, err := ac.DeviceAct(ctx, contract.DeviceActRequest{
+		Steps: []contract.DeviceActStep{
+			{Type: &contract.ActType{Ref: "e3", Text: "alice@example.com"}},
+			{Tap: &contract.ActTarget{Ref: "e5"}},
+		},
+		Observe: "diff",
+	})
+	if err != nil || !act.OK || act.After == nil || act.After.Activity != ".HomeActivity" {
+		t.Fatalf("act = %+v, %v", act, err)
+	}
+	shot, scale, ct, err := ac.ScreenshotScaled(ctx, contract.ScreenshotOptions{MaxSize: 400, Format: "jpeg", Quality: 70})
+	if err != nil || len(shot) == 0 || ct != "image/jpeg" || scale >= 1 {
+		t.Fatalf("shot len=%d scale=%v ct=%s err=%v", len(shot), scale, ct, err)
+	}
+	lc, err := ac.Logcat(ctx, contract.LogcatQuery{Level: "I", Limit: 10})
+	if err != nil || len(lc.Lines) == 0 {
+		t.Fatalf("logcat = %+v, %v", lc, err)
+	}
+	sum, err := ac.DevToolsSummary(ctx, contract.DevToolsSummaryQuery{Kind: "all", Limit: 10})
+	if err != nil || len(sum.Console) == 0 || len(sum.Requests) == 0 {
+		t.Fatalf("summary = %+v, %v", sum, err)
+	}
+	cdp, err := ac.DevToolsCDP(ctx, contract.CDPRequest{Op: "snapshot"})
+	if err != nil || len(cdp.AXNodes) == 0 {
+		t.Fatalf("cdp = %+v, %v", cdp, err)
+	}
+}

@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/app/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Opens a URL or deep link inside the session's package. */
+        post: operations["appOpen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/app/{action}": {
         parameters: {
             query?: never;
@@ -154,6 +171,23 @@ export interface paths {
         patch: operations["updateDevice"];
         trace?: never;
     };
+    "/v1/device/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs a batch of UI/app steps with cached ref resolution and returns the settled UI hierarchy or screenshot. */
+        post: operations["deviceAct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/device/actions/{action}": {
         parameters: {
             query?: never;
@@ -237,6 +271,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/devtools/cdp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs one DOM/AXTree/eval/navigation operation against a Chrome or WebView DevTools target. */
+        post: operations["runDevToolsCDP"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/devtools/live": {
         parameters: {
             query?: never;
@@ -246,6 +297,23 @@ export interface paths {
         };
         /** @description The WebViews' traffic live: the kept lines, then every target and the sockets open now, then each change, frame and finished request (without bodies), with the agent's clock and, while recording, the recording time. */
         get: operations["watchDevTools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/devtools/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Recent console and request history kept by cdpwatch. */
+        get: operations["getDevToolsSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -366,6 +434,23 @@ export interface paths {
         put?: never;
         /** @description Downloads and installs another build of the app, then starts it. Returns once it runs. */
         post: operations["installApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/logcat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reads filtered Android logcat or crash lines with cursor pagination. */
+        get: operations["getLogcat"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -778,6 +863,74 @@ export interface components {
             since: string;
             user: string;
         };
+        AXNode: {
+            /** Format: int64 */
+            backendDomNodeId?: number;
+            checked?: string;
+            /** Format: int64 */
+            depth?: number;
+            disabled?: boolean;
+            expanded?: boolean;
+            focused?: boolean;
+            name?: string;
+            nodeId: string;
+            parentId?: string;
+            role?: string;
+            value?: string;
+        };
+        ActScroll: {
+            /** @enum {string} */
+            direction?: "up" | "down" | "left" | "right";
+            /** @description optional scrollable container ref */
+            in?: string;
+            /** Format: int64 */
+            maxSwipes?: number;
+            /** @description stop scrolling once text/desc appears */
+            until?: string;
+        };
+        ActSwipe: {
+            /** @enum {string} */
+            direction?: "up" | "down" | "left" | "right";
+            /** Format: int64 */
+            durationMs?: number;
+            /** Format: int64 */
+            x1?: number;
+            /** Format: int64 */
+            x2?: number;
+            /** Format: int64 */
+            y1?: number;
+            /** Format: int64 */
+            y2?: number;
+        };
+        ActTarget: {
+            /**
+             * Format: int64
+             * @description optional UIHierarchy generation matching ref
+             */
+            generation?: number;
+            /** @description element ref from UIHierarchy, e.g. e12 */
+            ref?: string;
+            /** Format: int64 */
+            x?: number;
+            /** Format: int64 */
+            y?: number;
+        };
+        ActType: {
+            /** @description optional element ref to tap before typing */
+            ref?: string;
+            /** @description press ENTER after typing */
+            submit?: boolean;
+            text: string;
+        };
+        ActWait: {
+            activity?: string;
+            /** @description text or resource-id that must disappear */
+            gone?: string;
+            id?: string;
+            text?: string;
+            /** Format: int64 */
+            timeoutMs?: number;
+        };
         AppDataExport: {
             /** @description include cache and code_cache */
             cache: boolean;
@@ -807,6 +960,41 @@ export interface components {
             jank: number;
             /** @description the app's processes and its WebView renderers */
             processes: components["schemas"]["ProcessLoad"][];
+        };
+        AppOpen: {
+            /** @description deep link or https URL to open inside the session package */
+            url: string;
+        };
+        CDPRequest: {
+            cookies?: boolean;
+            expr?: string;
+            /** Format: int64 */
+            maxNodes?: number;
+            /**
+             * Format: int64
+             * @description CDP backendDOMNodeId from snapshot
+             */
+            nodeId?: number;
+            /** @enum {string} */
+            op: "snapshot" | "click" | "fill" | "navigate" | "wait" | "eval" | "clear";
+            /** @description CSS selector fallback for click/fill/wait */
+            selector?: string;
+            socket?: string;
+            storage?: boolean;
+            /** @description empty picks the first page target */
+            targetId?: string;
+            /** Format: int64 */
+            timeoutMs?: number;
+            url?: string;
+            value?: string;
+        };
+        CDPResponse: {
+            axNodes?: components["schemas"]["AXNode"][];
+            exception?: string;
+            result?: string;
+            target: components["schemas"]["DevToolsTarget"];
+            title?: string;
+            url?: string;
         };
         Camera: {
             /** @description the device has Holtdroid's camera (redroid images with the camera HAL) */
@@ -1130,6 +1318,10 @@ export interface components {
             status?: number;
             url: string;
         };
+        DevToolsSummary: {
+            console: components["schemas"]["DevToolsEntry"][];
+            requests: components["schemas"]["DevToolsEntry"][];
+        };
         DevToolsTarget: {
             frontendRev: string;
             id: string;
@@ -1172,6 +1364,43 @@ export interface components {
             text: string;
             /** @description string, number, boolean, undefined, object, function, symbol or bigint */
             type: string;
+        };
+        DeviceActRequest: {
+            /**
+             * @description what to capture after steps finish (default diff)
+             * @enum {string}
+             */
+            observe?: "diff" | "tree" | "shot" | "none";
+            steps: components["schemas"]["DeviceActStep"][];
+            /** Format: int64 */
+            timeoutMs?: number;
+        };
+        DeviceActResult: {
+            after?: components["schemas"]["UIHierarchy"];
+            before?: components["schemas"]["UIHierarchy"];
+            /** Format: int64 */
+            completed: number;
+            error?: string;
+            /** Format: int64 */
+            failedStep?: number;
+            ok: boolean;
+            /** Format: double */
+            scale?: number;
+            /** @description base64 JPEG when observe=shot */
+            screenshot?: string;
+        };
+        DeviceActStep: {
+            app?: string;
+            key?: string;
+            long?: components["schemas"]["ActTarget"];
+            open?: string;
+            scroll?: components["schemas"]["ActScroll"];
+            /** Format: int64 */
+            sleepMs?: number;
+            swipe?: components["schemas"]["ActSwipe"];
+            tap?: components["schemas"]["ActTarget"];
+            type?: components["schemas"]["ActType"];
+            wait?: components["schemas"]["ActWait"];
         };
         DeviceInput: {
             /**
@@ -1553,6 +1782,15 @@ export interface components {
             artifactUrl: string;
             /** @description Install over the current build, upgrade or downgrade, keeping the app's data; otherwise uninstall it first */
             keepData: boolean;
+        };
+        LogcatResult: {
+            /**
+             * Format: int64
+             * @description adjacent duplicate lines collapsed
+             */
+            collapsed?: number;
+            cursor?: string;
+            lines: string[];
         };
         MITMFlows: {
             /** @description the newest finished flows, oldest first, without bodies */
@@ -2001,6 +2239,11 @@ export interface components {
         UIHierarchy: {
             /** @description the focused activity */
             activity?: string;
+            /**
+             * Format: int64
+             * @description monotonic snapshot counter for resolving element refs
+             */
+            generation?: number;
             /** @description depth first */
             nodes: components["schemas"]["UINode"][];
             /** @description the focused app's package */
@@ -2136,6 +2379,37 @@ export interface operations {
                 content: {
                     "application/zstd": string;
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    appOpen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppOpen"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -2502,6 +2776,39 @@ export interface operations {
             };
         };
     };
+    deviceAct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceActRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceActResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     deviceAction: {
         parameters: {
             query?: never;
@@ -2593,21 +2900,30 @@ export interface operations {
     };
     screenshot: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description optional max pixel dimension for downscaling (0 keeps full size) */
+                maxSize?: number;
+                /** @description png (default) or jpeg */
+                format?: "png" | "jpeg";
+                /** @description JPEG quality (default 70 when format=jpeg) */
+                quality?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description PNG of the current screen */
+            /** @description PNG or downscaled JPEG of the current screen */
             200: {
                 headers: {
                     "Cache-Control"?: string;
                     "Content-Type"?: string;
+                    "X-Holtdroid-Scale"?: string;
                     [name: string]: unknown;
                 };
                 content: {
+                    "image/jpeg": string;
                     "image/png": string;
                 };
             };
@@ -2651,6 +2967,39 @@ export interface operations {
             };
         };
     };
+    runDevToolsCDP: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CDPRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CDPResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     watchDevTools: {
         parameters: {
             query?: never;
@@ -2678,6 +3027,43 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getDevToolsSummary: {
+        parameters: {
+            query?: {
+                /** @description console, network, or all */
+                kind?: "console" | "network" | "all";
+                /** @description filter by DevTools target ID */
+                target?: string;
+                grep?: string;
+                failedOnly?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevToolsSummary"];
                 };
             };
             /** @description Error */
@@ -2929,6 +3315,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getLogcat: {
+        parameters: {
+            query?: {
+                /** @description minimum priority level (default W) */
+                level?: "V" | "D" | "I" | "W" | "E" | "F";
+                /** @description case-insensitive substring or tag match */
+                grep?: string;
+                /** @description opaque cursor from previous LogcatResult to return only newer lines */
+                cursor?: string;
+                /** @description restrict lines to the session package's PIDs */
+                packageOnly?: boolean;
+                /** @description read crash buffer / fatal traces */
+                crashes?: boolean;
+                /** @description maximum returned lines (default 50) */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogcatResult"];
+                };
             };
             /** @description Error */
             default: {

@@ -242,6 +242,7 @@ func (s *Server) register(api huma.API) {
 	s.registerDNSPresets(api)
 	s.registerNetwork(api)
 	s.registerIPInfo(api)
+	s.registerMCPInfo(api)
 }
 
 var errForbidden = errors.New("only the owner or an admin can do this")

@@ -101,12 +101,19 @@ func (p *cdpPage) emit(e contract.DevToolsEntry) {
 		return
 	}
 	live := p.sink.Watching() && e.Type != contract.DevToolsConsoleEntry
-	if !p.sink.Recording() && !live {
-		return
+	if e.Target == "" {
+		e.Target = p.target
 	}
-	e.Target = p.target
 	if e.T <= 0 {
 		e.T = p.sink.Clock()
+	}
+	if e.Type == contract.DevToolsConsoleEntry {
+		if kc, ok := p.sink.(interface{ KeepConsole(contract.DevToolsEntry) }); ok {
+			kc.KeepConsole(e)
+		}
+	}
+	if !p.sink.Recording() && !live {
+		return
 	}
 	if live {
 		p.sink.Live(liveLine(e))

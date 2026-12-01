@@ -80,7 +80,7 @@ export interface paths {
         /** @description The caller's access tokens in the users mode, newest first. Not reachable with an access token. */
         get: operations["listAccessTokens"];
         put?: never;
-        /** @description Issues an access token for clients without a browser (WebDriver, CI). It acts as the caller within its scopes: `api` for the portal API and the session proxy, `webdriver` for `/wd/`. 422 past 50 tokens. */
+        /** @description Issues an access token for clients without a browser (WebDriver, MCP, CI). It acts as the caller within its scopes: `api` for the portal API and the session proxy, `webdriver` for `/wd/`, `mcp` for `/api/v1/mcp` and DevTools handoff. 422 past 50 tokens. */
         post: operations["createAccessToken"];
         delete?: never;
         options?: never;
@@ -882,6 +882,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Whether the MCP server is enabled and which capabilities it permits. */
+        get: operations["getMCPInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -1595,7 +1612,7 @@ export interface components {
              */
             lastUsedAt?: string;
             name: string;
-            scopes: ("api" | "webdriver")[];
+            scopes: ("api" | "webdriver" | "mcp")[];
         };
         AccessTokenCreated: {
             /** @description the token itself, shown only in this response */
@@ -2899,6 +2916,11 @@ export interface components {
         LoginInputBody: {
             password: string;
         };
+        MCPInfo: {
+            allowEval: boolean;
+            allowFrida: boolean;
+            enabled: boolean;
+        };
         MITMMatch: {
             /** @description a host name, *.example.com for every name under it, or empty for any */
             host?: string;
@@ -3268,7 +3290,7 @@ export interface components {
              */
             expiresInDays: 0 | 30 | 90 | 365;
             name: string;
-            scopes: ("api" | "webdriver")[];
+            scopes: ("api" | "webdriver" | "mcp")[];
         };
         Overrides: {
             /**
@@ -6263,6 +6285,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoadRoute"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getMCPInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPInfo"];
                 };
             };
             /** @description Error */

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -34,7 +35,33 @@ func (a *Agent) UIHierarchy(ctx context.Context) (contract.UIHierarchy, error) {
 	if pkg, act, ferr := a.webdrv.focusedComponent(ctx); ferr == nil {
 		h.Package, h.Activity = pkg, act
 	}
-	return h, nil
+	return a.cacheUI(h), nil
+}
+
+func (a *Agent) uiSessionKey() string {
+	return cmp.Or(a.cfg.Session.ID, a.cfg.Package, "default")
+}
+
+func (a *Agent) cacheUI(h contract.UIHierarchy) contract.UIHierarchy {
+	a.uiMu.Lock()
+	defer a.uiMu.Unlock()
+	a.uiGen++
+	h.Generation = a.uiGen
+	if a.uiCache == nil {
+		a.uiCache = map[string]contract.UIHierarchy{}
+	}
+	if len(a.uiCache) > 8 {
+		clear(a.uiCache)
+	}
+	a.uiCache[a.uiSessionKey()] = h
+	return h
+}
+
+func (a *Agent) lastUI() (contract.UIHierarchy, bool) {
+	a.uiMu.Lock()
+	defer a.uiMu.Unlock()
+	h, ok := a.uiCache[a.uiSessionKey()]
+	return h, ok
 }
 
 func (w *WebDriver) nativeSource(ctx context.Context) (string, bool) {

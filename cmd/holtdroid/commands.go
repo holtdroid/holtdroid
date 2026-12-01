@@ -317,6 +317,7 @@ func devCmd() *cobra.Command {
 			cfg.AppData.Cache = true
 			cfg.Recordings.Enabled = true
 			cfg.Recordings.Quota = 2 << 30
+			cfg.MCP.Enabled = true
 			rt := defaultRuntime()
 			rt.telemetry.Metrics.Listen = metrics
 			aud, err := rt.auditLogger(cmd.Context(), "api")

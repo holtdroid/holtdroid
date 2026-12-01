@@ -6247,3 +6247,48 @@ before requesting encrypted streams still see `false`.
 on redroid (Android 11–16). Physical phones with a working DRM HAL pass through
 `native_setup` untouched. DRM-protected media playback remains unsupported on
 redroid.
+
+## 205. Progressive-discovery MCP server (`discover`, `inspect`, `act`) and agent skills
+
+**Context.** AI coding agents (Claude Code, Cursor, Codex, Antigravity) need
+to use Holtdroid devices across three distinct workflows: interactive Android
+and browser usage, app debugging (logcat, MITM traffic, DNS, Frida), and
+investigating app flows to write automated tests (logging in natively, finding
+stable Appium/Selenide selectors, transitioning into WebViews, preserving
+session state with `clear-webview`). The earlier Phase 4.8 draft proposed 10
+separate MCP tools (and originally considered wrapping 34+ mobile-mcp and
+25+ chrome-devtools-mcp tools), which floods context windows in clients that
+eagerly load every tool schema. Meanwhile, Phases 4.7, 4.11, 4.14 and 4.15
+already built access tokens, WebDriver/UiAutomator2, UI dumps, Inspector,
+recordings, MITM, DNS and Frida scripts.
+
+**Decision.** Implement a stateless Streamable HTTP MCP server at
+`/api/v1/mcp` using `github.com/modelcontextprotocol/go-sdk`, plus a local
+stdio proxy `holtdroid mcp`, with **three top-level tools** using progressive
+discovery:
+
+- `holtdroid_discover` (`readOnlyHint: true`): lists capability groups,
+  action schemas, and workflow playbooks on demand.
+- `holtdroid_inspect` (`readOnlyHint: true`): all read-only observations
+  (builds, sessions, compact UI trees, scaled JPEG screenshots, live Appium/Selenide
+  selector ranking via `ui.selectors`, WebView/Chrome targets and DOM,
+  filtered logcat/crash, WebView console/network, MITM flows, DNS log,
+  connections, device state, recordings/markers, scripts).
+- `holtdroid_act` (`readOnlyHint: false`): all mutations (launch/stop/install/extend,
+  batched UI steps with `observe=diff` and agent-side ref caching keyed by
+  session ID, app lifecycle including `clear-webview` and deep links, WebView
+  actions/eval, device/VPN/network/GPS/clipboard settings, MITM decryption &
+  rules, DNS rewrites, live Frida scripts, recording markers, and connect/DevTools
+  handoff).
+
+Authentication reuses the `users` mode's revocable access tokens (#197) with a
+dedicated `mcp` scope (plus connect client credentials for `holtdroid mcp`).
+Agent ergonomics ship alongside the server: concise MCP `Instructions`,
+built-in MCP `Prompts` and `Resources`, and an installable Agent Skill
+(`skills/holtdroid/`) installed via `holtdroid skill install` or the portal's
+Account/AI agents UI. This supersedes the draft in `design/mcp-draft.md`.
+
+**Consequences.** Tool definitions occupy ~500 tokens in every MCP client.
+Clients with tool-approval UIs can auto-approve `discover` and `inspect` while
+gating `act`. Adding a new agent capability later adds a documented sub-action
+without bloating every prompt with another top-level tool schema.

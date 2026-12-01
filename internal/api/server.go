@@ -380,6 +380,10 @@ func (s *Server) Handler() http.Handler {
 	if s.cfg.WebDriver.Enabled {
 		s.registerWebDriver(mux)
 	}
+	if s.cfg.MCP.Enabled {
+		mux.Handle("/api/v1/mcp", s.mcpHTTPHandler())
+		mux.HandleFunc("GET /api/v1/mcp/skill", serveMCPSkillBundle)
+	}
 
 	protected := s.auth.Middleware(tokenScopes(mux))
 	optional := s.auth.Optional(mux)

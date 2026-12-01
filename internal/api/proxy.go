@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -81,6 +82,12 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if (strings.HasPrefix(rel, "/devtools/") || strings.HasPrefix(rel, "/v1/devtools/")) && slices.Contains(who.Scopes, auth.ScopeMCP) && !slices.Contains(who.Scopes, auth.ScopeAPI) {
+		if _, _, err := s.ownedSession(r.Context(), providerName, id); err != nil {
+			http.Error(w, "only the session's owner or an admin may inspect its DevTools via MCP", http.StatusForbidden)
+			return
+		}
+	}
 	adb := rel == contract.AgentADBPath
 	if adb {
 		if err := s.allowBrowserADB(r, p, id, who); err != nil {
@@ -97,6 +104,8 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		s.activity.Mark(key)
+	} else if slices.Contains(who.Scopes, auth.ScopeMCP) {
 		s.activity.Mark(key)
 	}
 	proxyConnections.WithLabelValues(providerName).Inc()

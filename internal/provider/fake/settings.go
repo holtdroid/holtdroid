@@ -207,6 +207,7 @@ func (d *device) DeviceAction(_ context.Context, action contract.DeviceAction) e
 func (d *device) DeviceInput(_ context.Context, in contract.DeviceInput) error {
 	switch in.Kind {
 	case contract.InputTap, contract.InputLongPress, contract.InputSwipe, contract.InputText, contract.InputKey:
+		d.applyFakeInput(in)
 		return nil
 	default:
 		return fmt.Errorf("%w: unknown input kind %q", contract.ErrInvalid, in.Kind)
@@ -234,20 +235,7 @@ func (d *device) Screenshot(context.Context) ([]byte, error) {
 }
 
 func (d *device) UIHierarchy(context.Context) (contract.UIHierarchy, error) {
-	pkg := d.session().Package
-	return contract.UIHierarchy{
-		Package:  pkg,
-		Activity: ".LoginActivity",
-		Nodes: []contract.UINode{
-			{Parent: -1, Class: "android.widget.FrameLayout", Package: pkg, Enabled: true, W: 360, H: 780},
-			{Parent: 0, Class: "android.widget.LinearLayout", ResourceID: pkg + ":id/content", Package: pkg, Enabled: true, Y: 24, W: 360, H: 756},
-			{Parent: 1, Index: 0, Class: "android.widget.TextView", ResourceID: pkg + ":id/title", Text: "Welcome back", Package: pkg, Enabled: true, X: 24, Y: 80, W: 312, H: 40},
-			{Parent: 1, Index: 1, Class: "android.widget.EditText", ResourceID: pkg + ":id/email", Description: "Email address", Package: pkg, Clickable: true, Enabled: true, Focused: true, X: 24, Y: 160, W: 312, H: 48},
-			{Parent: 1, Index: 2, Class: "android.widget.EditText", ResourceID: pkg + ":id/password", Description: "Password", Package: pkg, Clickable: true, Enabled: true, Password: true, X: 24, Y: 224, W: 312, H: 48},
-			{Parent: 1, Index: 3, Class: "android.widget.Button", ResourceID: pkg + ":id/sign_in", Text: "Sign in", Description: "Sign in", Package: pkg, Clickable: true, Enabled: true, X: 24, Y: 296, W: 312, H: 48},
-			{Parent: 1, Index: 4, Class: "android.view.View", ResourceID: pkg + ":id/dot", Description: "Status dot", Package: pkg, Enabled: true, X: 170, Y: 380, W: 20, H: 20},
-		},
-	}, nil
+	return d.scriptedUI(), nil
 }
 
 func (d *device) SystemBars(context.Context) (contract.SystemBars, error) {

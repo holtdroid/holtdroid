@@ -4,12 +4,14 @@ Snapshot for whoever continues the work — human or agent. Update the
 "Where things stand" and "Next steps" sections whenever a phase moves; the
 rest changes rarely.
 
-_Last updated: 2026-11-24._
+_Last updated: 2026-12-01._
 
 ## Where things stand
 
 **Works today** (deployed at https://holtdroid.homelab.example, see "Maintainer's
 deployment"):
+
+- **MCP server & Agent Skill** (decision #204, checked through unit/integration tests and `fake` provider; live cluster check pending): stateless Streamable HTTP MCP endpoint at `/api/v1/mcp` (`holtdroid_discover`, `holtdroid_inspect`, `holtdroid_act`), `mcp` access-token scope, agent batch actions/logcat/CDP helpers + `/devtools/{socket}/json/{version,list}` & `/browser`, UI formatter/diff/selector engine (`internal/mcpfmt`), local stdio bridge `holtdroid mcp` / `holtdroid token` / `holtdroid skill install`, UI "AI agents (MCP)" card, and `skills/holtdroid/` + docs in EN/RU/UK.
 
 - Redesign foundation (decision #184): the token set for light and dark
   from the design boards, Inter and JetBrains Mono, restyled Button, Badge,

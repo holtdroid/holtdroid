@@ -1,0 +1,389 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/internal/auth"
+	"github.com/holtdroid/holtdroid/internal/provider/fake"
+)
+
+type bearerRT struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (b bearerRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	clone := r.Clone(r.Context())
+	clone.Header.Set("Authorization", "Bearer "+b.token)
+	base := b.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(clone)
+}
+
+func connectMCP(t *testing.T, url, token string) *mcp.ClientSession {
+	t.Helper()
+	hc := &http.Client{Transport: bearerRT{token: token}}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-agent", Version: "1.0.0"}, nil)
+	cs, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   url + "/api/v1/mcp",
+		HTTPClient: hc,
+	}, nil)
+	if err != nil {
+		t.Fatalf("mcp connect: %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+func mcpCallText(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("call %s: %v", name, err)
+	}
+	var out []string
+	for _, c := range res.Content {
+		if tc, ok := c.(*mcp.TextContent); ok {
+			out = append(out, tc.Text)
+		}
+	}
+	return strings.Join(out, "\n"), res.IsError
+}
+
+func TestMCPEnabledFlagAndAnonymousGuard(t *testing.T) {
+	hDisabled := newHarness(t, 1)
+	if rec := hDisabled.do(http.MethodPost, "/api/v1/mcp", "otter", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("disabled mcp HTTP status = %d, want 404", rec.Code)
+	}
+	info := decode[MCPInfo](t, hDisabled.do(http.MethodGet, "/api/v1/mcp/info", "otter", "", nil))
+	if info.Enabled {
+		t.Fatalf("expected mcp disabled: %+v", info)
+	}
+
+	hAnon := newHarnessWith(t, 1, func(c *Config) {
+		c.Auth.Mode = auth.ModeAnonymous
+		c.MCP.Enabled = true
+	})
+	rec := hAnon.do(http.MethodPost, "/api/v1/mcp", "", "", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous unauthenticated /api/v1/mcp = %d, want 401", rec.Code)
+	}
+}
+
+func TestMCPPlatformAndScopes(t *testing.T) {
+	h := newHarnessWith(t, 4, func(c *Config) {
+		c.PublicURL = usersOrigin
+		c.Auth.Mode = auth.ModeUsers
+		c.Auth.Users.AllowedDomains = []string{"example.com", "example.org"}
+		c.MCP.Enabled = true
+	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
+	link, _, err := h.srv.users.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := h.browser()
+	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
+		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	adaID := decode[AuthStatus](t, ada.do(http.MethodGet, "/api/v1/auth", nil)).Identity.User
+
+	inv := decode[InviteCreated](t, ada.do(http.MethodPost, "/api/v1/admin/invites", map[string]any{
+		"role": "user", "domains": []string{"example.org"}, "singleUse": true,
+	}))
+	bob := h.browser()
+	bob.expect(bob.register("/api/v1/auth/invites/"+token(inv.Link)+"/begin", "/api/v1/auth/invites/"+token(inv.Link)+"/finish",
+		map[string]string{"name": "Bob", "email": "bob@example.org"}), http.StatusOK)
+
+	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
+		"name": "claude-code", "scopes": []string{"mcp"}, "expiresInDays": 30,
+	})).Secret
+	bobMCPTok := decode[AccessTokenCreated](t, bob.do(http.MethodPost, tokensPath, map[string]any{
+		"name": "bob-mcp", "scopes": []string{"mcp"}, "expiresInDays": 30,
+	})).Secret
+	wdTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
+		"name": "wd-only", "scopes": []string{"webdriver"}, "expiresInDays": 30,
+	})).Secret
+
+	sessView := decode[SessionView](t, ada.do(http.MethodPost, "/api/v1/sessions", map[string]string{
+		"source": "local", "artifactId": encodeID("hello.apk"), "provider": "fake",
+	}))
+	h.waitReady(sessView.ID)
+	defer func() { _ = h.provider.Delete(context.Background(), sessView.ID) }()
+
+	srv := httptest.NewServer(h.handler)
+	t.Cleanup(srv.Close)
+
+	for _, tc := range []struct {
+		name, method, path, tok string
+		want                    int
+	}{
+		{"mcp cannot call /api/v1/sessions", http.MethodGet, "/api/v1/sessions", mcpTok, http.StatusForbidden},
+		{"mcp cannot call /api/v1/account", http.MethodGet, "/api/v1/account", mcpTok, http.StatusForbidden},
+		{"mcp cannot call adb", http.MethodGet, "/s/fake/" + sessView.ID + "/adb", mcpTok, http.StatusForbidden},
+		{"mcp cannot read stranger devtools", http.MethodGet, "/s/fake/" + sessView.ID + "/v1/devtools/targets", bobMCPTok, http.StatusForbidden},
+		{"mcp can read own devtools targets", http.MethodGet, "/s/fake/" + sessView.ID + "/v1/devtools/targets", mcpTok, http.StatusOK},
+		{"webdriver cannot hit mcp", http.MethodPost, "/api/v1/mcp", wdTok, http.StatusForbidden},
+	} {
+		r, _ := http.NewRequest(tc.method, srv.URL+tc.path, nil)
+		r.Header.Set("Authorization", "Bearer "+tc.tok)
+		resp, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, resp.StatusCode, tc.want)
+		}
+	}
+
+	csAda := connectMCP(t, srv.URL, mcpTok)
+	csBob := connectMCP(t, srv.URL, bobMCPTok)
+
+	tools, err := csAda.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools.Tools) != 3 {
+		t.Fatalf("expected 3 progressive discovery tools, got %d", len(tools.Tools))
+	}
+
+	disc, isErr := mcpCallText(t, csAda, "holtdroid_discover", map[string]any{})
+	if isErr || !strings.Contains(disc, "builds.list") || !strings.Contains(disc, "investigate-for-tests") {
+		t.Fatalf("unexpected discover output (err=%v): %s", isErr, disc)
+	}
+
+	pb, isErr := mcpCallText(t, csAda, "holtdroid_discover", map[string]any{"topic": "investigate-for-tests"})
+	if isErr || !strings.Contains(pb, "clear-webview") {
+		t.Fatalf("unexpected playbook (err=%v): %s", isErr, pb)
+	}
+
+	wrongTool, isErr := mcpCallText(t, csAda, "holtdroid_inspect", map[string]any{"action": "sessions.launch"})
+	if !isErr || !strings.Contains(wrongTool, "holtdroid_act") {
+		t.Fatalf("expected tool-routing hint (err=%v): %s", isErr, wrongTool)
+	}
+
+	builds, isErr := mcpCallText(t, csAda, "holtdroid_inspect", map[string]any{"action": "builds.list"})
+	if isErr || !strings.Contains(builds, "local/") {
+		t.Fatalf("builds.list failed (err=%v): %s", isErr, builds)
+	}
+
+	provs, isErr := mcpCallText(t, csAda, "holtdroid_inspect", map[string]any{"action": "providers.list"})
+	if isErr || !strings.Contains(provs, "fake") {
+		t.Fatalf("providers.list failed (err=%v): %s", isErr, provs)
+	}
+
+	if _, isErr := mcpCallText(t, csBob, "holtdroid_inspect", map[string]any{
+		"action": "sessions.status", "session": "fake/" + sessView.ID,
+	}); !isErr {
+		t.Fatal("expected Bob to be forbidden from Ada's session status")
+	}
+
+	launched, isErr := mcpCallText(t, csAda, "holtdroid_act", map[string]any{
+		"action": "sessions.launch",
+		"params": map[string]any{"build": "hello.apk", "wait": true, "timeoutSec": 10},
+	})
+	if isErr || !strings.Contains(launched, "state=ready") {
+		t.Fatalf("launch failed (err=%v): %s", isErr, launched)
+	}
+	handle, _, _ := strings.Cut(strings.TrimPrefix(launched, "session="), " ")
+
+	st, isErr := mcpCallText(t, csAda, "holtdroid_inspect", map[string]any{
+		"action": "sessions.status", "session": handle,
+	})
+	if isErr || !strings.Contains(st, "owner="+adaID) {
+		t.Fatalf("status failed (err=%v): %s", isErr, st)
+	}
+
+	stopped, isErr := mcpCallText(t, csAda, "holtdroid_act", map[string]any{
+		"action": "sessions.stop", "session": handle,
+	})
+	if isErr || !strings.Contains(stopped, "stopped "+handle) {
+		t.Fatalf("stop failed (err=%v): %s", isErr, stopped)
+	}
+
+	events, _ := h.srv.audit.Store().Query(audit.Query{Actions: []string{string(audit.MCPTool)}, Actor: adaID})
+	if len(events) < 3 {
+		t.Fatalf("expected >= 3 mcp.tool audit events, got %d", len(events))
+	}
+	_ = time.Second
+}
+
+func TestMCPCatalogCompleteness(t *testing.T) {
+	h := newHarness(t, 1)
+	mh := newMCPHandler(h.srv)
+	seen := map[string]bool{}
+	for _, spec := range mcpCatalog {
+		seen[spec.Tool+":"+spec.Name] = true
+		switch spec.Tool {
+		case "inspect":
+			if _, ok := mh.inspect[spec.Name]; !ok {
+				t.Errorf("catalog inspect action %q not registered", spec.Name)
+			}
+		case "act":
+			if _, ok := mh.act[spec.Name]; !ok {
+				t.Errorf("catalog act action %q not registered", spec.Name)
+			}
+		default:
+			t.Errorf("unknown catalog tool %q", spec.Tool)
+		}
+	}
+	for name := range mh.inspect {
+		if !seen["inspect:"+name] {
+			t.Errorf("registered inspect action %q missing from mcpCatalog", name)
+		}
+	}
+	for name := range mh.act {
+		if !seen["act:"+name] {
+			t.Errorf("registered act action %q missing from mcpCatalog", name)
+		}
+	}
+}
+
+func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
+	h := newHarnessWith(t, 2, func(c *Config) {
+		c.PublicURL = usersOrigin
+		c.Auth.Mode = auth.ModeHeader
+		c.MCP.Enabled = true
+		c.Recordings.Enabled = true
+	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
+
+	// Use ModeUsers so Bearer token works cleanly over httptest.
+	hu := newHarnessWith(t, 2, func(c *Config) {
+		c.PublicURL = usersOrigin
+		c.Auth.Mode = auth.ModeUsers
+		c.Auth.Users.AllowedDomains = []string{"example.com"}
+		c.MCP.Enabled = true
+		c.MCP.AllowEval = false
+		c.Recordings.Enabled = true
+		c.Recordings.Quota = 100 << 20
+	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
+	_ = h
+
+	link, _, err := hu.srv.users.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := hu.browser()
+	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
+		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
+		"name": "debug", "scopes": []string{"mcp"}, "expiresInDays": 30,
+	})).Secret
+
+	srv := httptest.NewServer(hu.handler)
+	t.Cleanup(srv.Close)
+	cs := connectMCP(t, srv.URL, mcpTok)
+
+	launched, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "sessions.launch",
+		"params": map[string]any{"build": "hello.apk", "wait": true, "timeoutSec": 10},
+	})
+	if isErr {
+		t.Fatalf("launch failed: %s", launched)
+	}
+	handle, _, _ := strings.Cut(strings.TrimPrefix(launched, "session="), " ")
+	defer func() {
+		_, _ = mcpCallText(t, cs, "holtdroid_act", map[string]any{"action": "sessions.stop", "session": handle})
+	}()
+
+	// 1. UI tree + selector ranking + batched login transition -> HomeActivity -> WebView
+	tree, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{"action": "ui.tree", "session": handle})
+	if isErr || !strings.Contains(tree, "[e5] btn id=sign_in") {
+		t.Fatalf("unexpected ui.tree (err=%v):\n%s", isErr, tree)
+	}
+	sel, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "ui.selectors", "session": handle, "params": map[string]any{"ref": "e5"},
+	})
+	if isErr || !strings.Contains(sel, "AppiumBy.id") {
+		t.Fatalf("unexpected ui.selectors (err=%v):\n%s", isErr, sel)
+	}
+	resAct, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "ui.run", "session": handle,
+		"params": map[string]any{
+			"steps": []any{
+				map[string]any{"type": "ada@example.com", "ref": "e3"},
+				map[string]any{"tap": "e5"},
+			},
+			"observe": "diff",
+		},
+	})
+	if isErr || !strings.Contains(resAct, ".HomeActivity") {
+		t.Fatalf("expected transition to HomeActivity (err=%v):\n%s", isErr, resAct)
+	}
+
+	// Shot returns ImageContent + text metadata.
+	shotRes, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "holtdroid_inspect", Arguments: map[string]any{"action": "ui.shot", "session": handle, "params": map[string]any{"maxSize": 320}},
+	})
+	if err != nil || shotRes.IsError || len(shotRes.Content) < 2 {
+		t.Fatalf("ui.shot failed: %+v, %v", shotRes, err)
+	}
+	if _, ok := shotRes.Content[0].(*mcp.ImageContent); !ok {
+		t.Fatalf("expected ImageContent first, got %T", shotRes.Content[0])
+	}
+
+	// 2. Web targets, DOM, run & eval gate (allowEval=false)
+	targets, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{"action": "web.targets", "session": handle})
+	if isErr || !strings.Contains(targets, "Checkout") {
+		t.Fatalf("web.targets (err=%v): %s", isErr, targets)
+	}
+	dom, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{"action": "web.dom", "session": handle})
+	if isErr || !strings.Contains(dom, "[w202] button \"Place Bet\"") {
+		t.Fatalf("web.dom (err=%v): %s", isErr, dom)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "web.run", "session": handle,
+		"params": map[string]any{"steps": []any{map[string]any{"eval": "document.title"}}},
+	}); !isErr || !strings.Contains(out, "disabled") {
+		t.Fatalf("expected allowEval=false block, got err=%v: %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "app.control", "session": handle, "params": map[string]any{"op": "clear-webview"},
+	}); isErr || !strings.Contains(out, "clear-webview") {
+		t.Fatalf("clear-webview failed (err=%v): %s", isErr, out)
+	}
+
+	// 3. Logs, MITM, DNS, Device, Connect devtools
+	for _, act := range []string{"logs.logcat", "logs.crash", "logs.console", "logs.network", "mitm.flows", "dns.log", "connections.log", "device.state"} {
+		if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{"action": act, "session": handle}); isErr {
+			t.Errorf("%s failed: %s", act, out)
+		}
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "device.set", "session": handle, "params": map[string]any{"location": "pl", "clipboard": "hello"},
+	}); isErr || !strings.Contains(out, "location=pl") {
+		t.Fatalf("device.set failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "connect.setup", "session": handle, "params": map[string]any{"need": "devtools"},
+	}); isErr || !strings.Contains(out, "chrome-devtools-mcp") {
+		t.Fatalf("connect.setup devtools failed (err=%v): %s", isErr, out)
+	}
+
+	// Prompts, Resources, and /api/v1/mcp/skill bundle.
+	prompts, err := cs.ListPrompts(context.Background(), nil)
+	if err != nil || len(prompts.Prompts) < 3 {
+		t.Fatalf("prompts = %+v, %v", prompts, err)
+	}
+	resources, err := cs.ListResources(context.Background(), nil)
+	if err != nil || len(resources.Resources) < 4 {
+		t.Fatalf("resources = %+v, %v", resources, err)
+	}
+	skillRes, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: "holtdroid://skill"})
+	if err != nil || len(skillRes.Contents) == 0 || !strings.Contains(skillRes.Contents[0].Text, "holtdroid_discover") {
+		t.Fatalf("read resource holtdroid://skill = %+v, %v", skillRes, err)
+	}
+	skillHTTP := ada.do(http.MethodGet, "/api/v1/mcp/skill?format=markdown", nil)
+	if skillHTTP.Code != http.StatusOK || !strings.Contains(skillHTTP.Body.String(), "investigate-for-tests") {
+		t.Fatalf("/api/v1/mcp/skill = %d %s", skillHTTP.Code, skillHTTP.Body.String())
+	}
+}

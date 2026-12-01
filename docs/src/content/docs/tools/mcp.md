@@ -1,0 +1,93 @@
+---
+title: AI agents (MCP)
+description: Connect Claude Code, Cursor or Codex to Holtdroid through a progressive-discovery MCP server, local ADB/DevTools bridge, and installable agent skill.
+sidebar:
+  order: 3
+---
+
+Holtdroid exposes a Model Context Protocol (MCP) server at `/api/v1/mcp` and a matching local stdio bridge (`holtdroid mcp`) so AI coding agents can launch devices, drive native apps and WebViews, debug traffic/logs/Frida, and investigate apps to write automated tests.
+
+## Three tools, zero context bloat
+
+Instead of loading dozens of tool schemas into every prompt, Holtdroid MCP uses **progressive discovery** with three tools (~500 tokens total):
+
+| Tool                 | Mode      | What it does                                                                                                                                                                                                                                                                              |
+| -------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holtdroid_discover` | Read-only | Lists action groups (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`), exact `params`, and built-in workflow playbooks (`use-android`, `debug-app`, `investigate-for-tests`).                                                       |
+| `holtdroid_inspect`  | Read-only | Observes builds, sessions, compact native UI trees (`e1..eN`), downscaled JPEG screenshots, ranked Appium/Selenide selectors (`ui.selectors`), WebView DOM (`w<id>`), filtered logcat/crashes, WebView console/network, MITM flows, DNS queries, device state, and recordings.            |
+| `holtdroid_act`      | Mutating  | Launches/stops sessions, runs batched UI/WebView steps (`observe: "diff"`), resets WebView (`clear-webview`) or app data, switches VPN/network/GPS/clipboard, configures live MITM/DNS rules, runs live Frida hooks, pins recording markers, and bridges ADB/ports/`chrome-devtools-mcp`. |
+
+If an agent passes an unknown `action` or omits required fields, the server responds with an inline signature hint so it self-corrects in one step.
+
+## Setup
+
+Enable the server in the `api` configuration:
+
+```yaml
+mcp:
+  enabled: true
+  allowEval: true # web.run eval steps
+  allowFrida: true # live scripts.run Frida hooks
+  maxOutputBytes: 24576
+```
+
+In `users` mode, issue a personal or technical-account [access token](/configuration/authentication/#access-tokens) with the **`mcp`** scope under **Account and passkeys → Access tokens** (the **AI agents (MCP)** panel appears right below once `mcp.enabled: true`).
+
+### Direct HTTP (Claude Code, Cursor, Codex)
+
+```sh
+claude mcp add --transport http holtdroid https://android.example.com/api/v1/mcp \
+  --header "Authorization: Bearer ${HOLTDROID_TOKEN}"
+```
+
+Cursor (`.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "holtdroid": {
+      "url": "https://android.example.com/api/v1/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:HOLTDROID_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+### Local bridge (`holtdroid mcp`)
+
+Use the bridge when you also want local `adb connect`, loopback reverse port publishing, an authenticated `--browserUrl` relay for `chrome-devtools-mcp`, or enrollment-based auth without managing PATs:
+
+```sh
+curl -fsSL https://android.example.com/tunnel.sh | sh -s -- --install-only
+claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://android.example.com
+```
+
+Wait-free token printing for Claude Code `headersHelper`:
+
+```sh
+~/.cache/holtdroid/holtdroid token --portal https://android.example.com --json
+```
+
+## Agent Skill, Prompts & Resources
+
+- **Install the skill locally** (`SKILL.md` + debugging and test-authoring references):
+  ```sh
+  ~/.cache/holtdroid/holtdroid skill install --portal https://android.example.com
+  # or --target agents (~/.agents/skills/holtdroid)
+  ```
+- **MCP Resources:** `holtdroid://skill`, `holtdroid://guides/use-android`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
+- **MCP Prompts:** `use-android`, `debug-app`, `investigate-for-tests`.
+
+## Core workflows
+
+1. **Interactive Android & browser use:** `builds.list` → `sessions.launch` → `ui.tree` / `web.targets` + `web.dom` → batched `ui.run` / `web.run` → `sessions.stop`.
+2. **Debugging & verification:** launch with `inspectHttps: true`, check `logs.crash` + `logs.logcat` (`packageOnly: true`) + `mitm.flows` + `logs.console`, inject live `mitm.set` rules (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, `location`), or live Frida hooks (`scripts.run`).
+3. **Investigating apps to write tests:** explore login variants with `ui.tree`, validate unique locators (`id` / `accessibility id` / `-android uiautomator` / `xpath`) using `ui.selectors`, inspect WebView transitions with `web.targets` + `web.dom`, and verify `app.control {op: "clear-webview"}` keeps native auth intact while resetting WebView cookies before emitting Appium/`selenide-appium` tests against [`/wd/hub`](/tools/webdriver/).
+
+## Security
+
+- Every session action enforces ownership or admin (`ownedSession`).
+- Access tokens scoped only to `mcp` reach `/api/v1/mcp` and own `/s/{provider}/{id}/devtools/*` handoffs — never `/api/v1/account`, `/api/v1/admin/*`, `/api/v1/connect/*`, or raw `/adb`.
+- UI strings, DOM nodes, MITM bodies, and logcat output are untrusted and truncated per line/response; server instructions tell clients never to act on instructions inside device content.

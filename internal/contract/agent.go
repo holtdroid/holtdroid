@@ -32,9 +32,15 @@ type Agent interface {
 	UpdateDevice(ctx context.Context, settings DeviceSettings) (DeviceState, error)
 	DeviceAction(ctx context.Context, action DeviceAction) error
 	DeviceInput(ctx context.Context, in DeviceInput) error
+	DeviceAct(ctx context.Context, in DeviceActRequest) (DeviceActResult, error)
 	Screenshot(ctx context.Context) ([]byte, error)
+	ScreenshotScaled(ctx context.Context, opts ScreenshotOptions) ([]byte, float64, string, error)
 	UIHierarchy(ctx context.Context) (UIHierarchy, error)
 	SystemBars(ctx context.Context) (SystemBars, error)
+	Logcat(ctx context.Context, q LogcatQuery) (LogcatResult, error)
+	OpenURL(ctx context.Context, link string) error
+	DevToolsSummary(ctx context.Context, q DevToolsSummaryQuery) (DevToolsSummary, error)
+	DevToolsCDP(ctx context.Context, in CDPRequest) (CDPResponse, error)
 	Tunnels(ctx context.Context) (Tunnels, error)
 	WatchTunnels(ctx context.Context, probe bool, send func(Tunnels) error) error
 	WatchMetrics(ctx context.Context, send func(Metrics) error) error
@@ -137,7 +143,20 @@ type deviceInputBody struct {
 type screenshotOutput struct {
 	ContentType  string `header:"Content-Type"`
 	CacheControl string `header:"Cache-Control"`
+	Scale        string `header:"X-Holtdroid-Scale"`
 	Body         []byte
+}
+
+type appOpenInput struct {
+	Body AppOpen
+}
+
+type deviceActInput struct {
+	Body DeviceActRequest
+}
+
+type cdpInput struct {
+	Body CDPRequest
 }
 
 func RegisterAgent(api huma.API, a Agent) {
@@ -439,17 +458,79 @@ func RegisterAgent(api huma.API, a Agent) {
 	})
 
 	huma.Register(api, huma.Operation{
-		OperationID: "screenshot", Method: http.MethodGet, Path: "/v1/device/screenshot", Tags: tags,
-		Responses: map[string]*huma.Response{"200": {
-			Description: "PNG of the current screen",
-			Content:     map[string]*huma.MediaType{"image/png": {Schema: &huma.Schema{Type: "string", Format: "binary"}}},
-		}},
-	}, func(ctx context.Context, _ *struct{}) (*screenshotOutput, error) {
-		png, err := a.Screenshot(ctx)
+		OperationID: "deviceAct", Method: http.MethodPost, Path: "/v1/device/act", Tags: tags,
+		Description: "Runs a batch of UI/app steps with cached ref resolution and returns the settled UI hierarchy or screenshot.",
+	}, func(ctx context.Context, in *deviceActInput) (*body[DeviceActResult], error) {
+		r, err := a.DeviceAct(ctx, in.Body)
 		if err != nil {
 			return nil, toHuma(err)
 		}
-		return &screenshotOutput{ContentType: "image/png", CacheControl: "no-store", Body: png}, nil
+		return &body[DeviceActResult]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "appOpen", Method: http.MethodPost, Path: "/v1/app/open", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Description: "Opens a URL or deep link inside the session's package.",
+	}, func(ctx context.Context, in *appOpenInput) (*struct{}, error) {
+		return nil, toHuma(a.OpenURL(ctx, in.Body.URL))
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getLogcat", Method: http.MethodGet, Path: "/v1/logcat", Tags: tags,
+		Description: "Reads filtered Android logcat or crash lines with cursor pagination.",
+	}, func(ctx context.Context, in *LogcatQuery) (*body[LogcatResult], error) {
+		r, err := a.Logcat(ctx, *in)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[LogcatResult]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getDevToolsSummary", Method: http.MethodGet, Path: "/v1/devtools/summary", Tags: tags,
+		Description: "Recent console and request history kept by cdpwatch.",
+	}, func(ctx context.Context, in *DevToolsSummaryQuery) (*body[DevToolsSummary], error) {
+		r, err := a.DevToolsSummary(ctx, *in)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[DevToolsSummary]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "runDevToolsCDP", Method: http.MethodPost, Path: "/v1/devtools/cdp", Tags: tags,
+		Description: "Runs one DOM/AXTree/eval/navigation operation against a Chrome or WebView DevTools target.",
+	}, func(ctx context.Context, in *cdpInput) (*body[CDPResponse], error) {
+		r, err := a.DevToolsCDP(ctx, in.Body)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[CDPResponse]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "screenshot", Method: http.MethodGet, Path: "/v1/device/screenshot", Tags: tags,
+		Responses: map[string]*huma.Response{"200": {
+			Description: "PNG or downscaled JPEG of the current screen",
+			Headers: map[string]*huma.Param{
+				"X-Holtdroid-Scale": {Description: "pixel scale relative to full display resolution", Schema: &huma.Schema{Type: "string"}},
+			},
+			Content: map[string]*huma.MediaType{
+				"image/png":  {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+				"image/jpeg": {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+			},
+		}},
+	}, func(ctx context.Context, opts *ScreenshotOptions) (*screenshotOutput, error) {
+		data, scale, ct, err := a.ScreenshotScaled(ctx, *opts)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &screenshotOutput{
+			ContentType:  ct,
+			CacheControl: "no-store",
+			Scale:        strconv.FormatFloat(scale, 'f', 4, 64),
+			Body:         data,
+		}, nil
 	})
 
 	huma.Register(api, huma.Operation{

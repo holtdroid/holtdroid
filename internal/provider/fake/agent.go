@@ -35,6 +35,8 @@ func (d *device) buildHandler() http.Handler {
 	mux.HandleFunc("GET "+contract.AgentMicrophonePath, d.serveMicrophone)
 	mux.HandleFunc("GET "+contract.AgentCameraPath, d.serveCamera)
 	mux.HandleFunc(contract.AgentWebDriverPath+"/", d.serveWebDriver)
+	mux.HandleFunc("GET /devtools/{socket}/json/version", d.serveDevToolsDiscovery)
+	mux.HandleFunc("GET /devtools/{socket}/json/list", d.serveDevToolsDiscovery)
 	mux.HandleFunc("GET /devtools-frontend/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_ = devtoolsPage.Execute(w, r.URL.Query().Get("wss"))
@@ -126,10 +128,19 @@ func (d *device) SetLocation(_ context.Context, location string) (contract.Netwo
 	return network(location), nil
 }
 
-func (d *device) App(context.Context, contract.AppAction) error {
+func (d *device) App(_ context.Context, action contract.AppAction) error {
 	d.update(func() {
 		d.targetGen++
 		d.appClosed = false
+		switch action {
+		case contract.AppClearData, contract.AppReinstall:
+			d.uiStage = "login"
+			d.uiEmail = ""
+			d.webURL = ""
+			d.webInput = ""
+		case contract.AppClearWebView:
+			d.webInput = ""
+		}
 	})
 	return nil
 }

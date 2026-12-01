@@ -111,6 +111,12 @@ config:
   #   enabled: true
   #   startTimeout: 5m
   #   chromeSource: chromium
+  # Model Context Protocol server for AI agents (/api/v1/mcp, docs: Tools → AI agents (MCP)).
+  # mcp:
+  #   enabled: true
+  #   allowEval: true
+  #   allowFrida: true
+  #   maxOutputBytes: 24576
   # memory: empty after every restart. sqlite: a file on the api data volume
   # (api.persistence), one replica only; with a replica it is restored from
   # S3 when the file is missing and streamed there continuously, so the data

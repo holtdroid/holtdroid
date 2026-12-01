@@ -32,6 +32,7 @@ import { formatRelative } from "@/lib/format"
 const scopeInfo: Record<AccessTokenScope, { label: string; description: string }> = {
   api: { label: "API", description: "The portal API and live sessions." },
   webdriver: { label: "WebDriver", description: "Selenium and Selenide tests through /wd/hub." },
+  mcp: { label: "MCP", description: "AI coding agents at /api/v1/mcp and DevTools handoff." },
 }
 
 const expiries: { days: NewAccessToken["expiresInDays"]; label: string }[] = [
