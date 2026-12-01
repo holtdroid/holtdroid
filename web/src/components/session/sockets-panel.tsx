@@ -10,11 +10,12 @@ import {
 } from "lucide-react"
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { type DevToolsEntry, type DevToolsSocket, type MarkerIcon, sessionBase } from "@/api/client"
+import { type DevToolsEntry, type DevToolsSocket, type MarkerIcon } from "@/api/client"
 import { useAddSessionMarker } from "@/api/queries"
 import { FrameSummary, frameMatches } from "@/components/recording/devtools-view"
 import { AtMoment, BodyView, type Clocks, ClocksContext, PlayheadContext } from "@/components/recording/json-view"
 import { MarkerBadge, markerIcons } from "@/components/recording/markers"
+import { useSessionBase, useSessionContext } from "@/components/session/session-context"
 import { useDevice } from "@/components/session/use-device"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { useEventSource } from "@/hooks/use-event-source"
@@ -48,6 +49,7 @@ export function SocketsPanel({
   /** devtools: the WebViews through CDP; mitm: the traffic proxy */
   source?: "devtools" | "mitm"
 }) {
+  const base = useSessionBase(provider, id)
   const [sockets, setSockets] = useState<Map<string, LiveSocket>>(() => new Map())
   const [paused, setPaused] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
@@ -59,7 +61,7 @@ export function SocketsPanel({
   const device = useDevice(provider, id)
   const now = useNow(1000)
 
-  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/${source}/live`, {
+  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${base}/v1/${source}/live`, {
     line: (e) => {
       if (e.seq) {
         if (e.seq <= lastSeq.current) return
@@ -310,8 +312,9 @@ function FrameTime({
   frame: LiveFrame
   socket: LiveSocket
 }) {
+  const { shared } = useSessionContext()
   const add = useAddSessionMarker()
-  const recorded = frame.rec !== undefined && frame.at !== undefined
+  const recorded = !shared && frame.rec !== undefined && frame.at !== undefined
   const mark = (icon: MarkerIcon) => {
     if (!recorded) return
     add.mutate(

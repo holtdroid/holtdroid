@@ -27,7 +27,6 @@ import { RecordingsPage } from "@/pages/recordings"
 import { SessionPage } from "@/pages/session"
 import { UsagePage, validateUsageSearch } from "@/pages/usage"
 import { UsersPage, validateUsersSearch } from "@/pages/users"
-import { WatchPage } from "@/pages/watch"
 
 const onUnauthorized = (error: Error) => {
   if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: ["auth"] })
@@ -86,7 +85,10 @@ const watchRoute = createRoute({
   path: "/watch/$token",
   component: function Watch() {
     const { token } = watchRoute.useParams()
-    return <WatchPage key={token} token={token} />
+    const auth = useAuth()
+    const page = <SessionPage key={`watch:${token}`} source={{ kind: "shared", token }} />
+    if (auth.data?.identity && !auth.data.identity.pending) return <AppShell>{page}</AppShell>
+    return <div className="h-dvh">{page}</div>
   },
 })
 
@@ -122,7 +124,7 @@ const sessionRoute = createRoute({
   path: "/session/$provider/$id",
   component: function Session() {
     const { provider, id } = sessionRoute.useParams()
-    return <SessionPage key={`${provider}/${id}`} provider={provider} id={id} />
+    return <SessionPage key={`${provider}/${id}`} source={{ kind: "own", provider, id }} />
   },
 })
 

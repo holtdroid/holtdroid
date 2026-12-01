@@ -87,13 +87,13 @@ Wait-free token printing for Claude Code `headersHelper`:
 2. **Debugging & verification:** launch with `inspectHttps: true`, check `logs.crash` + `logs.logcat` (`packageOnly: true`) + `mitm.flows` + `logs.console`, inject live `mitm.set` rules (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, `location`), or live Frida hooks (`scripts.run`).
 3. **Investigating apps to write tests:** explore login variants with `ui.tree`, validate unique locators (`id` / `accessibility id` / `-android uiautomator` / `xpath`) using `ui.selectors`, inspect WebView transitions with `web.targets` + `web.dom`, and verify `app.control {op: "clear-webview"}` keeps native auth intact while resetting WebView cookies before emitting Appium/`selenide-appium` tests against [`/wd/hub`](/tools/webdriver/).
 
-## Live screen watch links (`/watch/<token>`)
+## Live session share links (`/watch/<token>`)
 
-Both `sessions.launch` and `sessions.status` return a login-free, read-only `watchUrl` (also available via **Share live** in the session header or `POST /api/v1/sessions/{provider}/{id}/share`):
+Both `sessions.launch` and `sessions.status` return a login-free share link `watchUrl` (also available via **Share** in the session header or `POST /api/v1/sessions/{provider}/{id}/share`):
 
-- Opening `watchUrl` in a compact side window (`< 960px` wide) renders just the live phone screen with a dismissible **Widen window to see all tools** hint — ideal when pairing alongside a CLI agent.
-- Widening the window reveals read-only **Traffic**, **Logcat**, **WebViews**, and **Metrics** panels (and interactive `/session/...` views similarly switch cleanly between compact phone-only mode and the full workspace).
-- Video streams use scrcpy `?readonly=1` and proxy only allowlisted read-only `GET` endpoints until the session stops or expires.
+- Anyone with the link (including unauthenticated guests) can view and control the shared device using the exact same interactive session UI (`DeviceScreen`, DevTools, Inspector, MITM, DNS, Routes, Network).
+- Opening the session in a compact window (`< 960px` wide) renders just the phone screen with a dismissible **Widen window to see all tools** hint — ideal when pairing alongside a CLI agent; widening the window reveals all tools.
+- Account-scoped actions (`Stop`, `Extend`, personal recordings, SSH tunnels, S3 app builds/media) remain restricted to the signed-in owner.
 
 ## Security
 

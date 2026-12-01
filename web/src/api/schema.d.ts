@@ -1589,6 +1589,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watch/{token}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Marks a shared session active while a viewer interacts with it; needs no sign-in. */
+        post: operations["heartbeatWatchSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/{token}/ip-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description GeoIP lookup for a session opened through a live watch link; needs no sign-in. */
+        post: operations["lookupWatchIPInfo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webviews": {
         parameters: {
             query?: never;
@@ -4235,8 +4269,12 @@ export interface components {
              */
             role: "admin" | "user" | "";
         };
+        WatchHeartbeatInputBody: {
+            active: boolean;
+        };
         WatchSessionView: {
             capabilities?: components["schemas"]["SlotCapabilities"];
+            clipboard?: boolean;
             /** Format: date-time */
             createdAt: string;
             detail?: string;
@@ -4246,6 +4284,7 @@ export interface components {
             idleDeadline: string;
             label?: string;
             location?: string;
+            locations?: components["schemas"]["Location"][];
             package: string;
             provider: string;
             reason?: string;
@@ -8147,6 +8186,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WatchSessionView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    heartbeatWatchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchHeartbeatInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    lookupWatchIPInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IpInfoBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IPInfoList"];
                 };
             };
             /** @description Error */

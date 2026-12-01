@@ -15,6 +15,7 @@ import { ScriptsPanel } from "@/components/session/scripts-panel"
 import { PixelPerfectPanel } from "@/components/session/pixel-perfect/panel"
 import type { PixelPerfect } from "@/components/session/pixel-perfect/state"
 import { RoutesPanel } from "@/components/session/routes-panel"
+import { useSessionContext } from "@/components/session/session-context"
 import { SocketsPanel } from "@/components/session/sockets-panel"
 import { TerminalPanel } from "@/components/session/terminal-panel"
 import { useDNS } from "@/components/session/use-dns"
@@ -72,9 +73,11 @@ export function ToolTabs({
   devtools: boolean
   children: ReactNode
 }) {
+  const { shared } = useSessionContext()
   const [opened, setOpened] = useState(() => new Set([tab]))
   if (!opened.has(tab)) setOpened(new Set([...opened, tab]))
-  const pixelPerfect = useReferences().data?.enabled === true
+  const refs = useReferences(!shared)
+  const pixelPerfect = !shared && refs.data?.enabled === true
   const target = useMemo(
     () => ({
       package: session.package,
@@ -164,9 +167,11 @@ export function ToolTabs({
             </DropdownMenu>
           )}
         </div>
-        <TabsContent value="devtools" forceMount className={content}>
-          {children}
-        </TabsContent>
+        {available.devtools && (
+          <TabsContent value="devtools" forceMount className={content}>
+            {children}
+          </TabsContent>
+        )}
         {mounted("inspector") && (
           <TabsContent value="inspector" forceMount className={content}>
             <InspectorPanel provider={session.provider} id={session.id} />

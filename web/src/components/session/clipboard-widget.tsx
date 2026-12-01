@@ -10,9 +10,10 @@ import {
   DownloadIcon,
   type LucideIcon,
 } from "lucide-react"
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { toast } from "sonner"
-import { agentClient, type Clipboard, sessionBase, unwrap } from "@/api/client"
+import { type Clipboard, unwrap } from "@/api/client"
+import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import { Note, Row, Section, ShadeCard, ShadeHeader, ShadePanel, Tile, ShadeRoot } from "@/components/session/shade"
 import { useEventSource } from "@/hooks/use-event-source"
 import { download, stamp } from "@/lib/adb"
@@ -111,7 +112,8 @@ export function ClipboardWidget({ provider, id }: { provider: string; id: string
 }
 
 function useClipboardSync(provider: string, id: string, mode: ClipboardSync | null) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const last = useRef<string | null>(null)
   const pending = useRef<string | null>(null)
   const [blocked, setBlocked] = useState(false)
@@ -147,7 +149,7 @@ function useClipboardSync(provider: string, id: string, mode: ClipboardSync | nu
     )
   }
 
-  useEventSource<{ clip: Clipboard }>(fromDevice ? `${sessionBase(provider, id)}/v1/clipboard/events` : null, {
+  useEventSource<{ clip: Clipboard }>(fromDevice ? `${base}/v1/clipboard/events` : null, {
     clip: (c) => {
       if (c.text === last.current) return
       last.current = c.text

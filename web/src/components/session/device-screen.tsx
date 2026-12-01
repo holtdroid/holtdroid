@@ -1,10 +1,11 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { type Display, type Screen, sessionBase } from "@/api/client"
+import { type Display, type Screen } from "@/api/client"
 import type { AdbSession } from "@/components/session/adb-session"
 import { CutoutOverlay } from "@/components/session/cutout-overlay"
 import { displayURL, type LiveScreen, useDecodableCodecs } from "@/components/session/live-screen"
 import { AppClosed, AppCrashed, Connecting, Locked, Reconnecting, ScreenOff } from "@/components/session/screen-states"
+import { useSessionBase } from "@/components/session/session-context"
 import { StageToolbar, toolSize } from "@/components/session/stage-toolbar"
 import { useDevice, useRestartApp, useRunDeviceAction } from "@/components/session/use-device"
 import { useVibrationAlerts } from "@/components/session/vibration-alerts"
@@ -63,20 +64,22 @@ export function DeviceScreen({
   agentBase?: string
   readOnly?: boolean
 }) {
-  const base = agentBase ?? sessionBase(provider, id)
+  const ctxBase = useSessionBase(provider, id)
+  const base = agentBase ?? ctxBase
+  const isReadOnly = readOnly
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const supported = screenSupported()
   const prefs = useScreenPrefs()
   const codecs = useDecodableCodecs()
   const { bitRate } = prefs
-  const device = useDevice(provider, id, agentBase)
+  const device = useDevice(provider, id, base)
   const run = useRunDeviceAction(provider, id, live)
   const restart = useRestartApp(provider, id)
-  useVibrationAlerts(provider, id, !readOnly)
+  useVibrationAlerts(provider, id)
   const { maxSize, maxFps } = streamSettings(prefs, `${provider}/${id}`, device.data)
   const ready = !device.isPending
   const codec = pickCodec(prefs.codec, codecs)
-  const stream = `${base}/${codec}/${maxSize}/${maxFps}/${bitRate}/${readOnly ? "ro" : "rw"}`
+  const stream = `${base}/${codec}/${maxSize}/${maxFps}/${bitRate}/${isReadOnly ? "ro" : "rw"}`
   const [state, setState] = useState<{ stream: string; status: Status; since: number; framed: boolean }>({
     stream,
     status: "connecting",
@@ -109,12 +112,12 @@ export function DeviceScreen({
     const connect = async () => {
       let conn
       try {
-        conn = await openScreen(displayURL(provider, id, "scrcpy", agentBase), canvas, {
+        conn = await openScreen(displayURL(provider, id, "scrcpy", base), canvas, {
           codec,
           maxSize,
           maxFps,
           bitRate,
-          readOnly,
+          readOnly: isReadOnly,
         })
         if (stopped) {
           conn.close()
@@ -148,18 +151,18 @@ export function DeviceScreen({
       live.connection?.close()
       live.set(null)
     }
-  }, [provider, id, agentBase, readOnly, supported, ready, live, codec, maxSize, maxFps, bitRate, stream])
+  }, [provider, id, base, isReadOnly, supported, ready, live, codec, maxSize, maxFps, bitRate, stream])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || readOnly) return undefined
+    if (!canvas || isReadOnly) return undefined
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       live.connection?.control.wheel(e)
     }
     canvas.addEventListener("wheel", onWheel, { passive: false })
     return () => canvas.removeEventListener("wheel", onWheel)
-  }, [live, readOnly])
+  }, [live, isReadOnly])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -229,7 +232,7 @@ export function DeviceScreen({
   const ratio = videoRatio ?? (portrait ? portrait.width / portrait.height : 9 / 19.5)
   const corner = portrait?.radius ? portrait.radius / Math.min(screenDp(portrait).w, screenDp(portrait).h) : 0.07
   const across = ratio > 1
-  const inset = stageInset(across, readOnly)
+  const inset = stageInset(across, isReadOnly)
   const lost = status === "retrying" && state.framed
   const reopen = () => {
     setCrash(null)
@@ -245,11 +248,11 @@ export function DeviceScreen({
       <ScreenOff
         since={display.offAt}
         onWake={
-          readOnly ? undefined : () => (live.connection ? live.connection.control.backOrScreenOn() : run("unlock"))
+          isReadOnly ? undefined : () => (live.connection ? live.connection.control.backOrScreenOn() : run("unlock"))
         }
       />
     ) : display?.value.locked ? (
-      <Locked onUnlock={readOnly ? undefined : () => run("unlock")} />
+      <Locked onUnlock={isReadOnly ? undefined : () => run("unlock")} />
     ) : null
 
   const top = crash ? (
@@ -262,7 +265,7 @@ export function DeviceScreen({
       onDismiss={() => setCrash(null)}
     />
   ) : !appRunning && status === "live" ? (
-    <AppClosed label={label} reopening={restart.isPending} onReopen={readOnly ? undefined : reopen} />
+    <AppClosed label={label} reopening={restart.isPending} onReopen={isReadOnly ? undefined : reopen} />
   ) : null
 
   return (
@@ -280,20 +283,20 @@ export function DeviceScreen({
           >
             <canvas
               ref={canvasRef}
-              tabIndex={readOnly ? undefined : 0}
+              tabIndex={isReadOnly ? undefined : 0}
               aria-label="Device screen"
               className={cn(
                 "size-full object-contain transition-[filter,opacity] outline-none select-none",
-                !readOnly && "touch-none",
+                !isReadOnly && "touch-none",
                 lost && "pointer-events-none opacity-55 blur-[1.5px] grayscale",
               )}
-              onPointerDown={readOnly ? undefined : onPointerDown}
-              onPointerMove={readOnly ? undefined : onPointerMove}
-              onPointerUp={readOnly ? undefined : onPointerUp}
-              onPointerCancel={readOnly ? undefined : onPointerUp}
-              onKeyDown={readOnly ? undefined : (e) => onKey(e, true)}
-              onKeyUp={readOnly ? undefined : (e) => onKey(e, false)}
-              onBlur={readOnly ? undefined : () => live.connection?.control.releaseKeys()}
+              onPointerDown={isReadOnly ? undefined : onPointerDown}
+              onPointerMove={isReadOnly ? undefined : onPointerMove}
+              onPointerUp={isReadOnly ? undefined : onPointerUp}
+              onPointerCancel={isReadOnly ? undefined : onPointerUp}
+              onKeyDown={isReadOnly ? undefined : (e) => onKey(e, true)}
+              onKeyUp={isReadOnly ? undefined : (e) => onKey(e, false)}
+              onBlur={isReadOnly ? undefined : () => live.connection?.control.releaseKeys()}
               onContextMenu={(e) => e.preventDefault()}
             />
             {shape?.cutout && shape.cutout !== "none" && <CutoutOverlay canvasRef={canvasRef} screen={shape} />}
@@ -301,7 +304,7 @@ export function DeviceScreen({
             {bottom}
           </div>
         </div>
-        {!readOnly && <StageToolbar provider={provider} id={id} live={live} pkg={pkg} across={across} />}
+        {!isReadOnly && <StageToolbar provider={provider} id={id} live={live} pkg={pkg} across={across} />}
       </div>
     </div>
   )

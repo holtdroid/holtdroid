@@ -3,9 +3,9 @@ import { sessionBase } from "@/api/client"
 const fps = 15
 const maxWidth = 960
 
-export function cameraURL(provider: string, id: string) {
+export function cameraURL(provider: string, id: string, base?: string) {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws"
-  return `${scheme}://${window.location.host}${sessionBase(provider, id)}/camera/browser`
+  return `${scheme}://${window.location.host}${base ?? sessionBase(provider, id)}/camera/browser`
 }
 
 export type BrowserCamera = { stop: () => void }

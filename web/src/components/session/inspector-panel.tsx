@@ -17,7 +17,8 @@ import {
 } from "lucide-react"
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { agentClient, type DeviceInput, sessionBase, type UIHierarchy, type UINode, unwrap } from "@/api/client"
+import { type DeviceInput, type UIHierarchy, type UINode, unwrap } from "@/api/client"
+import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -93,11 +94,12 @@ export function InspectorPanel({ provider, id }: { provider: string; id: string 
   const blobUrlRef = useRef<string | null>(null)
   const refreshTimerRef = useRef<number | null>(null)
 
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
 
   const fetchSnapshot = useCallback(async (): Promise<Snapshot> => {
     const [shotResp, hierarchy] = await Promise.all([
-      fetch(`${sessionBase(provider, id)}/v1/device/screenshot`, { cache: "no-store" }),
+      fetch(`${base}/v1/device/screenshot`, { cache: "no-store" }),
       unwrap(client.GET("/v1/device/ui")),
     ])
     if (!shotResp.ok) {

@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AndroidKeyCode } from "@yume-chan/scrcpy"
-import { useMemo } from "react"
 import { toast } from "sonner"
-import { agentClient, type DeviceAction, type DeviceSettings, unwrap } from "@/api/client"
+import { type DeviceAction, type DeviceSettings, unwrap } from "@/api/client"
 import type { LiveScreen } from "@/components/session/live-screen"
+import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import { devicePoll } from "@/lib/network-conditions"
 import type { ScreenControl } from "@/lib/scrcpy"
 
@@ -22,8 +22,10 @@ export function deviceKey(provider: string, id: string, base?: string) {
   return ["device", base ?? provider, id]
 }
 
-export function useDevice(provider: string, id: string, base?: string) {
-  const client = useMemo(() => agentClient(provider, id, base), [provider, id, base])
+export function useDevice(provider: string, id: string, baseOverride?: string) {
+  const ctxBase = useSessionBase(provider, id)
+  const base = baseOverride ?? ctxBase
+  const client = useAgentClient(provider, id)
   return useQuery({
     queryKey: deviceKey(provider, id, base),
     queryFn: () => unwrap(client.GET("/v1/device")),
@@ -32,27 +34,29 @@ export function useDevice(provider: string, id: string, base?: string) {
 }
 
 export function useUpdateDevice(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: DeviceSettings) => unwrap(client.PATCH("/v1/device", { body })),
-    onSuccess: (state) => qc.setQueryData(deviceKey(provider, id), state),
+    onSuccess: (state) => qc.setQueryData(deviceKey(provider, id, base), state),
     onError: (e) => {
       toast.error("Could not change the device", { description: e.message })
-      void qc.invalidateQueries({ queryKey: deviceKey(provider, id) })
+      void qc.invalidateQueries({ queryKey: deviceKey(provider, id, base) })
     },
   })
 }
 
 export function useDeviceAction(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (action: DeviceAction) =>
       unwrap(client.POST("/v1/device/actions/{action}", { params: { path: { action } } })),
     onSuccess: (_, action) => {
       if (action === "rotate-left" || action === "rotate-right") {
-        void qc.invalidateQueries({ queryKey: deviceKey(provider, id) })
+        void qc.invalidateQueries({ queryKey: deviceKey(provider, id, base) })
       }
     },
     onError: (e) => toast.error("Device action failed", { description: e.message }),
@@ -60,7 +64,7 @@ export function useDeviceAction(provider: string, id: string) {
 }
 
 export function useRestartApp(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const client = useAgentClient(provider, id)
   return useMutation({
     mutationFn: () => unwrap(client.POST("/v1/app/{action}", { params: { path: { action: "restart" } } })),
     onSuccess: () => toast("Starting the app"),
@@ -78,14 +82,15 @@ export function useRunDeviceAction(provider: string, id: string, live: LiveScree
   }
 }
 
-export function networkKey(provider: string, id: string) {
-  return ["network", provider, id]
+export function networkKey(provider: string, id: string, base?: string) {
+  return ["network", base ?? provider, id]
 }
 
 export function useNetwork(provider: string, id: string, enabled = true) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   return useQuery({
-    queryKey: networkKey(provider, id),
+    queryKey: networkKey(provider, id, base),
     queryFn: () => unwrap(client.GET("/v1/network")),
     refetchInterval: 30_000,
     enabled,

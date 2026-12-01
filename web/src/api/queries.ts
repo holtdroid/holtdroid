@@ -212,11 +212,12 @@ export function useSaveNetworkBackends(pkg: string) {
   })
 }
 
-export function useProviders() {
+export function useProviders(enabled = true) {
   return useQuery({
     queryKey: keys.providers,
     queryFn: () => unwrap(api.GET("/api/v1/providers")),
     refetchInterval: 10_000,
+    enabled,
   })
 }
 
@@ -251,10 +252,11 @@ export function useRoadRoute(
   })
 }
 
-export function useSessions() {
+export function useSessions(enabled = true) {
   return useQuery({
     queryKey: keys.sessions,
     queryFn: () => unwrap(api.GET("/api/v1/sessions")),
+    enabled,
   })
 }
 
@@ -269,8 +271,8 @@ export function useSessionEvents() {
   })
 }
 
-export function useSession(provider: string, id: string) {
-  const sessions = useSessions()
+export function useSession(provider: string, id: string, enabled = true) {
+  const sessions = useSessions(enabled)
   const session = sessions.data?.items.find((s) => s.provider === provider && s.id === id)
   return { ...sessions, session }
 }
@@ -349,10 +351,11 @@ export function useShareSession() {
   })
 }
 
-export function useWatchSession(token: string) {
+export function useWatchSession(token: string, enabled = true) {
   return useQuery({
     queryKey: ["watch", token] as const,
     queryFn: () => unwrap(api.GET("/api/v1/watch/{token}", { params: { path: { token } } })),
+    enabled: enabled && token !== "",
     retry: false,
     refetchInterval: (q) => (q.state.error ? false : q.state.data?.state === "ready" ? 15_000 : 2500),
   })
@@ -378,11 +381,12 @@ export function useInstallBuild() {
   })
 }
 
-export function useAppData() {
+export function useAppData(enabled = true) {
   return useQuery({
     queryKey: keys.appData,
     queryFn: () => unwrap(api.GET("/api/v1/app-data")),
     staleTime: 30_000,
+    enabled,
   })
 }
 

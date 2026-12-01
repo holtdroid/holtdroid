@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react"
-import { type DevToolsEntry, sessionBase } from "@/api/client"
+import type { DevToolsEntry } from "@/api/client"
 import { CacheView } from "@/components/recording/cache-view"
 import { LiveToolbar } from "@/components/session/live-toolbar"
+import { useSessionBase } from "@/components/session/session-context"
 import { useEventSource } from "@/hooks/use-event-source"
 import { analyzeCache, type CacheRequest } from "@/lib/recording/cache"
 
@@ -20,6 +21,7 @@ export function CachePanel({
   id: string
   source?: "devtools" | "mitm"
 }) {
+  const base = useSessionBase(provider, id)
   const [requests, setRequests] = useState<Map<string, CacheRequest>>(() => new Map())
   const [paused, setPaused] = useState(false)
   const [picked, setPicked] = useState<string>()
@@ -42,7 +44,7 @@ export function CachePanel({
     })
   }
 
-  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/${source}/live`, {
+  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${base}/v1/${source}/live`, {
     line: (e) => {
       if (e.seq) {
         if (e.seq <= lastSeq.current) return

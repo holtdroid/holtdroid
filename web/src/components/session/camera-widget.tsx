@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CameraIcon, CameraOffIcon, type LucideIcon, TvIcon, WebcamIcon } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { agentClient, api, type Camera, type CameraSource, unwrap } from "@/api/client"
+import { api, type Camera, type CameraSource, unwrap } from "@/api/client"
 import { MediaLibrary } from "@/components/session/media-library"
+import { useAgentClient, useSessionBase, useSessionContext } from "@/components/session/session-context"
 import { Note, Row, Section, ShadeCard, ShadeHeader, ShadePanel, ShadeRoot } from "@/components/session/shade"
 import { type BrowserCamera, cameraURL, openBrowserCamera } from "@/lib/camera"
 
@@ -21,22 +22,26 @@ function summary(c: Camera, streaming: boolean) {
   return cards[c.source].label
 }
 
-function cameraKey(provider: string, id: string) {
-  return ["camera", provider, id]
+function cameraKey(provider: string, id: string, base?: string) {
+  return ["camera", base ?? provider, id]
 }
 
 export function CameraWidget({ provider, id }: { provider: string; id: string }) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const { shared } = useSessionContext()
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const qc = useQueryClient()
   const state = useQuery({
-    queryKey: cameraKey(provider, id),
+    queryKey: cameraKey(provider, id, base),
     queryFn: () => unwrap(client.GET("/v1/camera")),
     refetchInterval: 5_000,
   })
   const set = useMutation({
     mutationFn: (body: { source: Settable; mediaId?: string }) =>
-      unwrap(api.PUT("/api/v1/sessions/{provider}/{id}/camera", { params: { path: { provider, id } }, body })),
-    onSuccess: (c) => qc.setQueryData(cameraKey(provider, id), c),
+      shared
+        ? unwrap(client.PUT("/v1/camera", { body: { source: body.source } }))
+        : unwrap(api.PUT("/api/v1/sessions/{provider}/{id}/camera", { params: { path: { provider, id } }, body })),
+    onSuccess: (c) => qc.setQueryData(cameraKey(provider, id, base), c),
     onError: (e) => toast.error("Could not change the camera", { description: e.message }),
   })
   const browser = useRef<BrowserCamera | null>(null)
@@ -48,14 +53,14 @@ export function CameraWidget({ provider, id }: { provider: string; id: string })
   const startBrowser = async () => {
     setStarting(true)
     try {
-      browser.current = await openBrowserCamera(cameraURL(provider, id), (reason) => {
+      browser.current = await openBrowserCamera(cameraURL(provider, id, base), (reason) => {
         browser.current = null
         setStreaming(false)
         if (reason) toast.error("Your camera stopped reaching the device", { description: reason })
-        void qc.invalidateQueries({ queryKey: cameraKey(provider, id) })
+        void qc.invalidateQueries({ queryKey: cameraKey(provider, id, base) })
       })
       setStreaming(true)
-      void qc.invalidateQueries({ queryKey: cameraKey(provider, id) })
+      void qc.invalidateQueries({ queryKey: cameraKey(provider, id, base) })
     } catch (e) {
       toast.error("Could not use your camera", { description: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -111,15 +116,17 @@ export function CameraWidget({ provider, id }: { provider: string; id: string })
             {streaming ? "Apps see this browser's camera · click to stop" : "Apps see this browser's camera"}
           </Row>
         </Section>
-        <MediaLibrary
-          kinds={["image", "video"]}
-          accept="image/*,video/*"
-          add="Add an image or a video"
-          note="An image stays on screen, a video plays on repeat; QR codes and documents work best as images."
-          playing={c.source === "file" && !streaming ? c.mediaId : undefined}
-          pending={set.isPending && set.variables?.source === "file" ? set.variables.mediaId : undefined}
-          onPlay={(mediaId) => choose({ source: "file", mediaId })}
-        />
+        {!shared && (
+          <MediaLibrary
+            kinds={["image", "video"]}
+            accept="image/*,video/*"
+            add="Add an image or a video"
+            note="An image stays on screen, a video plays on repeat; QR codes and documents work best as images."
+            playing={c.source === "file" && !streaming ? c.mediaId : undefined}
+            pending={set.isPending && set.variables?.source === "file" ? set.variables.mediaId : undefined}
+            onPlay={(mediaId) => choose({ source: "file", mediaId })}
+          />
+        )}
         <Note>Nothing runs while no app has the camera open.</Note>
         {c.error && <Note>The last source stopped: {c.error}</Note>}
       </ShadePanel>

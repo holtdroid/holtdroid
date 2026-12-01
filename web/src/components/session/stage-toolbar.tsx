@@ -20,8 +20,9 @@ import {
 } from "lucide-react"
 import { type ComponentProps, useState } from "react"
 import { toast } from "sonner"
-import { type DeviceAction, sessionBase } from "@/api/client"
+import type { DeviceAction } from "@/api/client"
 import type { LiveScreen } from "@/components/session/live-screen"
+import { useSessionBase } from "@/components/session/session-context"
 import {
   deviceKey,
   useDevice,
@@ -174,13 +175,14 @@ function ShadeTool({ onClick, ...props }: ComponentProps<typeof ToolButton>) {
 }
 
 function useScreenshot(provider: string, id: string, live: LiveScreen, pkg: string) {
+  const base = useSessionBase(provider, id)
   const [shooting, setShooting] = useState(false)
   const take = async () => {
     setShooting(true)
     try {
       let blob = await live.connection?.snapshot()
       if (!blob) {
-        const resp = await fetch(`${sessionBase(provider, id)}/v1/device/screenshot`)
+        const resp = await fetch(`${base}/v1/device/screenshot`)
         if (!resp.ok) throw new Error(resp.statusText || `HTTP ${resp.status}`)
         blob = await resp.blob()
       }

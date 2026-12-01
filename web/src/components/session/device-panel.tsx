@@ -15,6 +15,7 @@ import { MicrophoneWidget } from "@/components/session/microphone-widget"
 import { NetworkWidget } from "@/components/session/network-widget"
 import { RecordingWidget } from "@/components/session/recording-widget"
 import { SectionTitle, ShadeFilter, ShadeFlag, ShadeModeContext } from "@/components/session/shade"
+import { useSessionContext } from "@/components/session/session-context"
 import { SSHWidget } from "@/components/session/ssh-widget"
 import { StreamWidget } from "@/components/session/stream-widget"
 import { TimeWidget } from "@/components/session/time-widget"
@@ -59,6 +60,7 @@ export function DevicePanel({
   adb: AdbSession | null
   onConditions?: () => void
 }) {
+  const { shared } = useSessionContext()
   const [group, setGroup] = useState<Group>("environment")
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState("")
@@ -93,14 +95,16 @@ export function DevicePanel({
         <StreamWidget provider={provider} id={id} live={live} />
         <MicrophoneWidget provider={provider} id={id} />
         <CameraWidget provider={provider} id={id} />
-        <RecordingWidget provider={provider} id={id} recording={recording} since={recordedAt} manage={manage} />
+        {!shared && (
+          <RecordingWidget provider={provider} id={id} recording={recording} since={recordedAt} manage={manage} />
+        )}
       </>
     ),
     app: (
       <>
         <AppWidget provider={provider} id={id} session={session} appRunning={appRunning} adb={adb} metrics={metrics} />
         <DeviceWidget session={session} adb={adb} metrics={metrics} />
-        <SSHWidget provider={provider} id={id} />
+        {!shared && <SSHWidget provider={provider} id={id} />}
       </>
     ),
   }

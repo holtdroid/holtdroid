@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import type { Adb } from "@yume-chan/adb"
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { api, sessionBase, unwrap } from "@/api/client"
+import { api, unwrap } from "@/api/client"
+import { useSessionBase } from "@/components/session/session-context"
 import { adbURL, connectAdb } from "@/lib/adb"
 import { LogcatStore } from "@/lib/logcat"
 
@@ -71,14 +72,20 @@ export class AdbSession {
   }
 }
 
-export function useADBInfo() {
-  return useQuery({ queryKey: ["adb-info"], queryFn: () => unwrap(api.GET("/api/v1/adb")), staleTime: Infinity })
+export function useADBInfo(enabled = true) {
+  return useQuery({
+    queryKey: ["adb-info"],
+    queryFn: () => unwrap(api.GET("/api/v1/adb")),
+    staleTime: Infinity,
+    enabled,
+  })
 }
 
 // useAdbSession connects once the device is first ready and keeps the
 // connection, and the logcat it collects, while the app restarts.
 export function useAdbSession(provider: string, id: string, pkg: string, enabled: boolean) {
-  const [session] = useState(() => new AdbSession(sessionBase(provider, id)))
+  const base = useSessionBase(provider, id)
+  const [session] = useState(() => new AdbSession(base))
   useEffect(() => {
     if (!enabled) return undefined
     void session.open(pkg)

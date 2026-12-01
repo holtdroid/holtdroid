@@ -1,31 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import {
-  agentClient,
   api,
   type DNSEvent,
   type DNSPreset,
   type DNSQuery,
   type DNSSettings,
   type DNSState,
-  sessionBase,
   unwrap,
 } from "@/api/client"
+import { useAgentClient, useSessionBase, useSessionContext } from "@/components/session/session-context"
 import { useEventSource } from "@/hooks/use-event-source"
 
 const maxQueries = 2000
 
-export function dnsKey(provider: string, id: string) {
-  return ["dns", provider, id]
+export function dnsKey(provider: string, id: string, base?: string) {
+  return ["dns", base ?? provider, id]
 }
 
 const presetsKey = ["dns-presets"]
 
 export function useDNS(provider: string, id: string, enabled = true) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   return useQuery({
-    queryKey: dnsKey(provider, id),
+    queryKey: dnsKey(provider, id, base),
     queryFn: () => unwrap(client.GET("/v1/dns")),
     staleTime: Infinity,
     enabled,
@@ -33,17 +33,18 @@ export function useDNS(provider: string, id: string, enabled = true) {
 }
 
 export function useSetDNS(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: DNSSettings) => unwrap(client.PUT("/v1/dns", { body })),
-    onSuccess: (state) => qc.setQueryData(dnsKey(provider, id), state),
+    onSuccess: (state) => qc.setQueryData(dnsKey(provider, id, base), state),
     onError: (e) => toast.error("Could not change the DNS rewrites", { description: e.message }),
   })
 }
 
 export function useFlushDNS(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const client = useAgentClient(provider, id)
   return useMutation({
     mutationFn: () => unwrap(client.POST("/v1/dns/flush")),
     onSuccess: () =>
@@ -56,14 +57,15 @@ export function useFlushDNS(provider: string, id: string) {
 
 /** The live DNS log; the agent resends what it keeps on every reconnect. */
 export function useDNSLog(provider: string, id: string, paused: boolean) {
+  const base = useSessionBase(provider, id)
   const [queries, setQueries] = useState<DNSQuery[]>([])
   const seen = useRef(new Set<string>())
   const qc = useQueryClient()
-  useEventSource<{ dns: DNSEvent }>(paused ? null : `${sessionBase(provider, id)}/v1/dns/events`, {
+  useEventSource<{ dns: DNSEvent }>(paused ? null : `${base}/v1/dns/events`, {
     dns: (e) => {
       if (e.settings) {
         const settings = e.settings
-        qc.setQueryData<DNSState>(dnsKey(provider, id), (s) => ({ available: true, ...s, settings }))
+        qc.setQueryData<DNSState>(dnsKey(provider, id, base), (s) => ({ available: true, ...s, settings }))
       }
       const q = e.query
       if (!q) return
@@ -77,10 +79,12 @@ export function useDNSLog(provider: string, id: string, paused: boolean) {
 }
 
 export function useDNSPresets() {
+  const { shared } = useSessionContext()
   return useQuery({
     queryKey: presetsKey,
     queryFn: () => unwrap(api.GET("/api/v1/dns-presets")),
     staleTime: 30_000,
+    enabled: !shared,
   })
 }
 

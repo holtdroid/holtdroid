@@ -1,14 +1,16 @@
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
-import { agentClient, api, type Connection, type IPInfo, sessionBase, unwrap } from "@/api/client"
+import { api, type Connection, type IPInfo, unwrap } from "@/api/client"
+import { useAgentClient, useSessionBase, useSessionContext } from "@/components/session/session-context"
 import { useEventSource } from "@/hooks/use-event-source"
 
 const maxConnections = 3000
 
 export function useConnectionsState(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   return useQuery({
-    queryKey: ["connections", provider, id],
+    queryKey: ["connections", base, provider, id],
     queryFn: () => unwrap(client.GET("/v1/connections")),
     staleTime: Infinity,
   })
@@ -16,8 +18,9 @@ export function useConnectionsState(provider: string, id: string) {
 
 /** The device's connections, the latest line of each; the agent resends what it keeps on every reconnect. */
 export function useConnectionsLog(provider: string, id: string, enabled: boolean) {
+  const base = useSessionBase(provider, id)
   const [conns, setConns] = useState<Map<string, Connection>>(() => new Map())
-  useEventSource<{ connection: Connection }>(enabled ? `${sessionBase(provider, id)}/v1/connections/events` : null, {
+  useEventSource<{ connection: Connection }>(enabled ? `${base}/v1/connections/events` : null, {
     connection: (c) =>
       setConns((prev) => {
         const next = new Map(prev)
@@ -45,9 +48,11 @@ async function flush(b: Batch) {
   const body = { addresses }
   let list: { database?: string; addresses: IPInfo[] | null } = { addresses: [] }
   try {
-    list = b.scope
-      ? await unwrap(api.POST("/api/v1/shared/{token}/ip-info", { params: { path: { token: b.scope } }, body }))
-      : await unwrap(api.POST("/api/v1/ip-info", { body }))
+    list = b.scope.startsWith("watch:")
+      ? await unwrap(api.POST("/api/v1/watch/{token}/ip-info", { params: { path: { token: b.scope.slice(6) } }, body }))
+      : b.scope
+        ? await unwrap(api.POST("/api/v1/shared/{token}/ip-info", { params: { path: { token: b.scope } }, body }))
+        : await unwrap(api.POST("/api/v1/ip-info", { body }))
   } catch {
     list = { addresses: [] }
   }
@@ -78,7 +83,8 @@ export type Geo = { info: Map<string, IPInfo>; database?: string }
 
 /** Where addresses are, looked up in batches and kept for the page's life; share is a recording's share token. */
 export function useIPInfo(addresses: string[], share?: string): Geo {
-  const scope = share ?? ""
+  const { watchToken } = useSessionContext()
+  const scope = share ?? (watchToken ? `watch:${watchToken}` : "")
   return useQueries({
     queries: addresses.map((a) => ({
       queryKey: ["ip-info", scope, a],

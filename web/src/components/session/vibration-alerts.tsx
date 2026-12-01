@@ -1,16 +1,18 @@
 import { VibrateIcon } from "lucide-react"
 import { toast } from "sonner"
-import { sessionBase, type Vibration } from "@/api/client"
+import type { Vibration } from "@/api/client"
+import { useSessionBase } from "@/components/session/session-context"
 import { useEventSource } from "@/hooks/use-event-source"
 import { useUserActivation } from "@/hooks/use-user-activation"
 import { getScreenPrefs, setScreenPrefs, useScreenPrefs } from "@/lib/screen-prefs"
 import { buzz } from "@/lib/vibration"
 
 export function useVibrationAlerts(provider: string, id: string, enabled = true) {
+  const base = useSessionBase(provider, id)
   const { audio } = useScreenPrefs()
   const activated = useUserActivation()
   const audible = audio && activated
-  useEventSource<{ vibration: Vibration }>(enabled ? `${sessionBase(provider, id)}/v1/vibrations` : null, {
+  useEventSource<{ vibration: Vibration }>(enabled ? `${base}/v1/vibrations` : null, {
     vibration: (v) => {
       if (audible && getScreenPrefs().vibrationSound) buzz(v.durationMs)
       showVibration(v, audible)

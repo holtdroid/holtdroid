@@ -14,6 +14,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import type { DNSPreset, DNSRewrite, DNSSettings } from "@/api/client"
 import { LookupTable, type LookupRow } from "@/components/session/dns-lookups"
+import { useSessionContext } from "@/components/session/session-context"
 import { useNetwork } from "@/components/session/use-device"
 import { useIPInfo } from "@/components/session/use-routes"
 import { answerAddresses } from "@/lib/routes"
@@ -95,6 +96,7 @@ type Loaded = { id: string; name: string }
  * to other addresses, a TTL limit and saved sets of rewrites.
  */
 export function DNSPanel({ provider, id }: { provider: string; id: string }) {
+  const { shared } = useSessionContext()
   const [view, setView] = useState<"queries" | "rewrites">("queries")
   const [paused, setPaused] = useState(false)
   const [needle, setNeedle] = useState("")
@@ -195,20 +197,22 @@ export function DNSPanel({ provider, id }: { provider: string; id: string }) {
               <PlusIcon />
               Add rewrite
             </Button>
-            <SetsMenu
-              settings={settings}
-              loaded={loaded}
-              onLoad={(p, how) =>
-                apply(
-                  how === "replace" ? p.settings : { rewrites: mergeRewrites(rewrites, p.settings.rewrites) },
-                  () => {
-                    setLoaded({ id: p.id, name: p.name })
-                    toast.success(how === "replace" ? `Loaded “${p.name}”` : `Added “${p.name}” to the rewrites`)
-                  },
-                )
-              }
-              onSaved={(p) => setLoaded({ id: p.id, name: p.name })}
-            />
+            {!shared && (
+              <SetsMenu
+                settings={settings}
+                loaded={loaded}
+                onLoad={(p, how) =>
+                  apply(
+                    how === "replace" ? p.settings : { rewrites: mergeRewrites(rewrites, p.settings.rewrites) },
+                    () => {
+                      setLoaded({ id: p.id, name: p.name })
+                      toast.success(how === "replace" ? `Loaded “${p.name}”` : `Added “${p.name}” to the rewrites`)
+                    },
+                  )
+                }
+                onSaved={(p) => setLoaded({ id: p.id, name: p.name })}
+              />
+            )}
             {loaded && <span className="shrink-0 truncate text-muted-foreground">from “{loaded.name}”</span>}
           </>
         )}

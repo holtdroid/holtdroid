@@ -1,11 +1,12 @@
 import { DownloadIcon, ShieldCheckIcon } from "lucide-react"
 import { useMemo, useRef, useState } from "react"
-import { type DevToolsEntry, sessionBase } from "@/api/client"
+import { type DevToolsEntry } from "@/api/client"
 import { Chip, NetworkView } from "@/components/recording/devtools-view"
 import { type Clocks, ClocksContext, PlayheadContext } from "@/components/recording/json-view"
 import { CachePanel } from "@/components/session/cache-panel"
 import { HttpsLimits } from "@/components/session/https-limits"
 import { LiveToolbar } from "@/components/session/live-toolbar"
+import { useSessionBase } from "@/components/session/session-context"
 import { SocketsPanel } from "@/components/session/sockets-panel"
 import { useDevice } from "@/components/session/use-device"
 import { useMITM, useMITMFlow, useSetMITM } from "@/components/session/use-mitm"
@@ -44,12 +45,12 @@ function savedView(): View {
  * as tunnels until Decrypt HTTPS installs the session's CA.
  */
 export function MITMPanel({ provider, id }: { provider: string; id: string }) {
+  const base = useSessionBase(provider, id)
   const [view, setView] = useState<View>(savedView)
   const [opened, setOpened] = useState(() => new Set([view]))
   if (!opened.has(view)) setOpened(new Set([...opened, view]))
   const state = useMITM(provider, id).data
   const set = useSetMITM(provider, id)
-  const base = sessionBase(provider, id)
   const inspect = set.isPending ? set.variables : !!state?.inspectHttps
   const pick = (v: View) => {
     setView(v)
@@ -117,6 +118,7 @@ export function MITMPanel({ provider, id }: { provider: string; id: string }) {
 }
 
 function MITMRequests({ provider, id }: { provider: string; id: string }) {
+  const agentBase = useSessionBase(provider, id)
   const [lines, setLines] = useState<DevToolsEntry[]>([])
   const [paused, setPaused] = useState(false)
   const [picked, setPicked] = useState<string>()
@@ -144,7 +146,7 @@ function MITMRequests({ provider, id }: { provider: string; id: string }) {
     [startedAt, offset, zone],
   )
 
-  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${sessionBase(provider, id)}/v1/mitm/live`, {
+  useEventSource<{ line: DevToolsEntry }>(paused ? null : `${agentBase}/v1/mitm/live`, {
     line: (e) => {
       if (e.seq) {
         if (e.seq <= lastSeq.current) return

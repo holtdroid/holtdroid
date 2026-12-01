@@ -55,15 +55,21 @@ func TestSessionWatchShareAndReadOnlyProxy(t *testing.T) {
 		}
 	}
 
-	// Read-only agent paths work without login; mutating / ADB paths are rejected.
+	// Interactive device endpoints work without login via the session share token; SSH tunnels are rejected.
 	if r := h.do(http.MethodGet, "/api/v1/watch/"+share.Token+"/agent/v1/device", "", "", nil); r.Code != http.StatusOK {
 		t.Fatalf("watch device state = %d %s", r.Code, r.Body.String())
 	}
-	if r := h.do(http.MethodPost, "/api/v1/watch/"+share.Token+"/agent/v1/clipboard", "", "", map[string]string{"text": "hi"}); r.Code != http.StatusForbidden {
-		t.Fatalf("watch post clipboard = %d, want 403", r.Code)
+	if r := h.do(http.MethodPost, "/api/v1/watch/"+share.Token+"/ip-info", "", "", map[string]any{"addresses": []string{"10.1.2.3"}}); r.Code != http.StatusOK {
+		t.Fatalf("watch ip-info = %d %s", r.Code, r.Body.String())
 	}
-	if r := h.do(http.MethodGet, "/api/v1/watch/"+share.Token+"/agent/adb", "", "", nil); r.Code != http.StatusForbidden {
-		t.Fatalf("watch adb = %d, want 403", r.Code)
+	if r := h.do(http.MethodPost, "/api/v1/watch/"+share.Token+"/heartbeat", "", "", map[string]any{"active": true}); r.Code != http.StatusNoContent {
+		t.Fatalf("watch heartbeat = %d %s", r.Code, r.Body.String())
+	}
+	if r := h.do(http.MethodPost, "/api/v1/watch/"+share.Token+"/agent/v1/clipboard", "", "", map[string]string{"text": "hi"}); r.Code != http.StatusNoContent && r.Code != http.StatusOK {
+		t.Fatalf("watch post clipboard = %d %s", r.Code, r.Body.String())
+	}
+	if r := h.do(http.MethodGet, "/api/v1/watch/"+share.Token+"/agent/v1/tunnels", "", "", nil); r.Code != http.StatusForbidden {
+		t.Fatalf("watch tunnels = %d, want 403", r.Code)
 	}
 	if r := h.do(http.MethodGet, "/api/v1/watch/bad-token", "", "", nil); r.Code != http.StatusNotFound {
 		t.Fatalf("bad token = %d, want 404", r.Code)

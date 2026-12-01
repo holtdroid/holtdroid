@@ -36,4 +36,4 @@ claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://an
 
 Вбудовані MCP-ресурси (`holtdroid://skill`, `holtdroid://guides/...`) та промпти (`use-android`, `debug-app`, `investigate-for-tests`) описують повсякденне використання Android/браузера, налагодження через `logcat`/MITM/Frida та дослідження переходів Native → WebView (`ui.selectors`, `clear-webview`) для написання тестів під [`/wd/hub`](/uk/tools/webdriver/).
 
-`sessions.launch`, `sessions.status` і кнопка **Share live** у сесії також повертають read-only посилання `watchUrl` (`/watch/<token>`) без входу в портал: у вузькому вікні (`< 960px`) показується лише екран телефону з ненав'язливою підказкою розширити вікно для перегляду всіх інструментів.
+`sessions.launch`, `sessions.status` і кнопка **Share** у сесії повертають посилання `watchUrl` (`/watch/<token>`), яке відкриває звичайну інтерактивну сторінку сесії для будь-кого, включно з гостями без входу в портал: у вузькому вікні (`< 960px`) показується лише екран телефону з ненав'язливою підказкою розширити вікно, а на широкому екрані — усі інструменти сесії.

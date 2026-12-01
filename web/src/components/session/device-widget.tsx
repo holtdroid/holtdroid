@@ -17,10 +17,11 @@ import {
 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { agentClient, type Metrics, type SessionView, sessionBase, unwrap } from "@/api/client"
+import { type Metrics, type SessionView, unwrap } from "@/api/client"
 import { type AdbSession, useAdbStatus } from "@/components/session/adb-session"
 import { AdbNotice, WithAdb } from "@/components/session/app-widget"
 import { bytesPair, cpuLevel, MetricTile, percent } from "@/components/session/load"
+import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import {
   InfoList,
   Note,
@@ -161,14 +162,15 @@ function DeviceDetails({ adb, session, logcat }: { adb: Adb; session: SessionVie
 }
 
 function BugReports({ adb, session, logcat }: { adb: Adb; session: SessionView; logcat: LogcatStore }) {
+  const base = useSessionBase(session.provider, session.id)
+  const agent = useAgentClient(session.provider, session.id)
   const [progress, setProgress] = useState<number | null>(null)
   const name = `${session.package}-${stamp()}`
 
   const bundle = useMutation({
     mutationFn: async () => {
-      const agent = agentClient(session.provider, session.id)
       const [screenshot, device, props, pkg, webview] = await Promise.all([
-        fetch(`${sessionBase(session.provider, session.id)}/v1/device/screenshot`)
+        fetch(`${base}/v1/device/screenshot`)
           .then((r) => (r.ok ? r.arrayBuffer() : undefined))
           .catch(() => undefined),
         settle(unwrap(agent.GET("/v1/device")).then((d) => JSON.stringify(d, null, 2))),

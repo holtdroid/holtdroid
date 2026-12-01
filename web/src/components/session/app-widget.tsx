@@ -15,11 +15,12 @@ import {
   RotateCcwIcon,
   ShieldIcon,
 } from "lucide-react"
-import { type ReactNode, useMemo } from "react"
+import { type ReactNode } from "react"
 import { toast } from "sonner"
-import { agentClient, type Metrics, type SessionView, unwrap } from "@/api/client"
+import { type Metrics, type SessionView, unwrap } from "@/api/client"
 import { useAppData, useSaveAppData } from "@/api/queries"
 import { type AdbSession, useAdbStatus } from "@/components/session/adb-session"
+import { useAgentClient, useSessionContext } from "@/components/session/session-context"
 import { cpuLevel, MetricTile, percent, ProcessList, sum } from "@/components/session/load"
 import {
   Chips,
@@ -131,14 +132,15 @@ function AppActions({
   appRunning: boolean
   adbSession: AdbSession | null
 }) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const { shared } = useSessionContext()
+  const client = useAgentClient(provider, id)
   const pkg = session.package
   const action = useMutation({
     mutationFn: (a: AppAction) => unwrap(client.POST("/v1/app/{action}", { params: { path: { action: a } } })),
     onSuccess: (_, a) => toast(actionToast(a, appRunning)),
     onError: (e) => toast.error("Action failed", { description: e.message }),
   })
-  const appData = useAppData()
+  const appData = useAppData(!shared)
   const save = useSaveAppData()
   const busy = action.isPending
 

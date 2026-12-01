@@ -28,6 +28,8 @@ type WatchSessionView struct {
 	VersionName  string                     `json:"versionName,omitempty"`
 	IconURL      string                     `json:"iconUrl,omitempty"`
 	Location     string                     `json:"location,omitempty"`
+	Locations    []contract.Location        `json:"locations,omitempty"`
+	Clipboard    bool                       `json:"clipboard,omitempty"`
 	WebView      string                     `json:"webview,omitempty"`
 	State        contract.SessionState      `json:"state" enum:"provisioning,booting,installing,restoring,instrumenting,ready,stopping,failed"`
 	Reason       string                     `json:"reason,omitempty"`
@@ -42,23 +44,20 @@ type watchTokenPath struct {
 	Token string `path:"token"`
 }
 
-var watchAllowedPaths = map[string]bool{
-	"/display/scrcpy":      true,
-	"/v1/state":            true,
-	"/v1/status":           true,
-	"/v1/screen":           true,
-	"/v1/device":           true,
-	"/v1/metrics":          true,
-	"/v1/logcat":           true,
-	"/v1/devtools/targets": true,
-	"/v1/devtools/summary": true,
-	"/v1/mitm":             true,
-	"/v1/mitm/flows":       true,
-	"/v1/mitm/live":        true,
-	"/v1/dns":              true,
-	"/v1/dns/events":       true,
-	"/v1/connections":      true,
-	"/v1/connections/log":  true,
+type watchIPInfoInput struct {
+	Token string `path:"token"`
+	Body  ipInfoBody
+}
+
+type watchHeartbeatInput struct {
+	Token string `path:"token"`
+	Body  struct {
+		Active bool `json:"active"`
+	}
+}
+
+func watchPathBlocked(rel string) bool {
+	return rel == "/v1/tunnels" || strings.HasPrefix(rel, "/v1/tunnels/")
 }
 
 func (s *Server) sessionWatchShare(ctx context.Context, prov, id string) (SessionShare, error) {
@@ -120,13 +119,19 @@ func (s *Server) registerWatch(api huma.API) {
 		var caps *contract.SlotCapabilities
 		if v.Capabilities != nil {
 			cp := *v.Capabilities
-			cp.ADB = false
+			cp.ADB = cp.ADB && s.cfg.ADB.Browser && !s.cfg.ADB.OwnerOnly
 			cp.Shell = false
 			caps = &cp
 		}
 		icon := ""
 		if v.IconURL != "" {
 			icon = "/api/v1/watch/" + in.Token + "/icon"
+		}
+		var locs []contract.Location
+		var clip bool
+		if pc, err := p.Capabilities(ctx); err == nil {
+			locs = pc.Locations
+			clip = pc.Clipboard
 		}
 		return &out[WatchSessionView]{WatchSessionView{
 			Provider:     v.Provider,
@@ -137,6 +142,8 @@ func (s *Server) registerWatch(api huma.API) {
 			VersionName:  v.VersionName,
 			IconURL:      icon,
 			Location:     v.Location,
+			Locations:    locs,
+			Clipboard:    clip,
 			WebView:      v.WebView,
 			State:        v.State,
 			Reason:       v.Reason,
@@ -146,6 +153,41 @@ func (s *Server) registerWatch(api huma.API) {
 			TTLDeadline:  v.TTLDeadline,
 			Capabilities: caps,
 		}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "lookupWatchIPInfo", Method: http.MethodPost, Path: "/api/v1/watch/{token}/ip-info", Tags: tags,
+		Description: "GeoIP lookup for a session opened through a live watch link; needs no sign-in.",
+	}, func(ctx context.Context, in *watchIPInfoInput) (*out[IPInfoList], error) {
+		prov, id, err := s.auth.VerifySessionShare(in.Token)
+		if err != nil {
+			return nil, huma.Error404NotFound("share link is invalid or expired")
+		}
+		p, err := s.provider(prov)
+		if err != nil {
+			return nil, httpError(err)
+		}
+		if _, err := p.Get(ctx, id); err != nil {
+			return nil, httpError(err)
+		}
+		return &out[IPInfoList]{s.ipInfo(in.Body.Addresses)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "heartbeatWatchSession", Method: http.MethodPost, Path: "/api/v1/watch/{token}/heartbeat", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Description: "Marks a shared session active while a viewer interacts with it; needs no sign-in.",
+	}, func(ctx context.Context, in *watchHeartbeatInput) (*struct{}, error) {
+		prov, id, err := s.auth.VerifySessionShare(in.Token)
+		if err != nil {
+			return nil, huma.Error404NotFound("share link is invalid or expired")
+		}
+		if _, err := s.provider(prov); err != nil {
+			return nil, httpError(err)
+		}
+		if in.Body.Active {
+			s.activity.Mark(sessionKey{prov, id})
+		}
+		return nil, nil
 	})
 }
 
@@ -183,10 +225,6 @@ func (s *Server) serveWatchIcon(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) serveWatchAgent(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "watch links are read-only", http.StatusForbidden)
-		return
-	}
 	token := r.PathValue("token")
 	prov, id, err := s.auth.VerifySessionShare(token)
 	if err != nil {
@@ -200,11 +238,20 @@ func (s *Server) serveWatchAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	prefix := "/api/v1/watch/" + token + "/agent"
 	rel := path.Clean(strings.TrimPrefix(r.URL.Path, prefix))
-	if !watchAllowedPaths[rel] {
+	if watchPathBlocked(rel) {
 		http.Error(w, "not available in watch view", http.StatusForbidden)
 		return
 	}
-	target, err := s.agents.get(r.Context(), sessionKey{prov, id}, p)
+	adb := rel == contract.AgentADBPath
+	if adb && (!s.cfg.ADB.Browser || s.cfg.ADB.OwnerOnly) {
+		http.Error(w, "browser ADB is restricted on watch links", http.StatusForbidden)
+		return
+	}
+	key := sessionKey{prov, id}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		s.activity.Mark(key)
+	}
+	target, err := s.agents.get(r.Context(), key, p)
 	switch {
 	case errors.Is(err, contract.ErrNotFound):
 		http.NotFound(w, r)
@@ -216,11 +263,9 @@ func (s *Server) serveWatchAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.reverseProxyAgent(w, r, prov, id, target, prefix, false, "", nil, func(outReq *http.Request) {
-		if rel == "/display/scrcpy" {
-			q := outReq.URL.Query()
-			q.Set("readonly", "1")
-			outReq.URL.RawQuery = q.Encode()
-		}
-	})
+	ev := s.proxyAudit(r, rel)
+	if ev != nil {
+		ev.Provider, ev.Session = prov, id
+	}
+	s.reverseProxyAgent(w, r, prov, id, target, prefix, adb, "watch:"+id, ev, nil)
 }

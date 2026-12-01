@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query"
 import { BugIcon, Loader2Icon, RefreshCwIcon, RotateCwIcon, Settings2Icon } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { agentClient, type DevToolsTarget, sessionBase, unwrap } from "@/api/client"
+import { type DevToolsTarget, unwrap } from "@/api/client"
 import { CopyButton } from "@/components/copy-button"
+import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import { Button } from "@/components/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
@@ -40,19 +41,18 @@ function pick(items: DevToolsTarget[], chosen: DevToolsTarget | null) {
 
 const wsScheme = () => (window.location.protocol === "https:" ? "wss" : "ws")
 
-function cdpSocket(provider: string, id: string, t: DevToolsTarget) {
-  return targetSocket(sessionBase(provider, id), t).replace(/^wss?:\/\//, "")
+function cdpSocket(base: string, t: DevToolsTarget) {
+  return targetSocket(base, t).replace(/^wss?:\/\//, "")
 }
 
-export function devtoolsURL(provider: string, id: string, t: DevToolsTarget) {
-  const base = sessionBase(provider, id)
-  return `${base}/devtools-frontend/@${encodeURIComponent(t.frontendRev)}/inspector.html?${wsScheme()}=${cdpSocket(provider, id, t)}`
+export function devtoolsURL(base: string, t: DevToolsTarget) {
+  return `${base}/devtools-frontend/@${encodeURIComponent(t.frontendRev)}/inspector.html?${wsScheme()}=${cdpSocket(base, t)}`
 }
 
 type FrontendStatus = { state: "warming" | "ready" | "incomplete"; files: number; failed: number }
 
-async function fetchFrontendStatus(provider: string, id: string, rev: string): Promise<FrontendStatus> {
-  const res = await fetch(`${sessionBase(provider, id)}/devtools-frontend/@${encodeURIComponent(rev)}`)
+async function fetchFrontendStatus(base: string, rev: string): Promise<FrontendStatus> {
+  const res = await fetch(`${base}/devtools-frontend/@${encodeURIComponent(rev)}`)
   if (!res.ok) throw new Error(res.statusText)
   return (await res.json()) as FrontendStatus
 }
@@ -70,9 +70,10 @@ export function DevToolsPanel({
   frameRef: (frame: HTMLIFrameElement | null) => void
   debuggableOnly?: boolean
 }) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const targets = useQuery({
-    queryKey: ["targets", provider, id],
+    queryKey: ["targets", base, provider, id],
     queryFn: () => unwrap(client.GET("/v1/devtools/targets")),
     refetchInterval: 2_000,
   })
@@ -106,8 +107,8 @@ export function DevToolsPanel({
   const selectedKey = selected ? key(selected) : null
   const rev = selected?.frontendRev ?? ""
   const frontend = useQuery({
-    queryKey: ["devtools-frontend", provider, id, rev],
-    queryFn: () => fetchFrontendStatus(provider, id, rev),
+    queryKey: ["devtools-frontend", base, provider, id, rev],
+    queryFn: () => fetchFrontendStatus(base, rev),
     enabled: rev !== "",
     refetchInterval: (q) => (q.state.data?.state === "warming" ? 2_000 : false),
   })
@@ -229,7 +230,7 @@ export function DevToolsPanel({
           <UrlBar
             key={key(selected)}
             target={selected}
-            socketURL={targetSocket(sessionBase(provider, id), selected)}
+            socketURL={targetSocket(base, selected)}
             onNavigated={() => void targets.refetch()}
           />
         )}
@@ -283,7 +284,7 @@ export function DevToolsPanel({
           key={`${key(selected)}/${reloads}`}
           ref={attachFrame}
           title="Chrome DevTools"
-          src={devtoolsURL(provider, id, selected)}
+          src={devtoolsURL(base, selected)}
           className="min-h-0 w-full flex-1 bg-white"
         />
       ) : (

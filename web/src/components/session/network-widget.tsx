@@ -13,10 +13,10 @@ import {
   WifiOffIcon,
   type LucideIcon,
 } from "lucide-react"
-import { useMemo } from "react"
 import { toast } from "sonner"
-import { agentClient, type DeviceSettings, type DeviceState, type Location, type Metrics, unwrap } from "@/api/client"
+import { type DeviceSettings, type DeviceState, type Location, type Metrics, unwrap } from "@/api/client"
 import { byteRate } from "@/components/session/metrics"
+import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import { networkKey, useDevice, useNetwork, useUpdateDevice } from "@/components/session/use-device"
 import { Note, SectionTitle, ShadeCard, ShadeHeader, ShadePanel, ShadeRoot, Tile } from "@/components/session/shade"
 import { Button } from "@/components/ui/button"
@@ -309,12 +309,13 @@ function Exit({
   country?: string
   ip?: string
 }) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+  const base = useSessionBase(provider, id)
+  const client = useAgentClient(provider, id)
   const qc = useQueryClient()
   const change = useMutation({
     mutationFn: (location: string) => unwrap(client.PUT("/v1/network/location", { body: { location } })),
     onSuccess: (n) => {
-      qc.setQueryData(networkKey(provider, id), n)
+      qc.setQueryData(networkKey(provider, id, base), n)
       rememberLocation(provider, n.location)
       toast.success(`Now browsing from ${n.country || n.location}`, { description: n.externalIp })
     },

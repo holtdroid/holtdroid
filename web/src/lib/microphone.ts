@@ -38,9 +38,9 @@ class HoltdroidMic extends AudioWorkletProcessor {
 registerProcessor("holtdroid-mic", HoltdroidMic)
 `
 
-export function microphoneURL(provider: string, id: string) {
+export function microphoneURL(provider: string, id: string, base?: string) {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws"
-  return `${scheme}://${window.location.host}${sessionBase(provider, id)}/microphone/browser`
+  return `${scheme}://${window.location.host}${base ?? sessionBase(provider, id)}/microphone/browser`
 }
 
 export type BrowserMicrophone = { stop: () => void }

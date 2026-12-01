@@ -4,7 +4,7 @@ import { api } from "@/api/client"
 const INTERVAL = 30_000
 const EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const
 
-export function useActivityHeartbeat(provider: string, id: string) {
+export function useActivityHeartbeat(provider: string, id: string, watchToken?: string) {
   const lastInput = useRef(0)
   const lastSent = useRef(0)
 
@@ -19,6 +19,13 @@ export function useActivityHeartbeat(provider: string, id: string) {
       if (document.visibilityState !== "visible") return
       const active = lastInput.current > lastSent.current
       lastSent.current = Date.now()
+      if (watchToken) {
+        void api.POST("/api/v1/watch/{token}/heartbeat", {
+          params: { path: { token: watchToken } },
+          body: { active },
+        })
+        return
+      }
       void api.POST("/api/v1/sessions/{provider}/{id}/heartbeat", {
         params: { path: { provider, id } },
         body: { active },
@@ -29,7 +36,7 @@ export function useActivityHeartbeat(provider: string, id: string) {
       window.clearInterval(timer)
       for (const e of EVENTS) window.removeEventListener(e, mark)
     }
-  }, [provider, id, mark])
+  }, [provider, id, watchToken, mark])
 
   return useCallback(
     (frame: HTMLIFrameElement | null) => {
