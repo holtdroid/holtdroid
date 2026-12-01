@@ -216,14 +216,28 @@ export function MCPCard({ token, onClearToken }: { token?: string; onClearToken?
           )}
 
           <Tabs defaultValue="claude-code" className="gap-3">
-            <TabsList className="h-auto w-full flex-wrap justify-start">
-              <TabsTrigger value="claude-code">Claude Code</TabsTrigger>
-              <TabsTrigger value="cursor">Cursor</TabsTrigger>
-              <TabsTrigger value="codex">Codex</TabsTrigger>
-              <TabsTrigger value="antigravity">Antigravity / Gemini</TabsTrigger>
-              <TabsTrigger value="vscode">VS Code / Copilot</TabsTrigger>
-              <TabsTrigger value="windsurf">Windsurf / Cline</TabsTrigger>
-              <TabsTrigger value="claude-desktop">Claude Desktop</TabsTrigger>
+            <TabsList className="w-full flex-wrap justify-start gap-1 p-1 group-data-horizontal/tabs:h-auto">
+              <TabsTrigger value="claude-code" className="h-7 flex-none px-2.5">
+                Claude Code
+              </TabsTrigger>
+              <TabsTrigger value="cursor" className="h-7 flex-none px-2.5">
+                Cursor
+              </TabsTrigger>
+              <TabsTrigger value="codex" className="h-7 flex-none px-2.5">
+                Codex
+              </TabsTrigger>
+              <TabsTrigger value="antigravity" className="h-7 flex-none px-2.5">
+                Antigravity / Gemini
+              </TabsTrigger>
+              <TabsTrigger value="vscode" className="h-7 flex-none px-2.5">
+                VS Code / Copilot
+              </TabsTrigger>
+              <TabsTrigger value="windsurf" className="h-7 flex-none px-2.5">
+                Windsurf / Cline
+              </TabsTrigger>
+              <TabsTrigger value="claude-desktop" className="h-7 flex-none px-2.5">
+                Claude Desktop
+              </TabsTrigger>
             </TabsList>
 
             <TabsContent value="claude-code" className="grid gap-3">
