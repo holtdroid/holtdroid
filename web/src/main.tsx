@@ -27,6 +27,7 @@ import { RecordingsPage } from "@/pages/recordings"
 import { SessionPage } from "@/pages/session"
 import { UsagePage, validateUsageSearch } from "@/pages/usage"
 import { UsersPage, validateUsersSearch } from "@/pages/users"
+import { WatchPage } from "@/pages/watch"
 
 const onUnauthorized = (error: Error) => {
   if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: ["auth"] })
@@ -77,6 +78,15 @@ const inviteRoute = createRoute({
   component: function Invite() {
     const { token } = inviteRoute.useParams()
     return <InvitePage key={token} token={token} />
+  },
+})
+
+const watchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/watch/$token",
+  component: function Watch() {
+    const { token } = watchRoute.useParams()
+    return <WatchPage key={token} token={token} />
   },
 })
 
@@ -231,6 +241,7 @@ const router = createRouter({
     sharedRoute,
     openRoute,
     inviteRoute,
+    watchRoute,
   ]),
 })
 

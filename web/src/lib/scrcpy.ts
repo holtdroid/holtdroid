@@ -92,15 +92,17 @@ export function openSocket(url: string) {
   return { ws, opened, closed }
 }
 
-type StreamOptions = Pick<ScreenPrefs, "codec" | "maxFps" | "bitRate"> & { maxSize: number }
+type StreamOptions = Pick<ScreenPrefs, "codec" | "maxFps" | "bitRate"> & { maxSize: number; readOnly?: boolean }
 
 function screenQuery(prefs: StreamOptions) {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     codec: prefs.codec,
     maxSize: String(prefs.maxSize),
     maxFps: String(prefs.maxFps),
     bitRate: String(prefs.bitRate),
-  }).toString()
+  })
+  if (prefs.readOnly) params.set("readonly", "1")
+  return params.toString()
 }
 
 export async function openScreen(
@@ -109,7 +111,11 @@ export async function openScreen(
   prefs: StreamOptions,
 ): Promise<ScreenConnection> {
   const { ws, opened, closed } = openSocket(`${url}?${screenQuery(prefs)}`)
-  const options = new ScrcpyOptions3_3_3({ ...serverOptions, videoCodec: prefs.codec })
+  const options = new ScrcpyOptions3_3_3({
+    ...serverOptions,
+    control: !prefs.readOnly,
+    videoCodec: prefs.codec,
+  })
   let parsed
   try {
     await opened

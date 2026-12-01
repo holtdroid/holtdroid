@@ -217,3 +217,41 @@ func TestSafePicture(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionShare(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for _, mode := range []string{ModePassword, ModeHeader, ModeNone} {
+		a := newAuth(t, func(c *Config) { c.Mode = mode })
+		a.now = func() time.Time { return now }
+
+		tok, exp, err := a.SignSessionShare("fake", "sess-1", 15*time.Minute)
+		if err != nil {
+			t.Fatalf("%s sign: %v", mode, err)
+		}
+		if !exp.Equal(now.Add(15 * time.Minute)) {
+			t.Fatalf("%s exp = %v", mode, exp)
+		}
+		prov, id, err := a.VerifySessionShare(tok)
+		if err != nil || prov != "fake" || id != "sess-1" {
+			t.Fatalf("%s verify = (%q, %q, %v)", mode, prov, id, err)
+		}
+
+		if _, _, err := a.VerifySessionShare(tok + "tamper"); err == nil {
+			t.Fatalf("%s accepted tampered token", mode)
+		}
+
+		// Session cookies cannot pass VerifySessionShare and vice versa.
+		c, err := a.SessionCookie(Identity{User: "otter"})
+		if err == nil {
+			if _, _, err := a.VerifySessionShare(c.Value); err == nil {
+				t.Fatalf("%s accepted session cookie as share token", mode)
+			}
+		}
+
+		now = now.Add(16 * time.Minute)
+		if _, _, err := a.VerifySessionShare(tok); err == nil {
+			t.Fatalf("%s accepted expired token", mode)
+		}
+		now = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	}
+}

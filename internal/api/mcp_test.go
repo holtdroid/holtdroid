@@ -198,7 +198,7 @@ func TestMCPPlatformAndScopes(t *testing.T) {
 		"action": "sessions.launch",
 		"params": map[string]any{"build": "hello.apk", "wait": true, "timeoutSec": 10},
 	})
-	if isErr || !strings.Contains(launched, "state=ready") {
+	if isErr || !strings.Contains(launched, "state=ready") || !strings.Contains(launched, "watchUrl=") {
 		t.Fatalf("launch failed (err=%v): %s", isErr, launched)
 	}
 	handle, _, _ := strings.Cut(strings.TrimPrefix(launched, "session="), " ")
@@ -206,8 +206,22 @@ func TestMCPPlatformAndScopes(t *testing.T) {
 	st, isErr := mcpCallText(t, csAda, "holtdroid_inspect", map[string]any{
 		"action": "sessions.status", "session": handle,
 	})
-	if isErr || !strings.Contains(st, "owner="+adaID) {
+	if isErr || !strings.Contains(st, "owner="+adaID) || !strings.Contains(st, "watchUrl=") {
 		t.Fatalf("status failed (err=%v): %s", isErr, st)
+	}
+	_, watchLine, _ := strings.Cut(st, "watchUrl=")
+	watchURL, _, _ := strings.Cut(watchLine, "\n")
+	_, watchTok, ok := strings.Cut(watchURL, "/watch/")
+	if !ok || watchTok == "" {
+		t.Fatalf("unexpected watchUrl %q", watchURL)
+	}
+	resp, err := http.Get(srv.URL + "/api/v1/watch/" + watchTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("watchUrl %q failed unauthenticated: %d", watchURL, resp.StatusCode)
 	}
 
 	stopped, isErr := mcpCallText(t, csAda, "holtdroid_act", map[string]any{

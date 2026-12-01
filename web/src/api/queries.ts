@@ -340,6 +340,24 @@ export function useExtendSession() {
   })
 }
 
+export function useShareSession() {
+  return useMutation({
+    mutationFn: (s: Pick<SessionView, "provider" | "id">) =>
+      unwrap(
+        api.POST("/api/v1/sessions/{provider}/{id}/share", { params: { path: { provider: s.provider, id: s.id } } }),
+      ),
+  })
+}
+
+export function useWatchSession(token: string) {
+  return useQuery({
+    queryKey: ["watch", token] as const,
+    queryFn: () => unwrap(api.GET("/api/v1/watch/{token}", { params: { path: { token } } })),
+    retry: false,
+    refetchInterval: (q) => (q.state.error ? false : q.state.data?.state === "ready" ? 15_000 : 2500),
+  })
+}
+
 export function canManage(me: { user: string; admin: boolean } | undefined, s: SessionView) {
   return !!me && (me.admin || me.user === s.owner)
 }

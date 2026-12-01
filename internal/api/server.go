@@ -362,6 +362,8 @@ func (s *Server) Handler() http.Handler {
 	telemetry.Instrument(api, "ui")
 	s.register(api)
 	mux.Handle("/s/{provider}/{id}/", http.HandlerFunc(s.proxy))
+	mux.Handle("/api/v1/watch/{token}/agent/", http.HandlerFunc(s.serveWatchAgent))
+	mux.HandleFunc("GET /api/v1/watch/{token}/icon", s.serveWatchIcon)
 	mux.Handle("/api/v1/auth/oidc/", s.auth.OIDCHandler())
 	mux.HandleFunc("GET "+mapTilesPath+"{path...}", s.serveMapTile)
 	mux.HandleFunc("GET /tunnel.sh", s.serveTunnelScript)
@@ -392,7 +394,7 @@ func (s *Server) Handler() http.Handler {
 		switch {
 		case p == "/healthz":
 			w.WriteHeader(http.StatusOK)
-		case strings.HasPrefix(p, "/api/v1/auth"), strings.HasPrefix(p, "/api/openapi"), strings.HasPrefix(p, "/api/v1/shared/"),
+		case strings.HasPrefix(p, "/api/v1/auth"), strings.HasPrefix(p, "/api/openapi"), strings.HasPrefix(p, "/api/v1/shared/"), strings.HasPrefix(p, "/api/v1/watch/"),
 			p == "/api/v1/connect/enroll", p == "/api/v1/connect/refresh",
 			strings.HasPrefix(p, "/api/docs"), strings.HasPrefix(p, "/api/schemas"):
 			optional.ServeHTTP(w, r)

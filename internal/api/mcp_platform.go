@@ -238,6 +238,9 @@ func (m *mcpHandler) inspectSessionStatus(ctx context.Context, prov, id string, 
 	if u := m.s.sessionPortalURL(prov, id); u != "" {
 		fmt.Fprintf(&b, "sessionUrl=%s\n", u)
 	}
+	if sh, err := m.s.sessionWatchShare(ctx, prov, id); err == nil {
+		fmt.Fprintf(&b, "watchUrl=%s\n", sh.URL)
+	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }
 
@@ -337,6 +340,9 @@ func (m *mcpHandler) actSessionLaunch(ctx context.Context, p map[string]any) (st
 	}
 	if u := m.s.sessionPortalURL(view.Provider, view.ID); u != "" {
 		fmt.Fprintf(&b, "\nsessionUrl=%s", u)
+	}
+	if sh, err := m.s.sessionWatchShare(ctx, view.Provider, view.ID); err == nil {
+		fmt.Fprintf(&b, "\nwatchUrl=%s (no-login live phone screen; share with the user or open in a ~420x860 window so they can watch live)", sh.URL)
 	}
 	return b.String(), nil
 }

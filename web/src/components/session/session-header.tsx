@@ -18,6 +18,7 @@ import {
   useRecordings,
   useSessionRecording,
   useShareRecording,
+  useShareSession,
   useStopSession,
 } from "@/api/queries"
 import { AppIcon } from "@/components/app-icon"
@@ -60,6 +61,7 @@ export function SessionHeader({
 }) {
   const stop = useStopSession()
   const extend = useExtendSession()
+  const share = useShareSession()
   const navigate = useNavigate()
   const caps = session.capabilities
   const screen = caps?.screen
@@ -120,6 +122,27 @@ export function SessionHeader({
         </div>
       </div>
       <RecordControls session={session} manage={manage} now={now} recording={recording} recordedAt={recordedAt} />
+      {manage && (
+        <Button
+          variant="outline"
+          disabled={share.isPending}
+          onClick={() =>
+            share.mutate(session, {
+              onSuccess: (res) => {
+                const url = res.url.startsWith("/") ? `${window.location.origin}${res.url}` : res.url
+                void navigator.clipboard.writeText(url)
+                toast.success("Live view link copied", {
+                  description: "Anyone with the link can watch the screen read-only without logging in.",
+                })
+              },
+              onError: (e) => toast.error("Could not create live link", { description: e.message }),
+            })
+          }
+        >
+          <LinkIcon />
+          Share live
+        </Button>
+      )}
       <Button
         variant="outline"
         disabled={!manage || extend.isPending}

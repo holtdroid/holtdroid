@@ -25,12 +25,20 @@ export const hero: { frames: Frame[]; narrow: View[] } = {
       hold: 2000,
       state: { start: "ready", tab: "devtools", devtools: "network", request: "none" },
     },
-    { label: "03 Debug", hold: 5200, state: { request: "catalog" } },
+    { label: "03 Debug", hold: 2600, state: { request: "catalog" } },
+    {
+      label: "04 AI agent",
+      hold: 2400,
+      state: { page: "mcp", mcpStep: 0, dataCleared: true, phoneText: "", dark: false },
+    },
+    { label: "04 AI agent", hold: 2400, state: { mcpStep: 1, dataCleared: false } },
+    { label: "04 AI agent", hold: 4200, state: { mcpStep: 2, phoneText: "Cedar cone" } },
   ],
   narrow: [
     [90, 58, 680, 640],
     [325, 90, 530, 499],
     [300, 100, 560, 527],
+    [410, 20, 680, 640],
   ],
 }
 

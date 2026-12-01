@@ -75,6 +75,7 @@ func (d *device) serveScreen(w http.ResponseWriter, r *http.Request) {
 		_ = ws.Close(contract.DisplayUnsupportedCodec, "this device has no "+codec+" encoder")
 		return
 	}
+	ro := r.URL.Query().Get("readonly") == "1"
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	go func() {
@@ -83,6 +84,9 @@ func (d *device) serveScreen(w http.ResponseWriter, r *http.Request) {
 			_, msg, err := ws.Read(ctx)
 			if err != nil {
 				return
+			}
+			if ro {
+				continue
 			}
 			d.rec.mu.Lock()
 			rec := d.rec.rec

@@ -6,11 +6,11 @@ import { useUserActivation } from "@/hooks/use-user-activation"
 import { getScreenPrefs, setScreenPrefs, useScreenPrefs } from "@/lib/screen-prefs"
 import { buzz } from "@/lib/vibration"
 
-export function useVibrationAlerts(provider: string, id: string) {
+export function useVibrationAlerts(provider: string, id: string, enabled = true) {
   const { audio } = useScreenPrefs()
   const activated = useUserActivation()
   const audible = audio && activated
-  useEventSource<{ vibration: Vibration }>(`${sessionBase(provider, id)}/v1/vibrations`, {
+  useEventSource<{ vibration: Vibration }>(enabled ? `${sessionBase(provider, id)}/v1/vibrations` : null, {
     vibration: (v) => {
       if (audible && getScreenPrefs().vibrationSound) buzz(v.durationMs)
       showVibration(v, audible)

@@ -2,7 +2,7 @@ export type Lang = "en" | "ru" | "uk"
 
 export type Text = Record<Lang, string>
 
-export type Page = "home" | "session" | "recordings" | "recording" | "computers"
+export type Page = "home" | "session" | "recordings" | "recording" | "computers" | "mcp"
 
 export type Dialog = "none" | "launch" | "upload" | "network"
 
@@ -47,6 +47,7 @@ export type StartState =
 
 export type PortalState = {
   page: Page
+  mcpStep: 0 | 1 | 2
   dialog: Dialog
   panel: Panel
   deviceTab: DeviceTab

@@ -18,14 +18,14 @@ const viaScreen: Partial<Record<DeviceAction, (c: ScreenControl) => void>> = {
   "quick-settings": (c) => c.quickSettings(),
 }
 
-export function deviceKey(provider: string, id: string) {
-  return ["device", provider, id]
+export function deviceKey(provider: string, id: string, base?: string) {
+  return ["device", base ?? provider, id]
 }
 
-export function useDevice(provider: string, id: string) {
-  const client = useMemo(() => agentClient(provider, id), [provider, id])
+export function useDevice(provider: string, id: string, base?: string) {
+  const client = useMemo(() => agentClient(provider, id, base), [provider, id, base])
   return useQuery({
-    queryKey: deviceKey(provider, id),
+    queryKey: deviceKey(provider, id, base),
     queryFn: () => unwrap(client.GET("/v1/device")),
     refetchInterval: (q) => devicePoll(q.state.data, Date.now()),
   })

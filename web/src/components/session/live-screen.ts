@@ -3,9 +3,9 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { sessionBase } from "@/api/client"
 import { decodableCodecs, type ScreenConnection, type StreamStats } from "@/lib/scrcpy"
 
-export function displayURL(provider: string, id: string, stream: "scrcpy" | "audio") {
+export function displayURL(provider: string, id: string, stream: "scrcpy" | "audio", base?: string) {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws"
-  return `${scheme}://${window.location.host}${sessionBase(provider, id)}/display/${stream}`
+  return `${scheme}://${window.location.host}${base ?? sessionBase(provider, id)}/display/${stream}`
 }
 
 export class LiveScreen {

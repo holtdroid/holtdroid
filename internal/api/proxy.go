@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -108,12 +109,24 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 	} else if slices.Contains(who.Scopes, auth.ScopeMCP) {
 		s.activity.Mark(key)
 	}
-	proxyConnections.WithLabelValues(providerName).Inc()
-	defer proxyConnections.WithLabelValues(providerName).Dec()
 	ev := s.proxyAudit(r, rel)
 	if ev != nil {
 		ev.Provider, ev.Session = providerName, id
 	}
+	s.reverseProxyAgent(w, r, providerName, id, target, prefix, adb, who.User, ev, nil)
+}
+
+func (s *Server) reverseProxyAgent(
+	w http.ResponseWriter, r *http.Request,
+	providerName, id string,
+	target *url.URL, prefix string,
+	adb bool, tunnelUser string,
+	ev *audit.Event,
+	mutateOut func(*http.Request),
+) {
+	key := sessionKey{providerName, id}
+	proxyConnections.WithLabelValues(providerName).Inc()
+	defer proxyConnections.WithLabelValues(providerName).Dec()
 
 	var opened time.Time
 	rp := &httputil.ReverseProxy{
@@ -124,7 +137,10 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
 			pr.Out.Header.Del(contract.TunnelUserHeader)
 			if adb {
-				pr.Out.Header.Set(contract.TunnelUserHeader, who.User)
+				pr.Out.Header.Set(contract.TunnelUserHeader, tunnelUser)
+			}
+			if mutateOut != nil {
+				mutateOut(pr.Out)
 			}
 			pr.SetXForwarded()
 		},

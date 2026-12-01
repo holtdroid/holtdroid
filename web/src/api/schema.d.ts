@@ -1389,6 +1389,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{provider}/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Creates a stateless read-only live view link (/watch/<token>) for the running session without requiring portal login. */
+        post: operations["shareSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shared/{token}": {
         parameters: {
             query?: never;
@@ -1549,6 +1566,23 @@ export interface paths {
         put?: never;
         /** @description Uploads an APK into the uploads source. The file must be a valid APK no larger than uploads.maxSize. */
         post: operations["uploadArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Public read-only metadata for a shared live session. */
+        get: operations["getWatchSession"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3946,6 +3980,12 @@ export interface components {
              */
             t?: number;
         };
+        SessionShare: {
+            /** Format: date-time */
+            expiresAt: string;
+            token: string;
+            url: string;
+        };
         SessionStats: {
             items: components["schemas"]["StatsSession"][];
             /** Format: date-time */
@@ -4194,6 +4234,28 @@ export interface components {
              * @enum {string}
              */
             role: "admin" | "user" | "";
+        };
+        WatchSessionView: {
+            capabilities?: components["schemas"]["SlotCapabilities"];
+            /** Format: date-time */
+            createdAt: string;
+            detail?: string;
+            iconUrl?: string;
+            id: string;
+            /** Format: date-time */
+            idleDeadline: string;
+            label?: string;
+            location?: string;
+            package: string;
+            provider: string;
+            reason?: string;
+            slotLabel?: string;
+            /** @enum {string} */
+            state: "provisioning" | "booting" | "installing" | "restoring" | "instrumenting" | "ready" | "stopping" | "failed";
+            /** Format: date-time */
+            ttlDeadline: string;
+            versionName?: string;
+            webview?: string;
         };
         WebViewCatalogView: {
             /** @description the kind of WebView a launch starts on, when the catalog has builds of it */
@@ -7680,6 +7742,38 @@ export interface operations {
             };
         };
     };
+    shareSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionShare"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     getSharedRecording: {
         parameters: {
             query?: never;
@@ -8022,6 +8116,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getWatchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchSessionView"];
                 };
             };
             /** @description Error */

@@ -243,13 +243,14 @@ var mcpCatalog = []mcpActionSpec{
 var mcpPlaybooks = map[string]string{
 	"use-android": `Playbook — Interactive Android & Browser Usage
 1. Find an app or browser build: inspect builds.list {query:"chrome"} or {query:"myapp"}.
-2. Launch a device: act sessions.launch {build:"...", location?:"pl", wait:true}. Keep the returned session handle ("provider/id").
-3. Observe before acting: inspect ui.tree (or web.targets + web.dom inside Chromium/WebView). Only call ui.shot when ui.tree is empty (games/Flutter/canvas) or visual layout matters.
-4. Combine obvious sequences into one act ui.run / web.run batch with observe:"diff" (e.g. tap field, type text, tap Submit, wait for text).
-5. Always call act sessions.stop when finished so the device slot returns to the pool.`,
+2. Launch a device: act sessions.launch {build:"...", location?:"pl", wait:true}. Keep the returned session handle ("provider/id") and watchUrl.
+3. Let the user watch live: send watchUrl to the user or open it in a compact ~420x860 browser window (shows just the phone screen with no login required).
+4. Observe before acting: inspect ui.tree (or web.targets + web.dom inside Chromium/WebView). Only call ui.shot when ui.tree is empty (games/Flutter/canvas) or visual layout matters.
+5. Combine obvious sequences into one act ui.run / web.run batch with observe:"diff" (e.g. tap field, type text, tap Submit, wait for text).
+6. Always call act sessions.stop when finished so the device slot returns to the pool.`,
 
 	"debug-app": `Playbook — App Debugging, Traffic & Frida Verification
-1. Launch with MITM decryption ready: act sessions.launch {build:"...", inspectHttps:true, record:true, wait:true} — or toggle live via act mitm.set {inspectHttps:true}.
+1. Launch with MITM decryption ready: act sessions.launch {build:"...", inspectHttps:true, record:true, wait:true} — or toggle live via act mitm.set {inspectHttps:true}. Share or open the returned watchUrl in a compact window so the user can follow along live.
 2. Reproduce the bug with act ui.run / web.run, tagging key points via act recording.mark {op:"mark", label:"..."}.
 3. Gather evidence without flooding context:
    - inspect logs.crash (fatal stack traces) & inspect logs.logcat {level:"W", packageOnly:true}

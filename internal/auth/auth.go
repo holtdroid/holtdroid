@@ -139,6 +139,7 @@ var (
 type Authenticator struct {
 	cfg      Config
 	key      []byte
+	shareKey []byte
 	keySet   bool
 	password string
 	secure   bool
@@ -210,8 +211,10 @@ func New(ctx context.Context, cfg Config, reg *secrets.Registry, publicURL strin
 				return nil, err
 			}
 		}
+		a.initShareKey()
 		return a, nil
 	case ModeNone:
+		a.initShareKey()
 		return a, nil
 	case ModeAnonymous, ModePassword, ModeOIDC, ModeUsers:
 	default:
@@ -249,7 +252,68 @@ func New(ctx context.Context, cfg Config, reg *secrets.Registry, publicURL strin
 		}
 		a.oidc = client
 	}
+	a.initShareKey()
 	return a, nil
+}
+
+func (a *Authenticator) initShareKey() {
+	if len(a.key) >= 32 {
+		if k, err := hkdf.Key(sha256.New, a.key, nil, "holtdroid session-watch", 32); err == nil {
+			a.shareKey = k
+			return
+		}
+	}
+	a.shareKey = make([]byte, 32)
+	_, _ = rand.Read(a.shareKey)
+}
+
+type shareClaims struct {
+	jwt.RegisteredClaims
+	Purpose  string `json:"purpose"`
+	Provider string `json:"provider"`
+	Session  string `json:"session"`
+}
+
+// SignSessionShare returns a signed, stateless watch token bound to one session.
+func (a *Authenticator) SignSessionShare(provider, id string, ttl time.Duration) (string, time.Time, error) {
+	if provider == "" || id == "" {
+		return "", time.Time{}, errors.New("provider and session id are required")
+	}
+	if ttl <= 0 {
+		ttl = 8 * time.Hour
+	}
+	now := a.now()
+	exp := now.Add(ttl)
+	claims := shareClaims{
+		Issuer:    issuer,
+		Subject:   provider + "/" + id,
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(exp),
+		Purpose:   "session-watch",
+		Provider:  provider,
+		Session:   id,
+	}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(a.shareKey)
+	return tok, exp, err
+}
+
+// VerifySessionShare checks token's signature and expiration and returns the
+// (provider, sessionID) pair it grants read-only screen access to.
+func (a *Authenticator) VerifySessionShare(token string) (string, string, error) {
+	if token == "" {
+		return "", "", ErrUnauthenticated
+	}
+	var claims shareClaims
+	_, err := jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return a.shareKey, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(issuer),
+		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(a.now),
+	)
+	if err != nil || claims.Purpose != "session-watch" || claims.Provider == "" || claims.Session == "" {
+		return "", "", ErrUnauthenticated
+	}
+	return claims.Provider, claims.Session, nil
 }
 
 func (a *Authenticator) Mode() string { return a.cfg.Mode }

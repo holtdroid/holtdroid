@@ -13,6 +13,8 @@ export type UploadsInfo = Schemas["UploadsInfo"]
 export type Visibility = NonNullable<ArtifactView["meta"]["visibility"]>
 export type ProviderView = Schemas["ProviderView"]
 export type SessionView = Schemas["SessionView"]
+export type SessionShare = Schemas["SessionShare"]
+export type WatchSessionView = Schemas["WatchSessionView"]
 export type SessionsEvent = Schemas["SessionsEvent"]
 export type SessionState = SessionView["state"]
 export type Location = Schemas["Location"]
@@ -104,8 +106,12 @@ export function sessionBase(provider: string, id: string) {
   return `/s/${encodeURIComponent(provider)}/${encodeURIComponent(id)}`
 }
 
-export function agentClient(provider: string, id: string) {
-  return createClient<AgentPaths>({ baseUrl: sessionBase(provider, id) })
+export function watchBase(token: string) {
+  return `/api/v1/watch/${encodeURIComponent(token)}/agent`
+}
+
+export function agentClient(provider: string, id: string, base?: string) {
+  return createClient<AgentPaths>({ baseUrl: base ?? sessionBase(provider, id) })
 }
 
 export class ApiError extends Error {

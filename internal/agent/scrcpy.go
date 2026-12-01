@@ -160,7 +160,14 @@ func (s *Scrcpy) serveVideo(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	conns, err := s.start(ctx, videoOpts(o.codec, o.bitRate, o.maxFPS, o.maxSize, viewerKeyInterval)+" control=true clipboard_autosync=false", 2)
+	ro := r.URL.Query().Get("readonly") == "1"
+	ctrl := "true"
+	sockets := 2
+	if ro {
+		ctrl = "false"
+		sockets = 1
+	}
+	conns, err := s.start(ctx, videoOpts(o.codec, o.bitRate, o.maxFPS, o.maxSize, viewerKeyInterval)+" control="+ctrl+" clipboard_autosync=false", sockets)
 	if err != nil {
 		s.log.Warn("scrcpy start", "err", err)
 		_ = ws.Close(websocket.StatusTryAgainLater, "screen is not available yet")
@@ -172,7 +179,15 @@ func (s *Scrcpy) serveVideo(w http.ResponseWriter, r *http.Request) {
 		defer s.video.close(f)
 		stream = io.TeeReader(conns[0], &f.tap)
 	}
-	bridge(ctx, cancel, ws, stream, conns[0], conns[1], s.video.control)
+	var (
+		controlConn net.Conn
+		onControl   func([]byte)
+	)
+	if !ro {
+		controlConn = conns[1]
+		onControl = s.video.control
+	}
+	bridge(ctx, cancel, ws, stream, conns[0], controlConn, onControl)
 }
 
 // Key frames every few seconds keep recording segments short: software

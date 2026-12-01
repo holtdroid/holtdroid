@@ -74,32 +74,36 @@ export function Reconnecting({ since }: { since: number }) {
   )
 }
 
-export function ScreenOff({ since, onWake }: { since?: number; onWake: () => void }) {
+export function ScreenOff({ since, onWake }: { since?: number; onWake?: () => void }) {
   return (
     <StateCard
       icon={<MoonIcon className="text-muted-foreground" />}
       title="Screen is off"
-      detail={since ? <Since at={since} prefix="Since" /> : "Right-click the screen to wake it"}
+      detail={since ? <Since at={since} prefix="Since" /> : onWake ? "Right-click the screen to wake it" : undefined}
     >
-      <Button size="sm" onClick={onWake}>
-        <PowerIcon />
-        Wake
-      </Button>
+      {onWake && (
+        <Button size="sm" onClick={onWake}>
+          <PowerIcon />
+          Wake
+        </Button>
+      )}
     </StateCard>
   )
 }
 
-export function Locked({ onUnlock }: { onUnlock: () => void }) {
+export function Locked({ onUnlock }: { onUnlock?: () => void }) {
   return (
     <StateCard
       place="center"
       icon={<LockIcon className="text-violet" />}
       title="Locked"
-      detail="Swipe up on the screen, or unlock here"
+      detail={onUnlock ? "Swipe up on the screen, or unlock here" : "Device screen is locked"}
     >
-      <Button size="sm" onClick={onUnlock}>
-        Unlock
-      </Button>
+      {onUnlock && (
+        <Button size="sm" onClick={onUnlock}>
+          Unlock
+        </Button>
+      )}
     </StateCard>
   )
 }
@@ -150,7 +154,15 @@ export function AppCrashed({
   )
 }
 
-export function AppClosed({ label, reopening, onReopen }: { label: string; reopening: boolean; onReopen: () => void }) {
+export function AppClosed({
+  label,
+  reopening,
+  onReopen,
+}: {
+  label: string
+  reopening?: boolean
+  onReopen?: () => void
+}) {
   return (
     <StateCard
       place="top"
@@ -158,9 +170,11 @@ export function AppClosed({ label, reopening, onReopen }: { label: string; reope
       title={`${label} is closed`}
       detail="It was swiped away, stopped or killed"
     >
-      <Button size="sm" disabled={reopening} onClick={onReopen}>
-        Reopen
-      </Button>
+      {onReopen && (
+        <Button size="sm" disabled={reopening} onClick={onReopen}>
+          Reopen
+        </Button>
+      )}
     </StateCard>
   )
 }

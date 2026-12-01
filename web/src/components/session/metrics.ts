@@ -15,10 +15,10 @@ function useDocumentVisible() {
   )
 }
 
-export function useMetricsHistory(provider: string, id: string, enabled: boolean) {
+export function useMetricsHistory(provider: string, id: string, enabled: boolean, base?: string) {
   const visible = useDocumentVisible()
   const [history, setHistory] = useState<Metrics[]>([])
-  useEventSource<{ metrics: Metrics }>(enabled && visible ? `${sessionBase(provider, id)}/v1/metrics` : null, {
+  useEventSource<{ metrics: Metrics }>(enabled && visible ? `${base ?? sessionBase(provider, id)}/v1/metrics` : null, {
     metrics: (m) => setHistory((h) => [...h.slice(1 - historySize), m]),
   })
   return history

@@ -6,6 +6,7 @@ import { sessionBase, type StatusEvent } from "@/api/client"
 import { canManage, useMe, useProviders, useSession } from "@/api/queries"
 import { useADBInfo, useAdbSession } from "@/components/session/adb-session"
 import { DevicePanel } from "@/components/session/device-panel"
+import { CompactWidenPill } from "@/components/session/compact-widen-pill"
 import { DeviceScreen } from "@/components/session/device-screen"
 import { DevToolsPanel } from "@/components/session/devtools-panel"
 import { useLiveScreen } from "@/components/session/live-screen"
@@ -21,6 +22,7 @@ import { ToolTabs } from "@/components/session/tool-tabs"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useActivityHeartbeat } from "@/hooks/use-activity-heartbeat"
+import { useCompactViewport } from "@/hooks/use-compact-viewport"
 import { useDocumentTitle } from "@/hooks/use-document-title"
 import { useEventSource } from "@/hooks/use-event-source"
 import { useNow } from "@/hooks/use-now"
@@ -37,6 +39,7 @@ export function SessionPage({ provider, id }: { provider: string; id: string }) 
   const [tab, setTab] = useState("devtools")
   const [network, setNetwork] = useState<{ open: boolean; tab: NetworkTab }>({ open: false, tab: "networks" })
   const live = useLiveScreen()
+  const narrow = useCompactViewport()
   const pp = usePixelPerfect(provider, id)
   const adbInfo = useADBInfo()
 
@@ -96,6 +99,28 @@ export function SessionPage({ provider, id }: { provider: string; id: string }) 
 
   const location = net.data?.location ?? session.location
   const appRunning = status?.appRunning ?? true
+  const compact = narrow && state === "ready" && !network.open
+
+  if (compact) {
+    return (
+      <div className="flex h-full flex-col px-2 pt-2 pb-[calc(var(--dock-space)+0.25rem)]">
+        <div className="min-h-0 flex-1">
+          <DeviceScreen
+            provider={provider}
+            id={id}
+            live={live}
+            display={session.capabilities?.screen}
+            pkg={session.package}
+            label={session.label || session.package}
+            appRunning={appRunning}
+            adb={adbAllowed ? adb : null}
+            onTab={setTab}
+          />
+        </div>
+        <CompactWidenPill aboveDock />
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full flex-col gap-4 px-4 pt-5 pb-(--dock-space) sm:px-6">

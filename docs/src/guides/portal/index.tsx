@@ -4,6 +4,7 @@ import { LaunchDialog, UploadDialog } from "./dialogs"
 import { Dock, Home } from "./home"
 import { Toast } from "./overlays"
 import { Computers, Recording, RecordingsList } from "./pages"
+import { McpDemo } from "./mcp-demo"
 import { Session } from "./session"
 import { NetworkDialog } from "./tools"
 
@@ -13,6 +14,7 @@ const urls: Record<PortalState["page"], string> = {
   recordings: "/recordings",
   recording: "/recordings/rec-42",
   computers: "/computers",
+  mcp: "/watch/9e4a7c",
 }
 
 function Page({ s }: { s: PortalState }) {
@@ -72,6 +74,13 @@ function Toasts({ s }: { s: PortalState }) {
 }
 
 export function Portal({ s }: { s: PortalState }) {
+  if (s.page === "mcp") {
+    return (
+      <div className="bg-background text-foreground size-full overflow-hidden rounded-xl border shadow-sm">
+        <McpDemo s={s} />
+      </div>
+    )
+  }
   return (
     <div className="bg-background text-foreground flex size-full flex-col overflow-hidden rounded-xl border shadow-sm">
       <div className="bg-muted/60 flex h-9 shrink-0 items-center gap-3 border-b px-3">
