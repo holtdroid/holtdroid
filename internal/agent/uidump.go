@@ -20,6 +20,10 @@ import (
 const maxUINodes = 5000
 
 func (a *Agent) UIHierarchy(ctx context.Context) (contract.UIHierarchy, error) {
+	return a.settledUI(ctx, 5*time.Second)
+}
+
+func (a *Agent) uiHierarchyOnce(ctx context.Context) (contract.UIHierarchy, error) {
 	var (
 		h   contract.UIHierarchy
 		err error
@@ -32,8 +36,10 @@ func (a *Agent) UIHierarchy(ctx context.Context) (contract.UIHierarchy, error) {
 	if err != nil {
 		return h, err
 	}
-	if pkg, act, ferr := a.webdrv.focusedComponent(ctx); ferr == nil {
-		h.Package, h.Activity = pkg, act
+	if a.webdrv != nil {
+		if pkg, act, ferr := a.webdrv.focusedComponent(ctx); ferr == nil {
+			h.Package, h.Activity = pkg, act
+		}
 	}
 	return a.cacheUI(h), nil
 }
@@ -88,7 +94,7 @@ func (w *WebDriver) nativeSource(ctx context.Context) (string, bool) {
 }
 
 func dumpUI(ctx context.Context, dev shellDevice) (contract.UIHierarchy, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	path := "/data/local/tmp/holtdroid-ui-" + strconv.FormatInt(time.Now().UnixNano(), 36) + ".xml"
 	out, err := dev.Shell(ctx, "uiautomator dump "+path+" && cat "+path+"; rm -f "+path)

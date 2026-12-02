@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react"
-import { type Metrics, sessionBase } from "@/api/client"
+import type { Metrics } from "@/api/client"
+import { useSessionBase } from "@/components/session/session-context"
 import { useEventSource } from "@/hooks/use-event-source"
 import { formatBytes } from "@/lib/format"
 
@@ -15,10 +16,12 @@ function useDocumentVisible() {
   )
 }
 
-export function useMetricsHistory(provider: string, id: string, enabled: boolean, base?: string) {
+export function useMetricsHistory(provider: string, id: string, enabled: boolean, baseOverride?: string) {
+  const ctxBase = useSessionBase(provider, id)
+  const base = baseOverride ?? ctxBase
   const visible = useDocumentVisible()
   const [history, setHistory] = useState<Metrics[]>([])
-  useEventSource<{ metrics: Metrics }>(enabled && visible ? `${base ?? sessionBase(provider, id)}/v1/metrics` : null, {
+  useEventSource<{ metrics: Metrics }>(enabled && visible ? `${base}/v1/metrics` : null, {
     metrics: (m) => setHistory((h) => [...h.slice(1 - historySize), m]),
   })
   return history

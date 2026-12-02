@@ -85,3 +85,52 @@ func TestDeviceInput(t *testing.T) {
 		t.Fatalf("unsafe key = %v", err)
 	}
 }
+
+type flakyDumpDevice struct {
+	nativeTestDevice
+	outs []string
+	i    int
+}
+
+func (d *flakyDumpDevice) Shell(context.Context, string) (string, error) {
+	if d.i >= len(d.outs) {
+		return d.outs[len(d.outs)-1], nil
+	}
+	out := d.outs[d.i]
+	d.i++
+	return out, nil
+}
+
+func TestUIHierarchyRetriesBusyDump(t *testing.T) {
+	dev := &flakyDumpDevice{outs: []string{
+		"ERROR: null root node returned by UiTestAutomationBridge.",
+		sampleDump,
+	}}
+	a := &Agent{dev: dev}
+	h, err := a.UIHierarchy(t.Context())
+	if err != nil {
+		t.Fatalf("UIHierarchy failed after transient busy dump: %v", err)
+	}
+	if len(h.Nodes) == 0 || dev.i != 2 {
+		t.Fatalf("expected 2 dump attempts, got %d (%d nodes)", dev.i, len(h.Nodes))
+	}
+}
+
+func TestDeviceActTextTargetAndDiffShot(t *testing.T) {
+	dev := &flakyDumpDevice{outs: []string{
+		"ERROR: could not get idle state.",
+		sampleDump,
+	}}
+	a := &Agent{dev: dev}
+	if err := a.execWait(t.Context(), contract.ActWait{Text: "Cart", TimeoutMS: 3000}); err != nil {
+		t.Fatalf("execWait failed after transient busy: %v", err)
+	}
+	h, err := a.UIHierarchy(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := contract.ResolveUITarget(h, contract.ActTarget{Desc: "Pay now"})
+	if err != nil || node.Node.ResourceID != "pay" {
+		t.Fatalf("ResolveUITarget(desc) = %+v, %v", node, err)
+	}
+}

@@ -160,6 +160,14 @@ func (d *device) DeviceAct(ctx context.Context, req contract.DeviceActRequest) (
 			return res, err
 		}
 		res.Screenshot, res.Scale = data, scale
+	case "tree+shot", "diff+shot":
+		after := d.scriptedUI()
+		res.After = &after
+		data, scale, _, err := d.ScreenshotScaled(ctx, contract.ScreenshotOptions{MaxSize: 1024, Format: "jpeg", Quality: 70})
+		if err != nil {
+			return res, err
+		}
+		res.Screenshot, res.Scale = data, scale
 	default:
 		after := d.scriptedUI()
 		res.After = &after
@@ -232,6 +240,14 @@ func resolveFakePoint(h contract.UIHierarchy, t contract.ActTarget) (int, int, e
 	if t.X != nil && t.Y != nil {
 		return *t.X, *t.Y, nil
 	}
+	if t.ID != "" || t.Desc != "" || t.Text != "" {
+		n, err := contract.ResolveUITarget(h, t)
+		if err != nil {
+			return 0, 0, err
+		}
+		x, y := contract.NodeCenter(n.Node)
+		return x, y, nil
+	}
 	n, ok := contract.ResolveUIRef(h, t.Ref)
 	if !ok {
 		return 0, 0, fmt.Errorf("%w: element %s not found", contract.ErrNotFound, t.Ref)
@@ -276,20 +292,31 @@ func (d *device) Logcat(_ context.Context, q contract.LogcatQuery) (contract.Log
 
 func (d *device) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQuery) (contract.DevToolsSummary, error) {
 	now := d.clock().UnixMilli()
-	console := []contract.DevToolsEntry{{
-		Type:   contract.DevToolsConsoleEntry,
-		Target: "page-0",
-		Console: &contract.DevToolsConsole{
-			Source: "console", Level: "warning", Kind: "warning",
-			Text: "Rate limit nearing threshold", URL: "https://example.com/app.js", Line: 42, Wall: now,
+	console := []contract.DevToolsEntry{
+		{
+			Type:   contract.DevToolsConsoleEntry,
+			Target: "page-0",
+			Console: &contract.DevToolsConsole{
+				Source: "console", Level: "warning", Kind: "warning",
+				Text: "Rate limit nearing threshold", URL: "https://example.com/app.js", Line: 42, Wall: now,
+			},
 		},
-	}}
+		{
+			Type:   contract.DevToolsConsoleEntry,
+			Target: "page-0",
+			Console: &contract.DevToolsConsole{
+				Source: "exception", Level: "error", Kind: "exception",
+				Text: "Uncaught ReferenceError: qaHelper is not defined", URL: "https://example.com/app.js", Line: 88, Wall: now,
+			},
+		},
+	}
 	requests := []contract.DevToolsEntry{
 		{
 			Type:   contract.DevToolsRequestEntry,
 			Target: "page-0",
 			Request: &contract.DevToolsRequest{
 				ID: "req-1", Method: "GET", URL: "https://example.com/api/config", Status: 200, Size: 512, Wall: now,
+				MimeType: "application/json", Body: `{"currency":"EUR"}`,
 			},
 		},
 		{
@@ -297,11 +324,39 @@ func (d *device) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQu
 			Target: "page-0",
 			Request: &contract.DevToolsRequest{
 				ID: "req-2", Method: "POST", URL: "https://example.com/api/bet", Status: 422, Size: 128, Wall: now,
+				MimeType: "application/json", PostData: `{"amount":100}`, Body: `{"error":"insufficient_balance"}`,
 			},
 		},
 	}
+	if q.RequestID != "" {
+		for _, r := range requests {
+			if r.Request.ID == q.RequestID {
+				return contract.DevToolsSummary{Console: []contract.DevToolsEntry{}, Requests: []contract.DevToolsEntry{r}}, nil
+			}
+		}
+		return contract.DevToolsSummary{}, fmt.Errorf("%w: request %q not found", contract.ErrNotFound, q.RequestID)
+	}
+	if q.OnlyErrors {
+		console = console[1:]
+	}
 	if q.FailedOnly {
 		requests = requests[1:]
+	}
+	if pat := strings.ToLower(cmp.Or(q.URLPattern, q.Pattern, q.Grep)); pat != "" {
+		var filtered []contract.DevToolsEntry
+		for _, r := range requests {
+			if strings.Contains(strings.ToLower(r.Request.URL), pat) {
+				filtered = append(filtered, r)
+			}
+		}
+		requests = filtered
+	}
+	if !q.IncludeBody {
+		for i := range requests {
+			cp := *requests[i].Request
+			cp.Body, cp.PostData = "", ""
+			requests[i].Request = &cp
+		}
 	}
 	switch q.Kind {
 	case "console":
@@ -330,22 +385,53 @@ func (d *device) DevToolsCDP(ctx context.Context, req contract.CDPRequest) (cont
 	d.mu.Unlock()
 
 	resp := contract.CDPResponse{Target: target, URL: urlStr, Title: cmp.Or(target.Title, "Checkout")}
+	defaultNodes := []contract.AXNode{
+		{NodeID: "1", Role: "RootWebArea", Name: resp.Title, Tag: "body", Depth: 0},
+		{NodeID: "2", BackendDOMNodeID: 201, Role: "textbox", Name: "Amount", Value: val, Tag: "input", Attrs: map[string]string{"id": "amount", "data-test-id": "bet-amount", "class": "amount-input"}, Selector: `[data-test-id="bet-amount"]`, Depth: 1},
+		{NodeID: "3", BackendDOMNodeID: 202, Role: "button", Name: "Place Bet", Tag: "button", Attrs: map[string]string{"data-test-id": "place-bet", "class": "primary-btn"}, Selector: `[data-test-id="place-bet"]`, Depth: 1},
+	}
 	switch req.Op {
 	case "snapshot":
-		resp.AXNodes = []contract.AXNode{
-			{NodeID: "1", Role: "RootWebArea", Name: resp.Title, Depth: 0},
-			{NodeID: "2", BackendDOMNodeID: 201, Role: "textbox", Name: "Amount", Value: val, Depth: 1},
-			{NodeID: "3", BackendDOMNodeID: 202, Role: "button", Name: "Place Bet", Depth: 1},
+		nodes := defaultNodes
+		if req.NodeID == 202 || req.Selector == `[data-test-id="place-bet"]` {
+			nodes = defaultNodes[2:]
 		}
-	case "click":
-		if req.NodeID == 202 || strings.Contains(req.Selector, "bet") {
-			resp.Result = "clicked"
+		if len(req.Attrs) == 0 && !req.Selectors {
+			for i := range nodes {
+				nodes[i].Attrs = nil
+				nodes[i].Selector = ""
+				nodes[i].Tag = ""
+			}
+		}
+		resp.AXNodes = nodes
+	case "find":
+		q := strings.ToLower(cmp.Or(req.Query, req.Text))
+		for _, n := range defaultNodes {
+			if q == "" || strings.Contains(strings.ToLower(n.Role+" "+n.Name+" "+n.Attrs["data-test-id"]), q) {
+				resp.AXNodes = append(resp.AXNodes, n)
+			}
+		}
+	case "text":
+		resp.Result = "Checkout\nAmount\nPlace Bet"
+	case "selectors":
+		resp.Result = `{"tag":"button","text":"Place Bet","candidates":[{"strategy":"css","selector":"[data-test-id='place-bet']","matches":1},{"strategy":"xpath","selector":"//button[@data-test-id='place-bet']","matches":1}]}`
+	case "shot":
+		data, scale, _, err := d.ScreenshotScaled(ctx, contract.ScreenshotOptions{MaxSize: 640, Format: "jpeg", Quality: 75})
+		if err != nil {
+			return resp, err
+		}
+		resp.Screenshot, resp.Scale = data, scale
+	case "click", "tap":
+		if req.NodeID == 202 || strings.Contains(req.Selector, "bet") || strings.Contains(strings.ToLower(req.Text), "bet") || (req.X != nil && req.Y != nil) {
+			resp.Result = "ok"
 		}
 	case "fill":
 		d.mu.Lock()
 		d.webInput = req.Value
 		d.mu.Unlock()
 		resp.Result = req.Value
+	case "select", "scroll", "key", "type":
+		resp.Result = "ok"
 	case "navigate":
 		d.mu.Lock()
 		d.webURL = req.URL

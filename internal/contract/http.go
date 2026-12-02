@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -89,7 +90,27 @@ type StatusError struct {
 	Errors []ErrorDetail
 }
 
-func (e *StatusError) Error() string { return e.Detail }
+func (e *StatusError) Error() string {
+	if len(e.Errors) == 0 {
+		return e.Detail
+	}
+	parts := make([]string, 0, min(len(e.Errors), 4))
+	for i, d := range e.Errors {
+		if i >= 4 {
+			parts = append(parts, fmt.Sprintf("+%d more", len(e.Errors)-i))
+			break
+		}
+		if d.Location != "" {
+			parts = append(parts, d.Location+": "+d.Message)
+		} else if d.Message != "" {
+			parts = append(parts, d.Message)
+		}
+	}
+	if len(parts) == 0 {
+		return e.Detail
+	}
+	return e.Detail + " (" + strings.Join(parts, "; ") + ")"
+}
 
 func (e *StatusError) Unwrap() error {
 	switch e.Status {

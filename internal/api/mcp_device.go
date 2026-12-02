@@ -64,19 +64,47 @@ func (m *mcpHandler) inspectUISelectors(ctx context.Context, prov, id string, p 
 }
 
 func (m *mcpHandler) actUIRun(ctx context.Context, prov, id string, p map[string]any) (mcpOutcome, error) {
-	steps, err := parseDeviceSteps(p["steps"])
-	if err != nil {
-		return mcpOutcome{}, err
-	}
-	ac, err := m.s.agentClient(ctx, prov, id)
+	steps, budgetMS, maxWaitMS, err := parseDeviceSteps(p["steps"])
 	if err != nil {
 		return mcpOutcome{}, err
 	}
 	observe := cmp.Or(strArg(p, "observe"), "diff")
+	switch observe {
+	case "diff", "tree", "shot", "diff+shot", "tree+shot", "none":
+	default:
+		return mcpOutcome{}, fmt.Errorf("%w: observe must be diff, tree, shot, diff+shot, tree+shot, or none (got %q)", contract.ErrInvalid, observe)
+	}
+	if boolArg(p, "shot", false) {
+		switch observe {
+		case "none":
+			observe = "shot"
+		case "tree":
+			observe = "tree+shot"
+		case "diff":
+			observe = "diff+shot"
+		}
+	}
+	var timeoutMS int
+	if raw, hasTimeout := p["timeoutMs"]; hasTimeout && raw != nil {
+		timeoutMS = intArg(p, "timeoutMs", 20000)
+		if timeoutMS < 100 || timeoutMS > 180000 {
+			return mcpOutcome{}, fmt.Errorf("%w: timeoutMs must be between 100 and 180000ms (got %d)", contract.ErrInvalid, timeoutMS)
+		}
+		if maxWaitMS > timeoutMS {
+			return mcpOutcome{}, fmt.Errorf("%w: timeoutMs (%d) is smaller than wait.timeoutMs (%d); increase or omit timeoutMs", contract.ErrInvalid, timeoutMS, maxWaitMS)
+		}
+	} else {
+		timeoutMS = min(max(20000, budgetMS+15000), 180000)
+	}
+
+	ac, err := m.s.agentClient(ctx, prov, id)
+	if err != nil {
+		return mcpOutcome{}, err
+	}
 	res, err := ac.DeviceAct(ctx, contract.DeviceActRequest{
 		Steps:     steps,
 		Observe:   observe,
-		TimeoutMS: intArg(p, "timeoutMs", 20000),
+		TimeoutMS: timeoutMS,
 	})
 	if err != nil {
 		return mcpOutcome{}, err
@@ -84,60 +112,69 @@ func (m *mcpHandler) actUIRun(ctx context.Context, prov, id string, p map[string
 	if !res.OK {
 		return mcpOutcome{}, fmt.Errorf("step %d failed after %d completed: %s", res.FailedStep, res.Completed, res.Error)
 	}
-	if observe == "shot" && len(res.Screenshot) > 0 {
-		return mcpOutcome{
-			text:  fmt.Sprintf("ok %d step(s) · scale=%.4f", res.Completed, cmp.Or(res.Scale, 1.0)),
-			image: res.Screenshot,
-			mime:  "image/jpeg",
-		}, nil
+	out := mcpOutcome{image: res.Screenshot}
+	if len(res.Screenshot) > 0 {
+		out.mime = "image/jpeg"
+	}
+	if observe == "shot" {
+		out.text = fmt.Sprintf("ok %d step(s) · scale=%.4f", res.Completed, cmp.Or(res.Scale, 1.0))
+		return out, nil
 	}
 	if observe == "none" || res.After == nil {
-		return mcpOutcome{text: fmt.Sprintf("ok %d step(s)", res.Completed)}, nil
+		out.text = fmt.Sprintf("ok %d step(s)", res.Completed)
+		return out, nil
 	}
 	afterFmt := mcpfmt.FormatUI(*res.After, "", 150)
-	if observe == "tree" || res.Before == nil {
-		return mcpOutcome{text: fmt.Sprintf("ok %d step(s)\n%s", res.Completed, afterFmt.Text)}, nil
+	shotNote := ""
+	if len(res.Screenshot) > 0 {
+		shotNote = fmt.Sprintf(" · shot scale=%.4f", cmp.Or(res.Scale, 1.0))
+	}
+	if strings.HasPrefix(observe, "tree") || res.Before == nil {
+		out.text = fmt.Sprintf("ok %d step(s)%s\n%s", res.Completed, shotNote, afterFmt.Text)
+		return out, nil
 	}
 	beforeFmt := mcpfmt.FormatUI(*res.Before, "", 150)
-	return mcpOutcome{text: fmt.Sprintf("ok %d step(s)\n%s", res.Completed, mcpfmt.DiffUI(beforeFmt, afterFmt))}, nil
+	out.text = fmt.Sprintf("ok %d step(s)%s\n%s", res.Completed, shotNote, mcpfmt.DiffUI(beforeFmt, afterFmt))
+	return out, nil
 }
 
-func parseDeviceSteps(raw any) ([]contract.DeviceActStep, error) {
+func parseDeviceSteps(raw any) ([]contract.DeviceActStep, int, int, error) {
 	arr, ok := raw.([]any)
 	if !ok || len(arr) == 0 {
-		return nil, fmt.Errorf("%w: ui.run requires non-empty steps[]", contract.ErrInvalid)
+		return nil, 0, 0, fmt.Errorf("%w: ui.run requires non-empty steps[]", contract.ErrInvalid)
 	}
 	steps := make([]contract.DeviceActStep, 0, len(arr))
+	totalWaitMS, maxWaitMS := 0, 0
 	for i, item := range arr {
 		obj, ok := item.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("%w: step %d must be an object", contract.ErrInvalid, i+1)
+			return nil, 0, 0, fmt.Errorf("%w: steps[%d] must be an object", contract.ErrInvalid, i)
 		}
 		var step contract.DeviceActStep
 		switch {
 		case obj["tap"] != nil:
 			t, err := parseActTarget(obj["tap"])
 			if err != nil {
-				return nil, fmt.Errorf("step %d tap: %w", i+1, err)
+				return nil, 0, 0, fmt.Errorf("steps[%d].tap: %w", i, err)
 			}
 			step.Tap = &t
 		case obj["long"] != nil:
 			t, err := parseActTarget(obj["long"])
 			if err != nil {
-				return nil, fmt.Errorf("step %d long: %w", i+1, err)
+				return nil, 0, 0, fmt.Errorf("steps[%d].long: %w", i, err)
 			}
 			step.LongPress = &t
 		case obj["swipe"] != nil:
 			s, err := parseActSwipe(obj["swipe"])
 			if err != nil {
-				return nil, fmt.Errorf("step %d swipe: %w", i+1, err)
+				return nil, 0, 0, fmt.Errorf("steps[%d].swipe: %w", i, err)
 			}
 			step.Swipe = &s
 		case obj["scroll"] != nil:
 			b, _ := json.Marshal(obj["scroll"])
 			var sc contract.ActScroll
 			if json.Unmarshal(b, &sc) != nil {
-				return nil, fmt.Errorf("%w: step %d invalid scroll", contract.ErrInvalid, i+1)
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].scroll is invalid", contract.ErrInvalid, i)
 			}
 			step.Scroll = &sc
 		case obj["type"] != nil:
@@ -147,37 +184,59 @@ func parseDeviceSteps(raw any) ([]contract.DeviceActStep, error) {
 			case map[string]any:
 				step.Type = &contract.ActType{Text: strArg(v, "text"), Ref: strArg(v, "ref"), Submit: boolArg(v, "submit", false)}
 			default:
-				return nil, fmt.Errorf("%w: step %d type must be string or object", contract.ErrInvalid, i+1)
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].type must be string or {text, ref?, submit?}", contract.ErrInvalid, i)
 			}
 		case obj["key"] != nil:
-			step.Key, _ = obj["key"].(string)
+			k, ok := obj["key"].(string)
+			if !ok || strings.TrimSpace(k) == "" {
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].key must be a non-empty string", contract.ErrInvalid, i)
+			}
+			step.Key = k
 		case obj["wait"] != nil:
 			b, _ := json.Marshal(obj["wait"])
 			var w contract.ActWait
 			if json.Unmarshal(b, &w) != nil {
-				return nil, fmt.Errorf("%w: step %d invalid wait", contract.ErrInvalid, i+1)
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].wait is invalid", contract.ErrInvalid, i)
 			}
+			if w.Text == "" && w.ID == "" && w.Gone == "" && w.Activity == "" {
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].wait requires text, id, gone, or activity", contract.ErrInvalid, i)
+			}
+			if w.TimeoutMS != 0 && (w.TimeoutMS < 100 || w.TimeoutMS > 120000) {
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].wait.timeoutMs must be between 100 and 120000ms (got %d)", contract.ErrInvalid, i, w.TimeoutMS)
+			}
+			stepWait := w.TimeoutMS
+			if stepWait <= 0 {
+				stepWait = 10000
+			}
+			totalWaitMS += stepWait
+			maxWaitMS = max(maxWaitMS, stepWait)
 			step.Wait = &w
 		case obj["app"] != nil:
 			a, _ := obj["app"].(string)
 			step.App = contract.AppAction(a)
 		case obj["open"] != nil:
 			step.Open, _ = obj["open"].(string)
-		case obj["sleep"] != nil:
-			step.SleepMS = intArg(obj, "sleep", 0)
-		case obj["sleepMs"] != nil:
-			step.SleepMS = intArg(obj, "sleepMs", 0)
+		case obj["sleep"] != nil, obj["sleepMs"] != nil:
+			ms := intArg(obj, "sleepMs", intArg(obj, "sleep", 0))
+			if ms < 0 || ms > 30000 {
+				return nil, 0, 0, fmt.Errorf("%w: steps[%d].sleepMs must be between 0 and 30000ms (got %d)", contract.ErrInvalid, i, ms)
+			}
+			step.SleepMS = ms
+			totalWaitMS += ms
 		default:
-			return nil, fmt.Errorf("%w: step %d has unknown keys", contract.ErrInvalid, i+1)
+			return nil, 0, 0, fmt.Errorf("%w: steps[%d] has unknown key (expected tap, long, swipe, scroll, type, key, wait, app, open, sleepMs)", contract.ErrInvalid, i)
 		}
 		steps = append(steps, step)
 	}
-	return steps, nil
+	return steps, totalWaitMS, maxWaitMS, nil
 }
 
 func parseActTarget(v any) (contract.ActTarget, error) {
 	switch t := v.(type) {
 	case string:
+		if strings.TrimSpace(t) == "" {
+			return contract.ActTarget{}, fmt.Errorf("%w: ref string must not be empty", contract.ErrInvalid)
+		}
 		return contract.ActTarget{Ref: t}, nil
 	case []any:
 		if len(t) == 2 {
@@ -189,16 +248,23 @@ func parseActTarget(v any) (contract.ActTarget, error) {
 			}
 		}
 	case map[string]any:
-		var res contract.ActTarget
-		res.Ref, _ = t["ref"].(string)
+		res := contract.ActTarget{
+			Ref:  strArg(t, "ref"),
+			Text: strArg(t, "text"),
+			ID:   strArg(t, "id"),
+			Desc: strArg(t, "desc"),
+		}
 		if _, hasX := t["x"]; hasX {
 			x := intArg(t, "x", 0)
 			y := intArg(t, "y", 0)
 			res.X, res.Y = &x, &y
 		}
+		if res.Ref == "" && res.Text == "" && res.ID == "" && res.Desc == "" && res.X == nil {
+			return contract.ActTarget{}, fmt.Errorf("%w: target object requires ref, {x,y}, text, id, or desc", contract.ErrInvalid)
+		}
 		return res, nil
 	}
-	return contract.ActTarget{}, fmt.Errorf("%w: target must be ref string (\"e12\") or [x,y]", contract.ErrInvalid)
+	return contract.ActTarget{}, fmt.Errorf("%w: target must be ref string (\"e12\"), [x,y], or {text|id|desc}", contract.ErrInvalid)
 }
 
 func parseActSwipe(v any) (contract.ActSwipe, error) {
@@ -276,7 +342,59 @@ func (m *mcpHandler) inspectWebTargets(ctx context.Context, prov, id string, _ m
 	return strings.TrimRight(b.String(), "\n"), nil
 }
 
+func parseStringSlice(v any) []string {
+	switch t := v.(type) {
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, strings.TrimSpace(s))
+			}
+		}
+		return out
+	case string:
+		var out []string
+		for part := range strings.SplitSeq(t, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
 func (m *mcpHandler) inspectWebDOM(ctx context.Context, prov, id string, p map[string]any) (string, error) {
+	ac, err := m.s.agentClient(ctx, prov, id)
+	if err != nil {
+		return "", err
+	}
+	req := contract.CDPRequest{
+		Socket:    strArg(p, "socket"),
+		TargetID:  strArg(p, "target"),
+		Op:        "snapshot",
+		Attrs:     parseStringSlice(p["attrs"]),
+		Selectors: boolArg(p, "selectors", false) || p["attrs"] != nil,
+		MaxNodes:  intArg(p, "maxNodes", 150),
+	}
+	if ref := cmp.Or(p["ref"], p["selector"]); ref != nil {
+		req.NodeID, req.Selector = parseWebRef(ref)
+	}
+	resp, err := ac.DevToolsCDP(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	return mcpfmt.FormatAXTree(resp, strArg(p, "find"), intArg(p, "maxNodes", 150)), nil
+}
+
+func (m *mcpHandler) inspectWebFind(ctx context.Context, prov, id string, p map[string]any) (string, error) {
+	query := strArg(p, "query")
+	role := strArg(p, "role")
+	if query == "" && role == "" {
+		return "", fmt.Errorf("%w: web.find requires query or role", contract.ErrInvalid)
+	}
 	ac, err := m.s.agentClient(ctx, prov, id)
 	if err != nil {
 		return "", err
@@ -284,70 +402,334 @@ func (m *mcpHandler) inspectWebDOM(ctx context.Context, prov, id string, p map[s
 	resp, err := ac.DevToolsCDP(ctx, contract.CDPRequest{
 		Socket:   strArg(p, "socket"),
 		TargetID: strArg(p, "target"),
-		Op:       "snapshot",
-		MaxNodes: intArg(p, "maxNodes", 150),
+		Op:       "find",
+		Query:    query,
+		Role:     role,
+		Attrs:    parseStringSlice(p["attrs"]),
+		MaxNodes: intArg(p, "limit", 30),
 	})
 	if err != nil {
 		return "", err
 	}
-	return mcpfmt.FormatAXTree(resp, strArg(p, "find"), intArg(p, "maxNodes", 150)), nil
+	return mcpfmt.FormatWebFind(resp, cmp.Or(query, role)), nil
 }
 
-func (m *mcpHandler) actWebRun(ctx context.Context, prov, id string, p map[string]any) (string, error) {
-	arr, ok := p["steps"].([]any)
-	if !ok || len(arr) == 0 {
-		return "", fmt.Errorf("%w: web.run requires non-empty steps[]", contract.ErrInvalid)
-	}
+func (m *mcpHandler) inspectWebText(ctx context.Context, prov, id string, p map[string]any) (string, error) {
 	ac, err := m.s.agentClient(ctx, prov, id)
 	if err != nil {
 		return "", err
 	}
+	req := contract.CDPRequest{
+		Socket:   strArg(p, "socket"),
+		TargetID: strArg(p, "target"),
+		Op:       "text",
+		MaxNodes: intArg(p, "maxChars", 12000),
+	}
+	if ref := cmp.Or(p["ref"], p["selector"]); ref != nil {
+		req.NodeID, req.Selector = parseWebRef(ref)
+	}
+	resp, err := ac.DevToolsCDP(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(resp.Result) == "" {
+		return "(no visible text on target)", nil
+	}
+	return resp.Result, nil
+}
+
+func (m *mcpHandler) inspectWebSelectors(ctx context.Context, prov, id string, p map[string]any) (string, error) {
+	ac, err := m.s.agentClient(ctx, prov, id)
+	if err != nil {
+		return "", err
+	}
+	req := contract.CDPRequest{
+		Socket:   strArg(p, "socket"),
+		TargetID: strArg(p, "target"),
+		Op:       "selectors",
+		Text:     strArg(p, "text"),
+		Role:     strArg(p, "role"),
+	}
+	if ref := cmp.Or(p["ref"], p["selector"]); ref != nil {
+		req.NodeID, req.Selector = parseWebRef(ref)
+	}
+	if req.NodeID == 0 && req.Selector == "" && req.Text == "" && req.Role == "" {
+		return "", fmt.Errorf("%w: web.selectors requires ref (\"w12\"), selector, text, or role", contract.ErrInvalid)
+	}
+	resp, err := ac.DevToolsCDP(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	return mcpfmt.FormatWebSelectors(resp.Result, resp), nil
+}
+
+func (m *mcpHandler) inspectWebShot(ctx context.Context, prov, id string, p map[string]any) (mcpOutcome, error) {
+	ac, err := m.s.agentClient(ctx, prov, id)
+	if err != nil {
+		return mcpOutcome{}, err
+	}
+	req := contract.CDPRequest{
+		Socket:   strArg(p, "socket"),
+		TargetID: strArg(p, "target"),
+		Op:       "shot",
+		Quality:  intArg(p, "quality", 80),
+	}
+	if ref := cmp.Or(p["ref"], p["selector"]); ref != nil {
+		req.NodeID, req.Selector = parseWebRef(ref)
+	}
+	if rawPad, ok := p["padding"].(float64); ok {
+		req.Padding = rawPad
+	}
+	if rectRaw, ok := p["rect"].([]any); ok && len(rectRaw) == 4 {
+		req.Rect = []float64{numAt(rectRaw, 0), numAt(rectRaw, 1), numAt(rectRaw, 2), numAt(rectRaw, 3)}
+	}
+	resp, err := ac.DevToolsCDP(ctx, req)
+	if err != nil {
+		return mcpOutcome{}, err
+	}
+	return mcpOutcome{
+		text:  fmt.Sprintf("webview screenshot target=%s url=%s bytes=%d", resp.Target.ID, resp.URL, len(resp.Screenshot)),
+		image: resp.Screenshot,
+		mime:  "image/jpeg",
+	}, nil
+}
+
+func parseWebTargetInto(v any, req *contract.CDPRequest, name string) error {
+	switch t := v.(type) {
+	case string:
+		req.NodeID, req.Selector = parseWebRef(t)
+		if req.NodeID == 0 && req.Selector == "" {
+			return fmt.Errorf("%w: %s string must not be empty", contract.ErrInvalid, name)
+		}
+		return nil
+	case []any:
+		if len(t) == 2 {
+			x, ok1 := t[0].(float64)
+			y, ok2 := t[1].(float64)
+			if ok1 && ok2 {
+				req.X, req.Y = &x, &y
+				return nil
+			}
+		}
+	case map[string]any:
+		if ref := cmp.Or(t["ref"], t["target"], t["selector"]); ref != nil {
+			req.NodeID, req.Selector = parseWebRef(ref)
+		}
+		req.Text = strArg(t, "text")
+		req.Role = strArg(t, "role")
+		if _, hasX := t["x"]; hasX {
+			x, _ := t["x"].(float64)
+			y, _ := t["y"].(float64)
+			req.X, req.Y = &x, &y
+		} else if _, hasOX := t["offsetX"]; hasOX {
+			x, _ := t["offsetX"].(float64)
+			y, _ := t["offsetY"].(float64)
+			req.X, req.Y = &x, &y
+		}
+		if req.NodeID == 0 && req.Selector == "" && req.Text == "" && req.Role == "" && req.X == nil {
+			return fmt.Errorf("%w: %s requires ref (\"w12\"), selector, text, or [x,y]", contract.ErrInvalid, name)
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: %s must be ref (\"w12\"), selector, [x,y], or {ref|selector|text|x,y}", contract.ErrInvalid, name)
+}
+
+func (m *mcpHandler) actWebRun(ctx context.Context, prov, id string, p map[string]any) (mcpOutcome, error) {
+	arr, ok := p["steps"].([]any)
+	if !ok || len(arr) == 0 {
+		return mcpOutcome{}, fmt.Errorf("%w: web.run requires non-empty steps[]", contract.ErrInvalid)
+	}
+	observe := cmp.Or(strArg(p, "observe"), "diff")
+	switch observe {
+	case "diff", "dom", "shot", "diff+shot", "dom+shot", "none":
+	default:
+		return mcpOutcome{}, fmt.Errorf("%w: observe must be diff, dom, shot, diff+shot, dom+shot, or none (got %q)", contract.ErrInvalid, observe)
+	}
+	if boolArg(p, "shot", false) {
+		switch observe {
+		case "none":
+			observe = "shot"
+		case "dom":
+			observe = "dom+shot"
+		case "diff":
+			observe = "diff+shot"
+		}
+	}
+	wantShot := observe == "shot" || observe == "diff+shot" || observe == "dom+shot"
+	wantDOM := observe == "dom" || observe == "dom+shot"
+	wantDiff := observe == "diff" || observe == "diff+shot"
+
+	stepTimeout := 30000
+	if raw, has := p["timeoutMs"]; has && raw != nil {
+		stepTimeout = intArg(p, "timeoutMs", 30000)
+		if stepTimeout < 100 || stepTimeout > 180000 {
+			return mcpOutcome{}, fmt.Errorf("%w: timeoutMs must be between 100 and 180000ms (got %d)", contract.ErrInvalid, stepTimeout)
+		}
+	}
+
+	ac, err := m.s.agentClient(ctx, prov, id)
+	if err != nil {
+		return mcpOutcome{}, err
+	}
 	socket, targetID := strArg(p, "socket"), strArg(p, "target")
+	var before *contract.CDPResponse
+	if wantDiff {
+		if snap, serr := ac.DevToolsCDP(ctx, contract.CDPRequest{Socket: socket, TargetID: targetID, Op: "snapshot"}); serr == nil {
+			before = &snap
+		}
+	}
 	var outputs []string
 	var last contract.CDPResponse
 	for i, item := range arr {
 		obj, ok := item.(map[string]any)
 		if !ok {
-			return "", fmt.Errorf("%w: web step %d must be an object", contract.ErrInvalid, i+1)
+			return mcpOutcome{}, fmt.Errorf("%w: steps[%d] must be an object", contract.ErrInvalid, i)
 		}
-		req := contract.CDPRequest{Socket: socket, TargetID: targetID}
+		req := contract.CDPRequest{Socket: socket, TargetID: targetID, TimeoutMS: stepTimeout}
 		switch {
 		case obj["click"] != nil:
 			req.Op = "click"
-			req.NodeID, req.Selector = parseWebRef(obj["click"])
+			if err := parseWebTargetInto(obj["click"], &req, fmt.Sprintf("steps[%d].click", i)); err != nil {
+				return mcpOutcome{}, err
+			}
+		case obj["tap"] != nil:
+			req.Op = "tap"
+			if err := parseWebTargetInto(obj["tap"], &req, fmt.Sprintf("steps[%d].tap", i)); err != nil {
+				return mcpOutcome{}, err
+			}
 		case obj["fill"] != nil:
 			req.Op = "fill"
 			fobj, ok := obj["fill"].(map[string]any)
 			if !ok {
-				return "", fmt.Errorf("%w: fill must be {target, value}", contract.ErrInvalid)
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].fill must be {target, value}", contract.ErrInvalid, i)
 			}
-			req.NodeID, req.Selector = parseWebRef(cmp.Or(fobj["target"], fobj["ref"], fobj["selector"]))
+			if err := parseWebTargetInto(cmp.Or(fobj["target"], fobj["ref"], fobj["selector"]), &req, fmt.Sprintf("steps[%d].fill.target", i)); err != nil {
+				return mcpOutcome{}, err
+			}
 			req.Value, _ = fobj["value"].(string)
+		case obj["select"] != nil:
+			req.Op = "select"
+			sobj, ok := obj["select"].(map[string]any)
+			if !ok {
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].select must be {target, value|label|index|checked}", contract.ErrInvalid, i)
+			}
+			if err := parseWebTargetInto(cmp.Or(sobj["target"], sobj["ref"], sobj["selector"]), &req, fmt.Sprintf("steps[%d].select.target", i)); err != nil {
+				return mcpOutcome{}, err
+			}
+			req.Value = strArg(sobj, "value")
+			req.Label = strArg(sobj, "label")
+			if rawIdx, ok := sobj["index"].(float64); ok {
+				idx := int(rawIdx)
+				req.Index = &idx
+			}
+			if rawChk, ok := sobj["checked"].(bool); ok {
+				req.Checked = &rawChk
+			}
+		case obj["scroll"] != nil:
+			req.Op = "scroll"
+			switch sc := obj["scroll"].(type) {
+			case string:
+				req.Direction = sc
+			case map[string]any:
+				if ref := cmp.Or(sc["target"], sc["ref"], sc["selector"]); ref != nil {
+					if err := parseWebTargetInto(ref, &req, fmt.Sprintf("steps[%d].scroll.target", i)); err != nil {
+						return mcpOutcome{}, err
+					}
+				}
+				req.Direction = cmp.Or(strArg(sc, "direction"), strArg(sc, "dir"))
+				if dx, ok := sc["deltaX"].(float64); ok {
+					req.DeltaX = dx
+				}
+				if dy, ok := sc["deltaY"].(float64); ok {
+					req.DeltaY = dy
+				}
+				if amt, ok := sc["amount"].(float64); ok && amt != 0 && req.DeltaX == 0 && req.DeltaY == 0 {
+					switch strings.ToLower(cmp.Or(req.Direction, "down")) {
+					case "up":
+						req.DeltaY = -amt
+					case "left":
+						req.DeltaX = -amt
+					case "right":
+						req.DeltaX = amt
+					default:
+						req.DeltaY = amt
+					}
+				}
+			default:
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].scroll must be \"up\"|\"down\"|\"left\"|\"right\" or object", contract.ErrInvalid, i)
+			}
+		case obj["key"] != nil:
+			k, ok := obj["key"].(string)
+			if !ok || strings.TrimSpace(k) == "" {
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].key must be a non-empty key name", contract.ErrInvalid, i)
+			}
+			req.Op = "key"
+			req.Key = k
+		case obj["type"] != nil:
+			req.Op = "type"
+			switch v := obj["type"].(type) {
+			case string:
+				req.Value = v
+				req.Submit = boolArg(obj, "submit", false)
+				if ref := cmp.Or(obj["target"], obj["ref"], obj["selector"]); ref != nil {
+					if err := parseWebTargetInto(ref, &req, fmt.Sprintf("steps[%d].type.ref", i)); err != nil {
+						return mcpOutcome{}, err
+					}
+				}
+			case map[string]any:
+				req.Value = strArg(v, "text")
+				req.Submit = boolArg(v, "submit", false)
+				if ref := cmp.Or(v["target"], v["ref"], v["selector"]); ref != nil {
+					if err := parseWebTargetInto(ref, &req, fmt.Sprintf("steps[%d].type.target", i)); err != nil {
+						return mcpOutcome{}, err
+					}
+				}
+			default:
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].type must be string or {text, target?, submit?}", contract.ErrInvalid, i)
+			}
 		case obj["navigate"] != nil:
 			req.Op = "navigate"
 			req.URL, _ = obj["navigate"].(string)
 		case obj["wait"] != nil:
 			req.Op = "wait"
-			if wobj, ok := obj["wait"].(map[string]any); ok {
-				req.Selector = strArg(wobj, "selector")
-				req.Value = strArg(wobj, "text")
-				req.TimeoutMS = intArg(wobj, "timeoutMs", 10000)
+			wobj, ok := obj["wait"].(map[string]any)
+			if !ok {
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].wait must be {selector|text|js|gone, timeoutMs?}", contract.ErrInvalid, i)
 			}
+			req.Selector = strArg(wobj, "selector")
+			req.Value = strArg(wobj, "text")
+			req.JS = strArg(wobj, "js")
+			req.Gone = strArg(wobj, "gone")
+			waitMS := min(stepTimeout, 10000)
+			if raw, has := wobj["timeoutMs"]; has && raw != nil {
+				waitMS = intArg(wobj, "timeoutMs", 10000)
+			}
+			if waitMS < 100 || waitMS > 180000 {
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].wait.timeoutMs must be between 100 and 180000ms (got %d)", contract.ErrInvalid, i, waitMS)
+			}
+			if req.Selector == "" && req.Value == "" && req.JS == "" && req.Gone == "" && wobj["timeoutMs"] == nil {
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].wait requires selector, text, js, gone, or timeoutMs", contract.ErrInvalid, i)
+			}
+			req.TimeoutMS = waitMS
 		case obj["eval"] != nil:
 			if !m.s.cfg.MCP.AllowEval {
-				return "", fmt.Errorf("%w: JavaScript eval is disabled (mcp.allowEval=false)", contract.ErrInvalid)
+				return mcpOutcome{}, fmt.Errorf("%w: JavaScript eval is disabled (mcp.allowEval=false)", contract.ErrInvalid)
+			}
+			expr, ok := obj["eval"].(string)
+			if !ok || strings.TrimSpace(expr) == "" {
+				return mcpOutcome{}, fmt.Errorf("%w: steps[%d].eval must be a non-empty JS string", contract.ErrInvalid, i)
 			}
 			req.Op = "eval"
-			req.Expr, _ = obj["eval"].(string)
+			req.Expr = expr
 		default:
-			return "", fmt.Errorf("%w: unknown web step %d", contract.ErrInvalid, i+1)
+			return mcpOutcome{}, fmt.Errorf("%w: steps[%d] has unknown key (expected click, tap, fill, select, scroll, key, type, navigate, wait, eval)", contract.ErrInvalid, i)
 		}
 		resp, err := ac.DevToolsCDP(ctx, req)
 		if err != nil {
-			return "", fmt.Errorf("web step %d (%s): %w", i+1, req.Op, err)
+			return mcpOutcome{}, fmt.Errorf("web step %d (%s): %w", i+1, req.Op, err)
 		}
 		if resp.Exception != "" {
-			return "", fmt.Errorf("web step %d JS exception: %s", i+1, resp.Exception)
+			return mcpOutcome{}, fmt.Errorf("web step %d JS exception: %s", i+1, resp.Exception)
 		}
 		last = resp
 		if req.Op == "eval" && resp.Result != "" {
@@ -360,13 +742,29 @@ func (m *mcpHandler) actWebRun(ctx context.Context, prov, id string, p map[strin
 		b.WriteByte('\n')
 		b.WriteString(o)
 	}
-	if strArg(p, "observe") == "dom" {
+	if wantDOM || wantDiff {
 		if snap, err := ac.DevToolsCDP(ctx, contract.CDPRequest{Socket: socket, TargetID: targetID, Op: "snapshot"}); err == nil {
 			b.WriteByte('\n')
-			b.WriteString(mcpfmt.FormatAXTree(snap, "", 120))
+			if wantDiff && before != nil {
+				b.WriteString(mcpfmt.DiffAXTree(*before, snap))
+			} else {
+				b.WriteString(mcpfmt.FormatAXTree(snap, "", 120))
+			}
 		}
 	}
-	return b.String(), nil
+	out := mcpOutcome{text: b.String()}
+	if wantShot {
+		if shotResp, err := ac.DevToolsCDP(ctx, contract.CDPRequest{Socket: socket, TargetID: targetID, Op: "shot"}); err == nil && len(shotResp.Screenshot) > 0 {
+			out.image = shotResp.Screenshot
+			out.mime = "image/jpeg"
+			out.text += fmt.Sprintf("\nshot bytes=%d", len(shotResp.Screenshot))
+		} else if data, scale, ct, err := ac.ScreenshotScaled(ctx, contract.ScreenshotOptions{MaxSize: 1024, Format: "jpeg", Quality: 70}); err == nil {
+			out.image = data
+			out.mime = ct
+			out.text += fmt.Sprintf("\nshot scale=%.4f", scale)
+		}
+	}
+	return out, nil
 }
 
 func parseWebRef(v any) (int64, string) {
@@ -435,12 +833,18 @@ func (m *mcpHandler) inspectDevToolsLogs(kind string) func(context.Context, stri
 		if err != nil {
 			return "", err
 		}
+		reqID := strArg(p, "requestId")
 		sum, err := ac.DevToolsSummary(ctx, contract.DevToolsSummaryQuery{
-			Kind:       kind,
-			Target:     strArg(p, "target"),
-			Grep:       strArg(p, "grep"),
-			FailedOnly: boolArg(p, "failedOnly", false),
-			Limit:      intArg(p, "limit", 40),
+			Kind:        kind,
+			Target:      strArg(p, "target"),
+			Grep:        strArg(p, "grep"),
+			Pattern:     strArg(p, "pattern"),
+			URLPattern:  strArg(p, "urlPattern"),
+			RequestID:   reqID,
+			OnlyErrors:  boolArg(p, "onlyErrors", false),
+			FailedOnly:  boolArg(p, "failedOnly", false),
+			IncludeBody: boolArg(p, "includeBody", false) || reqID != "",
+			Limit:       intArg(p, "limit", 40),
 		})
 		if err != nil {
 			return "", err
@@ -454,7 +858,24 @@ func (m *mcpHandler) inspectDevToolsLogs(kind string) func(context.Context, stri
 				fmt.Fprintf(&b, "[%s] %s %s (%s:%d)\n", e.Target, e.Console.Level, trimRunes(e.Console.Text, 160), e.Console.URL, e.Console.Line)
 			}
 			if b.Len() == 0 {
-				return "no WebView console lines captured yet", nil
+				return "no matching WebView console lines captured yet", nil
+			}
+			return strings.TrimRight(b.String(), "\n"), nil
+		}
+		if reqID != "" && len(sum.Requests) > 0 && sum.Requests[0].Request != nil {
+			r := sum.Requests[0].Request
+			fmt.Fprintf(&b, "%s  %s %s -> %d %s (%s, %dB) target=%s\n", r.ID, r.Method, r.URL, r.Status, r.StatusText, r.MimeType, r.Size, sum.Requests[0].Target)
+			if r.Error != "" {
+				fmt.Fprintf(&b, "error: %s\n", r.Error)
+			}
+			if r.PostData != "" {
+				fmt.Fprintf(&b, "requestBody: %s\n", trimRunes(r.PostData, 8192))
+			}
+			switch {
+			case r.Body != "":
+				fmt.Fprintf(&b, "responseBody: %s\n", trimRunes(r.Body, 8192))
+			case r.BodySkipped != "":
+				fmt.Fprintf(&b, "responseBody: <skipped: %s>\n", r.BodySkipped)
 			}
 			return strings.TrimRight(b.String(), "\n"), nil
 		}
@@ -463,10 +884,13 @@ func (m *mcpHandler) inspectDevToolsLogs(kind string) func(context.Context, stri
 				continue
 			}
 			r := e.Request
-			fmt.Fprintf(&b, "%s  %s %s -> %d (%dB) %s\n", r.ID, r.Method, trimRunes(r.URL, 120), r.Status, r.Size, r.Error)
+			fmt.Fprintf(&b, "%s  [%s] %s %s -> %d (%dB) %s\n", r.ID, e.Target, r.Method, trimRunes(r.URL, 120), r.Status, r.Size, r.Error)
+			if boolArg(p, "includeBody", false) && r.Body != "" {
+				fmt.Fprintf(&b, "  body: %s\n", trimRunes(r.Body, 512))
+			}
 		}
 		if b.Len() == 0 {
-			return "no WebView CDP network requests captured yet (check mitm.flows if traffic proxy is active)", nil
+			return "no matching WebView CDP network requests captured yet", nil
 		}
 		return strings.TrimRight(b.String(), "\n"), nil
 	}
@@ -789,11 +1213,28 @@ func (m *mcpHandler) actScriptsRun(ctx context.Context, prov, id string, p map[s
 		return fmt.Sprintf("cleared session scripts (available=%v)", st.Available), nil
 	}
 	src := strArg(p, "source")
-	if src == "" {
-		return "", fmt.Errorf("%w: scripts.run requires source (Frida JS) or op=\"clear\"", contract.ErrInvalid)
-	}
-	name := cmp.Or(strArg(p, "name"), "mcp-probe")
+	name := strArg(p, "name")
 	params, _ := p["params"].(map[string]any)
+	if src == "" {
+		ref := cmp.Or(strArg(p, "id"), name)
+		if ref == "" {
+			return "", fmt.Errorf("%w: scripts.run requires source (Frida JS), name/id (from scripts.list), or op=\"clear\"", contract.ErrInvalid)
+		}
+		who, _ := auth.FromContext(ctx)
+		st, err := m.s.findScriptByRef(ctx, who, ref)
+		if err != nil {
+			return "", err
+		}
+		if kind := cmp.Or(st.Kind, KindFrida); kind != KindFrida {
+			return "", fmt.Errorf("%w: saved script %q is kind=%s, not frida; pass it to sessions.launch or use %s.set", contract.ErrInvalid, st.Name, kind, kind)
+		}
+		resolved, err := scriptParams(st, params)
+		if err != nil {
+			return "", err
+		}
+		src, name, params = st.Source, st.Name, resolved
+	}
+	name = cmp.Or(name, "mcp-probe")
 	run, err := ac.RunScript(ctx, contract.RunScript{
 		Name:    name,
 		Source:  src,

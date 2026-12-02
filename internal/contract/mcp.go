@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 )
@@ -82,6 +83,9 @@ type AppOpen struct {
 
 type ActTarget struct {
 	Ref        string `json:"ref,omitempty" doc:"element ref from UIHierarchy, e.g. e12"`
+	Text       string `json:"text,omitempty" doc:"match element by visible text (case-insensitive substring if no exact match)"`
+	ID         string `json:"id,omitempty" doc:"match element by resource-id (full or short suffix)"`
+	Desc       string `json:"desc,omitempty" doc:"match element by content-desc"`
 	Generation int64  `json:"generation,omitempty" doc:"optional UIHierarchy generation matching ref"`
 	X          *int   `json:"x,omitempty"`
 	Y          *int   `json:"y,omitempty"`
@@ -114,7 +118,7 @@ type ActWait struct {
 	ID        string `json:"id,omitempty"`
 	Gone      string `json:"gone,omitempty" doc:"text or resource-id that must disappear"`
 	Activity  string `json:"activity,omitempty"`
-	TimeoutMS int    `json:"timeoutMs,omitempty" minimum:"100" maximum:"30000"`
+	TimeoutMS int    `json:"timeoutMs,omitempty" minimum:"100" maximum:"120000"`
 }
 
 type DeviceActStep struct {
@@ -127,13 +131,13 @@ type DeviceActStep struct {
 	Wait      *ActWait   `json:"wait,omitempty"`
 	App       AppAction  `json:"app,omitempty"`
 	Open      string     `json:"open,omitempty"`
-	SleepMS   int        `json:"sleepMs,omitempty" minimum:"0" maximum:"10000"`
+	SleepMS   int        `json:"sleepMs,omitempty" minimum:"0" maximum:"30000"`
 }
 
 type DeviceActRequest struct {
 	Steps     []DeviceActStep `json:"steps" minItems:"1" maxItems:"25"`
-	Observe   string          `json:"observe,omitempty" enum:"diff,tree,shot,none" doc:"what to capture after steps finish (default diff)"`
-	TimeoutMS int             `json:"timeoutMs,omitempty" minimum:"100" maximum:"60000"`
+	Observe   string          `json:"observe,omitempty" enum:"diff,tree,shot,diff+shot,tree+shot,none" doc:"what to capture after steps finish (default diff)"`
+	TimeoutMS int             `json:"timeoutMs,omitempty" minimum:"100" maximum:"180000"`
 }
 
 type DeviceActResult struct {
@@ -148,11 +152,16 @@ type DeviceActResult struct {
 }
 
 type DevToolsSummaryQuery struct {
-	Kind       string `query:"kind" enum:"console,network,all" doc:"console, network, or all"`
-	Target     string `query:"target" doc:"filter by DevTools target ID"`
-	Grep       string `query:"grep" maxLength:"200"`
-	FailedOnly bool   `query:"failedOnly"`
-	Limit      int    `query:"limit" minimum:"1" maximum:"200"`
+	Kind        string `query:"kind" enum:"console,network,all" doc:"console, network, or all"`
+	Target      string `query:"target" doc:"filter by DevTools target ID"`
+	Grep        string `query:"grep" maxLength:"200"`
+	Pattern     string `query:"pattern" maxLength:"200"`
+	URLPattern  string `query:"urlPattern" maxLength:"200"`
+	RequestID   string `query:"requestId" maxLength:"128"`
+	OnlyErrors  bool   `query:"onlyErrors"`
+	FailedOnly  bool   `query:"failedOnly"`
+	IncludeBody bool   `query:"includeBody"`
+	Limit       int    `query:"limit" minimum:"1" maximum:"200"`
 }
 
 type DevToolsSummary struct {
@@ -161,41 +170,66 @@ type DevToolsSummary struct {
 }
 
 type AXNode struct {
-	NodeID           string `json:"nodeId"`
-	BackendDOMNodeID int64  `json:"backendDomNodeId,omitempty"`
-	ParentID         string `json:"parentId,omitempty"`
-	Role             string `json:"role,omitempty"`
-	Name             string `json:"name,omitempty"`
-	Value            string `json:"value,omitempty"`
-	Disabled         bool   `json:"disabled,omitempty"`
-	Focused          bool   `json:"focused,omitempty"`
-	Checked          string `json:"checked,omitempty"`
-	Expanded         bool   `json:"expanded,omitempty"`
-	Depth            int    `json:"depth,omitempty"`
+	NodeID           string            `json:"nodeId"`
+	BackendDOMNodeID int64             `json:"backendDomNodeId,omitempty"`
+	ParentID         string            `json:"parentId,omitempty"`
+	Role             string            `json:"role,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	Value            string            `json:"value,omitempty"`
+	Tag              string            `json:"tag,omitempty"`
+	Attrs            map[string]string `json:"attrs,omitempty"`
+	Selector         string            `json:"selector,omitempty"`
+	Disabled         bool              `json:"disabled,omitempty"`
+	Focused          bool              `json:"focused,omitempty"`
+	Checked          string            `json:"checked,omitempty"`
+	Expanded         bool              `json:"expanded,omitempty"`
+	Depth            int               `json:"depth,omitempty"`
 }
 
 type CDPRequest struct {
-	Socket    string `json:"socket,omitempty"`
-	TargetID  string `json:"targetId,omitempty" doc:"empty picks the first page target"`
-	Op        string `json:"op" enum:"snapshot,click,fill,navigate,wait,eval,clear"`
-	NodeID    int64  `json:"nodeId,omitempty" doc:"CDP backendDOMNodeId from snapshot"`
-	Selector  string `json:"selector,omitempty" doc:"CSS selector fallback for click/fill/wait"`
-	Value     string `json:"value,omitempty" maxLength:"16384"`
-	URL       string `json:"url,omitempty" maxLength:"4096"`
-	Expr      string `json:"expr,omitempty" maxLength:"16384"`
-	Cookies   bool   `json:"cookies,omitempty"`
-	Storage   bool   `json:"storage,omitempty"`
-	MaxNodes  int    `json:"maxNodes,omitempty"`
-	TimeoutMS int    `json:"timeoutMs,omitempty"`
+	Socket    string    `json:"socket,omitempty"`
+	TargetID  string    `json:"targetId,omitempty" doc:"empty picks the first page target"`
+	Op        string    `json:"op" enum:"snapshot,find,text,selectors,shot,click,tap,fill,select,scroll,key,type,navigate,wait,eval,clear"`
+	NodeID    int64     `json:"nodeId,omitempty" doc:"CDP backendDOMNodeId from snapshot"`
+	Selector  string    `json:"selector,omitempty" doc:"CSS selector fallback for element operations"`
+	Text      string    `json:"text,omitempty" doc:"text/name filter for find, selectors, click, tap"`
+	Role      string    `json:"role,omitempty" doc:"role filter for find or selectors"`
+	Query     string    `json:"query,omitempty" doc:"search query for find"`
+	Attrs     []string  `json:"attrs,omitempty" doc:"DOM attribute names to include in snapshot/find"`
+	JS        string    `json:"js,omitempty" maxLength:"16384" doc:"JavaScript predicate to wait for until truthy"`
+	Gone      string    `json:"gone,omitempty" maxLength:"4096" doc:"CSS selector or text that must disappear"`
+	Value     string    `json:"value,omitempty" maxLength:"16384"`
+	Label     string    `json:"label,omitempty" maxLength:"1024"`
+	Index     *int      `json:"index,omitempty"`
+	Checked   *bool     `json:"checked,omitempty"`
+	Key       string    `json:"key,omitempty" maxLength:"64"`
+	Direction string    `json:"direction,omitempty" enum:"up,down,left,right"`
+	X         *float64  `json:"x,omitempty"`
+	Y         *float64  `json:"y,omitempty"`
+	DeltaX    float64   `json:"deltaX,omitempty"`
+	DeltaY    float64   `json:"deltaY,omitempty"`
+	Rect      []float64 `json:"rect,omitempty"`
+	Padding   float64   `json:"padding,omitempty"`
+	Quality   int       `json:"quality,omitempty"`
+	Submit    bool      `json:"submit,omitempty"`
+	Selectors bool      `json:"selectors,omitempty"`
+	URL       string    `json:"url,omitempty" maxLength:"4096"`
+	Expr      string    `json:"expr,omitempty" maxLength:"16384"`
+	Cookies   bool      `json:"cookies,omitempty"`
+	Storage   bool      `json:"storage,omitempty"`
+	MaxNodes  int       `json:"maxNodes,omitempty"`
+	TimeoutMS int       `json:"timeoutMs,omitempty" minimum:"100" maximum:"180000"`
 }
 
 type CDPResponse struct {
-	Target    DevToolsTarget `json:"target"`
-	URL       string         `json:"url,omitempty"`
-	Title     string         `json:"title,omitempty"`
-	AXNodes   []AXNode       `json:"axNodes,omitempty"`
-	Result    string         `json:"result,omitempty"`
-	Exception string         `json:"exception,omitempty"`
+	Target     DevToolsTarget `json:"target"`
+	URL        string         `json:"url,omitempty"`
+	Title      string         `json:"title,omitempty"`
+	AXNodes    []AXNode       `json:"axNodes,omitempty"`
+	Result     string         `json:"result,omitempty"`
+	Exception  string         `json:"exception,omitempty"`
+	Screenshot []byte         `json:"screenshot,omitempty"`
+	Scale      float64        `json:"scale,omitempty"`
 }
 
 type ADBRunRequest struct {
@@ -371,8 +405,23 @@ func (a *AgentClient) DevToolsSummary(ctx context.Context, q DevToolsSummaryQuer
 	if q.Grep != "" {
 		v.Set("grep", q.Grep)
 	}
+	if q.Pattern != "" {
+		v.Set("pattern", q.Pattern)
+	}
+	if q.URLPattern != "" {
+		v.Set("urlPattern", q.URLPattern)
+	}
+	if q.RequestID != "" {
+		v.Set("requestId", q.RequestID)
+	}
+	if q.OnlyErrors {
+		v.Set("onlyErrors", "true")
+	}
 	if q.FailedOnly {
 		v.Set("failedOnly", "true")
+	}
+	if q.IncludeBody {
+		v.Set("includeBody", "true")
 	}
 	if q.Limit > 0 {
 		v.Set("limit", strconv.Itoa(q.Limit))
@@ -388,7 +437,14 @@ func (a *AgentClient) DevToolsSummary(ctx context.Context, q DevToolsSummaryQuer
 
 func (a *AgentClient) DevToolsCDP(ctx context.Context, in CDPRequest) (CDPResponse, error) {
 	var out CDPResponse
-	err := a.c.do(ctx, http.MethodPost, "/v1/devtools/cdp", in, &out)
+	c := a.c
+	if in.TimeoutMS > 0 {
+		timeout := time.Duration(in.TimeoutMS)*time.Millisecond + 10*time.Second
+		if timeout > 30*time.Second {
+			c = c.withTimeout(timeout)
+		}
+	}
+	err := c.do(ctx, http.MethodPost, "/v1/devtools/cdp", in, &out)
 	return out, err
 }
 

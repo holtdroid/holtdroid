@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -409,7 +410,7 @@ func encodeID(key string) string { return base64.RawURLEncoding.EncodeToString([
 
 func decodeID(id string) (string, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(id)
-	if err != nil || len(raw) == 0 {
+	if err != nil || len(raw) == 0 || !utf8.Valid(raw) {
 		return "", fmt.Errorf("%w: artifact %q", contract.ErrNotFound, id)
 	}
 	return string(raw), nil

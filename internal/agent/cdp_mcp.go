@@ -1,11 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +16,17 @@ import (
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
+func matchFilter(haystack, query string) bool {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return true
+	}
+	if re, err := regexp.Compile("(?i)" + query); err == nil {
+		return re.MatchString(haystack)
+	}
+	return strings.Contains(strings.ToLower(haystack), strings.ToLower(query))
+}
+
 func (a *Agent) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQuery) (contract.DevToolsSummary, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -23,12 +35,28 @@ func (a *Agent) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQue
 	if limit > 200 {
 		limit = 200
 	}
-	grep := strings.ToLower(strings.TrimSpace(q.Grep))
+	pattern := strings.TrimSpace(cmp.Or(q.Pattern, q.Grep))
+	urlPattern := strings.TrimSpace(q.URLPattern)
 
 	a.watch.mu.Lock()
 	consoles := append([]contract.DevToolsEntry(nil), a.watch.consoles.lines...)
-	requests := append([]contract.DevToolsEntry(nil), a.watch.requests.lines...)
+	cdpReqs := append([]contract.DevToolsEntry(nil), a.watch.cdpRequests.lines...)
+	liveReqs := append([]contract.DevToolsEntry(nil), a.watch.requests.lines...)
 	a.watch.mu.Unlock()
+
+	if q.RequestID != "" {
+		for _, pool := range [][]contract.DevToolsEntry{cdpReqs, liveReqs} {
+			for _, e := range slices.Backward(pool) {
+				if e.Request != nil && e.Request.ID == q.RequestID {
+					return contract.DevToolsSummary{
+						Console:  []contract.DevToolsEntry{},
+						Requests: []contract.DevToolsEntry{e},
+					}, nil
+				}
+			}
+		}
+		return contract.DevToolsSummary{}, fmt.Errorf("%w: request %q not found", contract.ErrNotFound, q.RequestID)
+	}
 
 	out := contract.DevToolsSummary{
 		Console:  []contract.DevToolsEntry{},
@@ -45,7 +73,10 @@ func (a *Agent) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQue
 			if q.Target != "" && e.Target != q.Target {
 				continue
 			}
-			if grep != "" && !strings.Contains(strings.ToLower(e.Console.Text+" "+e.Console.URL), grep) {
+			if q.OnlyErrors && e.Console.Level != "error" && e.Console.Source != "exception" {
+				continue
+			}
+			if pattern != "" && !matchFilter(e.Console.Text+" "+e.Console.URL, pattern) {
 				continue
 			}
 			out.Console = append(out.Console, e)
@@ -55,6 +86,10 @@ func (a *Agent) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQue
 		}
 	}
 	if wantNet {
+		requests := cdpReqs
+		if len(requests) == 0 {
+			requests = liveReqs
+		}
 		for _, e := range requests {
 			if e.Request == nil {
 				continue
@@ -65,8 +100,18 @@ func (a *Agent) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQue
 			if q.FailedOnly && e.Request.Error == "" && e.Request.Status < 400 {
 				continue
 			}
-			if grep != "" && !strings.Contains(strings.ToLower(e.Request.URL+" "+e.Request.Method+" "+e.Request.Error), grep) {
+			if urlPattern != "" && !matchFilter(e.Request.URL, urlPattern) {
 				continue
+			}
+			if pattern != "" && !matchFilter(fmt.Sprintf("%s %s %d %s", e.Request.Method, e.Request.URL, e.Request.Status, e.Request.Error), pattern) {
+				continue
+			}
+			if !q.IncludeBody && (e.Request.Body != "" || e.Request.PostData != "") {
+				copyE := e
+				r := *e.Request
+				r.Body, r.PostData = "", ""
+				copyE.Request = &r
+				e = copyE
 			}
 			out.Requests = append(out.Requests, e)
 		}
@@ -80,6 +125,15 @@ func (a *Agent) DevToolsSummary(_ context.Context, q contract.DevToolsSummaryQue
 type cdpCaller func(ctx context.Context, method string, params any) (json.RawMessage, error)
 
 func (a *Agent) DevToolsCDP(ctx context.Context, req contract.CDPRequest) (contract.CDPResponse, error) {
+	if req.TimeoutMS > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(req.TimeoutMS)*time.Millisecond)
+		defer cancel()
+	} else {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	target, call, closeFn, err := a.openCDPTarget(ctx, req.Socket, req.TargetID)
 	if err != nil {
 		return contract.CDPResponse{}, err
@@ -93,13 +147,63 @@ func (a *Agent) DevToolsCDP(ctx context.Context, req contract.CDPRequest) (contr
 		if err != nil {
 			return resp, err
 		}
+		if len(req.Attrs) > 0 || req.NodeID > 0 || req.Selector != "" || req.Selectors {
+			nodes, err = cdpEnrichAXNodes(ctx, call, nodes, req)
+			if err != nil {
+				return resp, err
+			}
+		}
 		resp.AXNodes = nodes
+	case "find":
+		nodes, err := cdpFindNodes(ctx, call, req)
+		if err != nil {
+			return resp, err
+		}
+		resp.AXNodes = nodes
+	case "text":
+		text, err := cdpPageText(ctx, call, req)
+		if err != nil {
+			return resp, err
+		}
+		resp.Result = text
+	case "selectors":
+		res, err := cdpWebSelectors(ctx, call, req)
+		if err != nil {
+			return resp, err
+		}
+		resp.Result = res
+	case "shot":
+		shot, err := cdpWebShot(ctx, call, req)
+		if err != nil {
+			return resp, err
+		}
+		resp.Screenshot = shot
 	case "click":
-		if err := cdpClick(ctx, call, req.NodeID, req.Selector); err != nil {
+		if err := cdpClickTarget(ctx, call, req); err != nil {
+			return resp, err
+		}
+	case "tap":
+		if err := cdpTap(ctx, call, req); err != nil {
 			return resp, err
 		}
 	case "fill":
-		if err := cdpFill(ctx, call, req.NodeID, req.Selector, req.Value); err != nil {
+		if err := cdpFillTarget(ctx, call, req); err != nil {
+			return resp, err
+		}
+	case "select":
+		if err := cdpSelect(ctx, call, req); err != nil {
+			return resp, err
+		}
+	case "scroll":
+		if err := cdpScroll(ctx, call, req); err != nil {
+			return resp, err
+		}
+	case "key":
+		if err := cdpKey(ctx, call, req.Key); err != nil {
+			return resp, err
+		}
+	case "type":
+		if err := cdpType(ctx, call, req); err != nil {
 			return resp, err
 		}
 	case "navigate":
@@ -338,38 +442,6 @@ func resolveDOMBackendID(ctx context.Context, call cdpCaller, nodeID int64, sele
 	return desc.Node.BackendNodeID, nil
 }
 
-func cdpClick(ctx context.Context, call cdpCaller, nodeID int64, selector string) error {
-	backendID, err := resolveDOMBackendID(ctx, call, nodeID, selector)
-	if err != nil {
-		return err
-	}
-	_, _ = call(ctx, "DOM.scrollIntoViewIfNeeded", map[string]any{"backendNodeId": backendID})
-	raw, err := call(ctx, "DOM.getBoxModel", map[string]any{"backendNodeId": backendID})
-	if err != nil {
-		// Fall back to DOM click via Runtime.callFunctionOn when box model is unavailable.
-		return cdpCallNodeFn(ctx, call, backendID, "function(){ this.click(); }")
-	}
-	var box struct {
-		Model struct {
-			Content []float64 `json:"content"`
-		} `json:"model"`
-	}
-	if err := json.Unmarshal(raw, &box); err != nil || len(box.Model.Content) < 6 {
-		return cdpCallNodeFn(ctx, call, backendID, "function(){ this.click(); }")
-	}
-	c := box.Model.Content
-	x := (c[0] + c[4]) / 2
-	y := (c[1] + c[5]) / 2
-	for _, tp := range []string{"mousePressed", "mouseReleased"} {
-		if _, err := call(ctx, "Input.dispatchMouseEvent", map[string]any{
-			"type": tp, "x": x, "y": y, "button": "left", "clickCount": 1,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func cdpFill(ctx context.Context, call cdpCaller, nodeID int64, selector, value string) error {
 	backendID, err := resolveDOMBackendID(ctx, call, nodeID, selector)
 	if err != nil {
@@ -408,8 +480,23 @@ func cdpWait(ctx context.Context, call cdpCaller, req contract.CDPRequest) error
 		timeout = 10 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
+	var lastExc string
 	for {
 		switch {
+		case req.JS != "":
+			expr := fmt.Sprintf("Boolean(%s)", strings.TrimRight(strings.TrimSpace(req.JS), ";"))
+			v, exc, err := cdpEval(ctx, call, expr)
+			if err == nil && exc == "" && v == "true" {
+				return nil
+			}
+			if exc != "" {
+				lastExc = exc
+			}
+		case req.Gone != "":
+			expr := fmt.Sprintf(`(()=>{try{const s=%q;if(document.querySelector(s))return false;}catch(e){}return !(document.body&&document.body.innerText.includes(%q));})()`, req.Gone, req.Gone)
+			if v, _, err := cdpEval(ctx, call, expr); err == nil && v == "true" {
+				return nil
+			}
 		case req.Selector != "":
 			if v, _, err := cdpEval(ctx, call, fmt.Sprintf("!!document.querySelector(%q)", req.Selector)); err == nil && v == "true" {
 				return nil
@@ -425,6 +512,9 @@ func cdpWait(ctx context.Context, call cdpCaller, req contract.CDPRequest) error
 			return nil
 		}
 		if time.Now().After(deadline) {
+			if lastExc != "" {
+				return fmt.Errorf("web wait timed out after %s (last JS exception: %s)", timeout, lastExc)
+			}
 			return fmt.Errorf("web wait timed out after %s", timeout)
 		}
 		select {
@@ -478,7 +568,10 @@ func cdpEval(ctx context.Context, call cdpCaller, expr string) (string, string, 
 	}
 }
 
-var (
-	_ = http.StatusOK
-	_ = slices.Contains[[]string]
-)
+func cmpOr[T comparable](v, def T) T {
+	var zero T
+	if v != zero {
+		return v
+	}
+	return def
+}

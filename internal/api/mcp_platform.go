@@ -168,10 +168,15 @@ func (m *mcpHandler) inspectProvidersList(ctx context.Context, _ map[string]any)
 		for _, l := range p.Capabilities.Locations {
 			locs = append(locs, l.ID)
 		}
-		fmt.Fprintf(&b, "%s (%s)  slots:%d/%d free  abis:%s  android:%s  locations:%s  caps:[wd=%v scripts=%v mitm=%v webview=%v]",
+		var screens []string
+		for _, sc := range p.Capabilities.Screens {
+			screens = append(screens, sc.ID)
+		}
+		fmt.Fprintf(&b, "%s (%s)  slots:%d/%d free  abis:%s  android:%s  screens:%s  locations:%s  caps:[wd=%v scripts=%v mitm=%v webview=%v]",
 			p.Name, p.Capabilities.Kind, free, len(p.Capacity.Slots),
 			strings.Join(p.Capabilities.ABIs, ","),
 			cmp.Or(strings.Join(p.Capabilities.Versions, ","), "-"),
+			cmp.Or(strings.Join(screens, ","), "-"),
 			cmp.Or(strings.Join(locs, ","), "-"),
 			p.Capabilities.WebDriver, p.Capabilities.Scripts, p.Capabilities.MITM, p.Capabilities.WebView)
 		if p.Error != "" {
@@ -343,6 +348,7 @@ func (m *mcpHandler) actSessionLaunch(ctx context.Context, p map[string]any) (st
 	}
 	if sh, err := m.s.sessionWatchShare(ctx, view.Provider, view.ID); err == nil {
 		fmt.Fprintf(&b, "\nwatchUrl=%s (no-login live phone screen; share with the user or open in a ~420x860 window so they can watch live)", sh.URL)
+		b.WriteString("\nnextStep=open_watchUrl (open watchUrl in your embedded browser/preview panel before running other device actions)")
 	}
 	return b.String(), nil
 }
@@ -431,7 +437,7 @@ func (s *Server) sessionPortalURL(provider, id string) string {
 	if base == "" {
 		return ""
 	}
-	return base + "/sessions/" + provider + "/" + id
+	return base + "/session/" + provider + "/" + id
 }
 
 func formatRemaining(d time.Duration) string {

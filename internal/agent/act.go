@@ -111,6 +111,17 @@ func (a *Agent) DeviceAct(ctx context.Context, req contract.DeviceActRequest) (c
 			return res, err
 		}
 		res.After = &after
+	case "tree+shot", "diff+shot":
+		after, err := a.settledUI(ctx, 6*time.Second)
+		if err != nil {
+			return res, err
+		}
+		res.After = &after
+		data, scale, _, err := a.ScreenshotScaled(ctx, contract.ScreenshotOptions{MaxSize: 1024, Format: "jpeg", Quality: 70})
+		if err != nil {
+			return res, err
+		}
+		res.Screenshot, res.Scale = data, scale
 	default:
 		return res, fmt.Errorf("%w: unknown observe %q", contract.ErrInvalid, observe)
 	}
@@ -120,8 +131,8 @@ func (a *Agent) DeviceAct(ctx context.Context, req contract.DeviceActRequest) (c
 func (a *Agent) settledUI(ctx context.Context, wait time.Duration) (contract.UIHierarchy, error) {
 	deadline := time.Now().Add(wait)
 	for {
-		h, err := a.UIHierarchy(ctx)
-		if err == nil || !errors.Is(err, contract.ErrBusy) || time.Now().After(deadline) {
+		h, err := a.uiHierarchyOnce(ctx)
+		if err == nil || !errors.Is(err, contract.ErrBusy) || time.Now().After(deadline) || ctx.Err() != nil {
 			return h, err
 		}
 		select {
@@ -192,8 +203,20 @@ func (a *Agent) resolvePoint(ctx context.Context, target contract.ActTarget) (in
 	if target.X != nil && target.Y != nil {
 		return *target.X, *target.Y, nil
 	}
+	if target.ID != "" || target.Desc != "" || target.Text != "" {
+		live, err := a.settledUI(ctx, 5*time.Second)
+		if err != nil {
+			return 0, 0, err
+		}
+		node, err := contract.ResolveUITarget(live, target)
+		if err != nil {
+			return 0, 0, err
+		}
+		x, y := contract.NodeCenter(node.Node)
+		return x, y, nil
+	}
 	if target.Ref == "" {
-		return 0, 0, fmt.Errorf("%w: target needs ref or [x,y]", contract.ErrInvalid)
+		return 0, 0, fmt.Errorf("%w: target needs ref, [x,y], or {text|id|desc}", contract.ErrInvalid)
 	}
 	cached, ok := a.lastUI()
 	if ok && (target.Generation == 0 || cached.Generation == target.Generation) {
@@ -315,12 +338,24 @@ func (a *Agent) execWait(ctx context.Context, w contract.ActWait) error {
 		timeout = 10 * time.Second
 	}
 	deadline := time.Now().Add(timeout)
+	var lastErr error
 	for {
-		ui, err := a.UIHierarchy(ctx)
-		if err == nil && waitSatisfied(ui, w) {
-			return nil
+		ui, err := a.uiHierarchyOnce(ctx)
+		if err == nil {
+			if waitSatisfied(ui, w) {
+				return nil
+			}
+			lastErr = nil
+		} else {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			lastErr = err
 		}
 		if time.Now().After(deadline) {
+			if lastErr != nil {
+				return fmt.Errorf("wait timed out after %s (last ui error: %w)", timeout, lastErr)
+			}
 			return fmt.Errorf("wait timed out after %s", timeout)
 		}
 		select {

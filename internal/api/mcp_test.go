@@ -15,6 +15,7 @@ import (
 	"github.com/holtdroid/holtdroid/internal/audit"
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/internal/storage"
 )
 
 type bearerRT struct {
@@ -433,5 +434,183 @@ func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
 	zr, err := zip.NewReader(bytes.NewReader(skillZip.Body.Bytes()), int64(skillZip.Body.Len()))
 	if err != nil || len(zr.File) < 3 {
 		t.Fatalf("skill zip = %d files, err=%v", len(zr.File), err)
+	}
+}
+
+func TestMCPEnhancements(t *testing.T) {
+	hu := newHarnessWith(t, 2, func(c *Config) {
+		c.PublicURL = usersOrigin
+		c.Auth.Mode = auth.ModeUsers
+		c.Auth.Users.AllowedDomains = []string{"example.com"}
+		c.MCP.Enabled = true
+		c.MCP.AllowEval = true
+		c.MCP.AllowFrida = true
+		c.Scripts.Enabled = true
+		c.Scripts.Storage = storage.Config{Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: t.TempDir()}}
+	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
+
+	link, _, err := hu.srv.users.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := hu.browser()
+	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
+		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada.expect(ada.do(http.MethodPost, scriptsPath, map[string]any{
+		"name":   "URL override",
+		"scope":  ScopeGlobal,
+		"kind":   KindFrida,
+		"source": "Java.perform(() => { console.log(params.url); })",
+		"params": []map[string]any{{"name": "url", "type": "string", "required": true}},
+	}), http.StatusCreated)
+	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
+		"name": "e2e", "scopes": []string{"mcp"}, "expiresInDays": 30,
+	})).Secret
+
+	srv := httptest.NewServer(hu.handler)
+	t.Cleanup(srv.Close)
+	cs := connectMCP(t, srv.URL, mcpTok)
+
+	// 1. discover sessions.launch includes live launch choices.
+	disc, isErr := mcpCallText(t, cs, "holtdroid_discover", map[string]any{"action": "sessions.launch"})
+	if isErr || !strings.Contains(disc, "Available launch options") || !strings.Contains(disc, "provider: fake") {
+		t.Fatalf("discover sessions.launch unexpected (err=%v):\n%s", isErr, disc)
+	}
+
+	// 2. sessions.launch includes watchUrl and nextStep=open_watchUrl.
+	launched, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "sessions.launch",
+		"params": map[string]any{"build": "hello.apk", "wait": true, "timeoutSec": 10},
+	})
+	if isErr || !strings.Contains(launched, "watchUrl=") || !strings.Contains(launched, "nextStep=open_watchUrl") {
+		t.Fatalf("launch missing watchUrl/nextStep (err=%v): %s", isErr, launched)
+	}
+	handle, _, _ := strings.Cut(strings.TrimPrefix(launched, "session="), " ")
+	defer func() {
+		_, _ = mcpCallText(t, cs, "holtdroid_act", map[string]any{"action": "sessions.stop", "session": handle})
+	}()
+
+	// 3. scripts.run resolves saved library script by name without inline source.
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.run", "session": handle,
+		"params": map[string]any{"name": "URL override", "params": map[string]any{"url": "https://staging.example.com"}},
+	}); isErr || !strings.Contains(out, `frida script "URL override" loaded`) {
+		t.Fatalf("scripts.run by name failed (err=%v): %s", isErr, out)
+	}
+
+	// 4. ui.run validation reports specific field, auto-raises timeout for wait >20s, taps by {text}, and returns diff+shot image.
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "ui.run", "session": handle,
+		"params": map[string]any{
+			"steps":     []any{map[string]any{"wait": map[string]any{"text": "Sign in", "timeoutMs": 40000}}},
+			"timeoutMs": 15000,
+		},
+	}); !isErr || !strings.Contains(out, "timeoutMs (15000) is smaller than wait.timeoutMs (40000)") {
+		t.Fatalf("expected explicit timeout mismatch error, got err=%v: %s", isErr, out)
+	}
+
+	actRes, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "holtdroid_act",
+		Arguments: map[string]any{
+			"action": "ui.run", "session": handle,
+			"params": map[string]any{
+				"steps": []any{
+					map[string]any{"wait": map[string]any{"text": "Sign in", "timeoutMs": 40000}},
+					map[string]any{"tap": map[string]any{"text": "Sign in"}},
+				},
+				"observe": "diff+shot",
+			},
+		},
+	})
+	if err != nil || actRes.IsError || len(actRes.Content) < 2 {
+		t.Fatalf("ui.run text tap + diff+shot failed: %+v, %v", actRes, err)
+	}
+	if _, ok := actRes.Content[0].(*mcp.ImageContent); !ok {
+		t.Fatalf("expected ImageContent for diff+shot, got %T", actRes.Content[0])
+	}
+
+	// 5. web.run supports wait.js, timeoutMs, eval, and dom+shot.
+	webRes, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "holtdroid_act",
+		Arguments: map[string]any{
+			"action": "web.run", "session": handle,
+			"params": map[string]any{
+				"timeoutMs": 45000,
+				"steps": []any{
+					map[string]any{"wait": map[string]any{"js": "window.ready === true", "timeoutMs": 15000}},
+					map[string]any{"eval": "document.title"},
+				},
+				"observe": "dom+shot",
+			},
+		},
+	})
+	if err != nil || webRes.IsError || len(webRes.Content) < 2 {
+		t.Fatalf("web.run wait.js + dom+shot failed: %+v, %v", webRes, err)
+	}
+	if _, ok := webRes.Content[0].(*mcp.ImageContent); !ok {
+		t.Fatalf("expected ImageContent for web.run dom+shot, got %T", webRes.Content[0])
+	}
+
+	// 6. web.find, web.text, web.dom (subtree + attrs), web.selectors, web.shot, web.console, web.network & new web.run steps.
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.find", "session": handle, "params": map[string]any{"query": "Place Bet"},
+	}); isErr || !strings.Contains(out, "[w202]") || !strings.Contains(out, "data-test-id=") {
+		t.Fatalf("web.find failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.text", "session": handle,
+	}); isErr || !strings.Contains(out, "Place Bet") {
+		t.Fatalf("web.text failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.dom", "session": handle,
+		"params": map[string]any{"ref": "w202", "attrs": []any{"data-test-id", "class"}},
+	}); isErr || !strings.Contains(out, "[w202]") || !strings.Contains(out, `class="primary-btn"`) || strings.Contains(out, "[w201]") {
+		t.Fatalf("web.dom subtree+attrs failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.selectors", "session": handle, "params": map[string]any{"ref": "w202"},
+	}); isErr || !strings.Contains(out, "By.cssSelector") || !strings.Contains(out, "By.xpath") {
+		t.Fatalf("web.selectors failed (err=%v): %s", isErr, out)
+	}
+	webShotRes, err := cs.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "holtdroid_inspect",
+		Arguments: map[string]any{
+			"action": "web.shot", "session": handle,
+			"params": map[string]any{"ref": "w202", "padding": 10},
+		},
+	})
+	if err != nil || webShotRes.IsError || len(webShotRes.Content) < 2 {
+		t.Fatalf("web.shot failed: %+v, %v", webShotRes, err)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.console", "session": handle, "params": map[string]any{"onlyErrors": true},
+	}); isErr || !strings.Contains(out, "ReferenceError") || strings.Contains(out, "Rate limit") {
+		t.Fatalf("web.console onlyErrors failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.network", "session": handle, "params": map[string]any{"urlPattern": "/api/bet"},
+	}); isErr || !strings.Contains(out, "req-2") || strings.Contains(out, "req-1") {
+		t.Fatalf("web.network urlPattern failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "web.network", "session": handle, "params": map[string]any{"requestId": "req-2"},
+	}); isErr || !strings.Contains(out, "responseBody:") || !strings.Contains(out, "insufficient_balance") {
+		t.Fatalf("web.network requestId failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "web.run", "session": handle,
+		"params": map[string]any{
+			"steps": []any{
+				map[string]any{"tap": []any{120, 340}},
+				map[string]any{"scroll": "down"},
+				map[string]any{"type": "50", "submit": true},
+				map[string]any{"key": "Escape"},
+				map[string]any{"select": map[string]any{"target": "w201", "value": "EUR"}},
+				map[string]any{"wait": map[string]any{"gone": ".spinner"}},
+			},
+		},
+	}); isErr || !strings.Contains(out, "ok 6 web step(s)") {
+		t.Fatalf("web.run tap/scroll/type/key/select/gone failed (err=%v): %s", isErr, out)
 	}
 }

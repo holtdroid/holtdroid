@@ -325,6 +325,30 @@ func (s *Server) findScript(ctx context.Context, who auth.Identity, id string) (
 	return st, err
 }
 
+// findScriptByRef looks up a saved script by ID or exact case-insensitive name.
+func (s *Server) findScriptByRef(ctx context.Context, who auth.Identity, ref string) (storedScript, error) {
+	if s.scripts == nil {
+		return storedScript{}, errScriptsDisabled
+	}
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return storedScript{}, fmt.Errorf("%w: empty script name or id", contract.ErrInvalid)
+	}
+	if scriptIDRe.MatchString(ref) {
+		return s.findScript(ctx, who, ref)
+	}
+	items, err := s.listScripts(ctx, who)
+	if err != nil {
+		return storedScript{}, err
+	}
+	for _, item := range items {
+		if strings.EqualFold(item.Name, ref) {
+			return s.findScript(ctx, who, item.ID)
+		}
+	}
+	return storedScript{}, fmt.Errorf("%w: saved script %q not found (check scripts.list)", contract.ErrNotFound, ref)
+}
+
 func (s *Server) listScripts(ctx context.Context, who auth.Identity) ([]Script, error) {
 	var out []Script
 	for _, prefix := range []string{s.scripts.prefix + "users/" + userDir(who.User) + "/", s.scripts.prefix + "global/"} {

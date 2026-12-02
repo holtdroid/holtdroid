@@ -1,10 +1,11 @@
 import { Link } from "@tanstack/react-router"
-import { ChevronLeftIcon } from "lucide-react"
+import { ChevronLeftIcon, PowerOffIcon, SmartphoneIcon } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import type { Location, SessionView, StatusEvent, WatchSessionView } from "@/api/client"
 import { watchBase } from "@/api/client"
 import { canManage, useMe, useProviders, useSession, useWatchSession } from "@/api/queries"
+import { AppIcon } from "@/components/app-icon"
 import { useADBInfo, useAdbSession } from "@/components/session/adb-session"
 import { CompactWidenPill } from "@/components/session/compact-widen-pill"
 import { DevicePanel } from "@/components/session/device-panel"
@@ -22,6 +23,7 @@ import { StartProgress, sessionStartInfo } from "@/components/session/start-prog
 import { ToolTabs } from "@/components/session/tool-tabs"
 import { useNetwork } from "@/components/session/use-device"
 import { useInShell } from "@/components/shell-context"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useActivityHeartbeat } from "@/hooks/use-activity-heartbeat"
@@ -69,9 +71,10 @@ export function SessionPage({ source }: { source: SessionSource }) {
   const inShell = useInShell()
 
   const isPending = shared ? watch.isPending : own.isPending
+  const ended = shared ? watch.isError : own.isError
   const session = useMemo(
-    () => (shared ? (watch.data ? watchToSessionView(watch.data) : undefined) : own.session),
-    [shared, watch.data, own.session],
+    () => (ended ? undefined : shared ? (watch.data ? watchToSessionView(watch.data) : undefined) : own.session),
+    [ended, shared, watch.data, own.session],
   )
 
   useDocumentTitle(session ? session.label || session.package : undefined)
@@ -81,28 +84,7 @@ export function SessionPage({ source }: { source: SessionSource }) {
   }
 
   if (!session) {
-    return (
-      <div className="relative grid h-full place-items-center p-6 text-center">
-        {inShell && (
-          <Button variant="outline" size="icon" className="absolute top-5 left-6" asChild>
-            <Link to="/" aria-label="Back to apps">
-              <ChevronLeftIcon />
-            </Link>
-          </Button>
-        )}
-        <div className="grid gap-3">
-          <p className="font-medium">{shared ? "This share link is no longer active." : "This session has ended."}</p>
-          <p className="text-sm text-muted-foreground">
-            {shared ? "The link expired or the session was stopped." : "It was stopped or reaped after being idle."}
-          </p>
-          {inShell && (
-            <Button asChild>
-              <Link to="/">Back to apps</Link>
-            </Button>
-          )}
-        </div>
-      </div>
-    )
+    return <SessionEnded shared={shared} inShell={inShell} />
   }
 
   const manage = !shared && canManage(me.data, session)
@@ -161,7 +143,7 @@ function SessionWorkspace({
   const narrow = useCompactViewport()
   const pp = usePixelPerfect(provider, id)
 
-  const agentUp = session.state !== "provisioning"
+  const agentUp = session.state !== "provisioning" && session.state !== "stopping"
   useEventSource<{ state: StatusEvent }>(agentUp ? `${base}/v1/status` : null, {
     state: setStatus,
   })
@@ -235,7 +217,11 @@ function SessionWorkspace({
 
       <div ref={setShadeBounds} className="flex min-h-0 flex-1 flex-col">
         <ShadeBounds value={shadeBounds}>
-          {state !== "ready" ? (
+          {state === "stopping" ? (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <SessionEnded stopping shared={!!watchToken} inShell={inShell} session={session} />
+            </div>
+          ) : state !== "ready" ? (
             <div className="min-h-0 flex-1 overflow-auto">
               <StartProgress
                 state={state ?? session.state}
@@ -317,6 +303,90 @@ function SessionWorkspace({
         tab={network.tab}
         onTab={(t) => setNetwork((n) => ({ ...n, tab: t }))}
       />
+    </div>
+  )
+}
+
+function SessionEnded({
+  shared,
+  inShell,
+  session,
+  stopping = false,
+}: {
+  shared: boolean
+  inShell: boolean
+  session?: SessionView
+  stopping?: boolean
+}) {
+  const title = stopping ? "Session is stopping" : shared ? "Session ended or unavailable" : "This session has ended"
+  const description = stopping
+    ? "The device slot is being released and the live screen is no longer active."
+    : shared
+      ? "This share link expired, or the session was already stopped."
+      : "It was stopped or reaped after being idle."
+
+  return (
+    <div className="relative grid h-full place-items-center overflow-y-auto p-6">
+      {inShell && !session && (
+        <Button variant="outline" size="icon" className="absolute top-5 left-6" asChild>
+          <Link to="/" aria-label="Back to apps">
+            <ChevronLeftIcon />
+          </Link>
+        </Button>
+      )}
+      <section
+        aria-label={title}
+        className="bg-card flex w-full max-w-[440px] flex-col gap-4 rounded-2xl border p-6 text-left shadow-sm"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {session ? (
+              <AppIcon src={session.iconUrl} className="size-10 rounded-xl" />
+            ) : (
+              <div className="bg-muted text-muted-foreground relative grid size-10 shrink-0 place-items-center rounded-xl border">
+                <SmartphoneIcon className="size-5 opacity-45" />
+                <PowerOffIcon className="bg-card text-foreground absolute -right-1 -bottom-1 size-4 rounded-full p-0.5 shadow-xs" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-[16px] font-semibold">
+                  {session ? session.label || session.package : title}
+                </h2>
+              </div>
+              {session && <p className="text-muted-foreground truncate font-mono text-xs">{session.package}</p>}
+            </div>
+          </div>
+          <Badge variant={stopping ? "warning" : "secondary"} className="shrink-0">
+            <PowerOffIcon />
+            {stopping ? "Stopping" : "Ended"}
+          </Badge>
+        </div>
+
+        <div className="bg-muted/40 grid gap-1 rounded-xl border border-dashed px-4 py-3">
+          {session && <p className="text-sm font-medium">{title}</p>}
+          <p className="text-muted-foreground text-sm leading-relaxed">{description}</p>
+        </div>
+
+        {session && (
+          <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-y-1.5 text-[13px]">
+            <dt className="text-muted-foreground">Session</dt>
+            <dd className="truncate font-mono">{session.id}</dd>
+            <dt className="text-muted-foreground">Device</dt>
+            <dd className="truncate font-mono">{session.slotLabel || session.slot}</dd>
+          </dl>
+        )}
+
+        {inShell ? (
+          <Button asChild className="w-full">
+            <Link to="/">Back to apps</Link>
+          </Button>
+        ) : (
+          <p className="text-muted-foreground text-xs">
+            You can close this view or start a new session from the portal.
+          </p>
+        )}
+      </section>
     </div>
   )
 }

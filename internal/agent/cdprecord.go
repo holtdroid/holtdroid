@@ -97,16 +97,21 @@ func newCDPPage(target string, sink devtoolsSink) *cdpPage {
 // emit writes a line while a recording runs; its times are the watch's
 // clock until here, and a T of 0 is now.
 func (p *cdpPage) emit(e contract.DevToolsEntry) {
-	if p.kind != "proxy" && p.sink.Proxied() && (e.Type == contract.DevToolsRequestEntry || e.Type == contract.DevToolsSocketEntry || e.Type == contract.DevToolsFrameEntry) {
-		return
-	}
-	live := p.sink.Watching() && e.Type != contract.DevToolsConsoleEntry
 	if e.Target == "" {
 		e.Target = p.target
 	}
 	if e.T <= 0 {
 		e.T = p.sink.Clock()
 	}
+	if e.Type == contract.DevToolsRequestEntry && p.kind != "proxy" {
+		if kr, ok := p.sink.(interface{ KeepCDPRequest(contract.DevToolsEntry) }); ok {
+			kr.KeepCDPRequest(e)
+		}
+	}
+	if p.kind != "proxy" && p.sink.Proxied() && (e.Type == contract.DevToolsRequestEntry || e.Type == contract.DevToolsSocketEntry || e.Type == contract.DevToolsFrameEntry) {
+		return
+	}
+	live := p.sink.Watching() && e.Type != contract.DevToolsConsoleEntry
 	if e.Type == contract.DevToolsConsoleEntry {
 		if kc, ok := p.sink.(interface{ KeepConsole(contract.DevToolsEntry) }); ok {
 			kc.KeepConsole(e)
@@ -448,8 +453,13 @@ func (p *cdpPage) handle(method string, raw json.RawMessage) {
 			req.BodySkipped = "type"
 		case req.Size > cdpBodyLimit:
 			req.BodySkipped = "size"
-		case p.call == nil || !p.sink.Recording():
+		case p.call == nil:
 		default:
+			_, hasKeep := p.sink.(interface{ KeepCDPRequest(contract.DevToolsEntry) })
+			wantWatchBody := hasKeep && (req.ResourceType == "XHR" || req.ResourceType == "Fetch" || req.ResourceType == "Document" || req.ResourceType == "Other")
+			if !p.sink.Recording() && !wantWatchBody {
+				break
+			}
 			p.background(func(ctx context.Context) {
 				p.body(ctx, e.RequestID, &req)
 				p.emit(contract.DevToolsEntry{T: now, Type: contract.DevToolsRequestEntry, Request: &req})

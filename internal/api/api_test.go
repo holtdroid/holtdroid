@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/holtdroid/holtdroid/internal/audit"
 	"github.com/holtdroid/holtdroid/internal/auth"
@@ -928,6 +929,12 @@ func TestWebViewCatalog(t *testing.T) {
 	}
 	if rec := launch(map[string]string{"webview": encodeID("nope.apk")}); rec.Code != http.StatusNotFound {
 		t.Fatalf("an unknown build: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := launch(map[string]string{"webview": "stable", "provider": "fake"}); rec.Code != http.StatusCreated || decode[SessionView](t, rec).WebView != "156.0.8078.47" {
+		t.Fatalf("stable alias on fake: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := launch(map[string]string{"webview": "nonexistent"}); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "channels:") || !utf8.Valid(rec.Body.Bytes()) {
+		t.Fatalf("bogus webview should return clean UTF-8 error with choices: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = launch(map[string]string{"webview": id})
 	if rec.Code != http.StatusCreated {

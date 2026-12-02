@@ -1,6 +1,8 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -58,7 +60,7 @@ var mcpCatalog = []mcpActionSpec{
 	{
 		Name: "sessions.launch", Tool: "act", Group: "sessions",
 		Summary: "Launch a build on a device; waits for ready by default and optionally snapshots the screen tree.",
-		Params:  "{source, artifactId} OR {build:\"source/id\"|query} + {provider?, slot?, android?, screen?, location?, webview?, inspectHttps?, darkMode?, record?, saveAppData?, scripts?:[], wait?=true, timeoutSec?=120, observe?:none|tree}",
+		Params:  "{source, artifactId} OR {build:\"source/id\"|query} + {provider?, slot?, android?, screen?, location?, webview?:(\"stable\"|\"beta\"|<id>), inspectHttps?, darkMode?, record?, saveAppData?, scripts?:[], wait?=true, timeoutSec?=120, observe?:none|tree}",
 		Example: `{"action":"sessions.launch","params":{"build":"local/app.apk","inspectHttps":true,"wait":true}}`,
 	},
 	{
@@ -100,9 +102,9 @@ var mcpCatalog = []mcpActionSpec{
 	},
 	{
 		Name: "ui.run", Tool: "act", Group: "ui", NeedsSession: true,
-		Summary: "Execute a batch of native steps and settle, returning a compact UI diff by default.",
-		Params:  "{steps:[{tap:\"e12\"|[x,y]}|{long:\"e12\"|[x,y]}|{swipe:\"up\"|\"down\"|\"left\"|\"right\"|[x1,y1,x2,y2,ms]}|{scroll:{in?,until,maxSwipes?}}|{type:\"text\",submit?,ref?}|{key:\"ENTER\"|\"BACK\"|...}|{wait:{text|id|gone|activity,timeoutMs?}}|{sleep:ms}], observe?:diff|tree|shot|none, timeoutMs?=20000}",
-		Example: `{"action":"ui.run","session":"emulator/abc123","params":{"steps":[{"tap":"e4"},{"type":"user@example.com"},{"tap":"e8"}],"observe":"diff"}}`,
+		Summary: "Execute a batch of native steps and settle, returning a compact UI diff by default (auto-sizes timeoutMs for wait steps; retries busy UIAutomator dumps).",
+		Params:  "{steps:[{tap:\"e12\"|[x,y]|{text|id|desc}}|{long:\"e12\"|[x,y]|{text|id|desc}}|{swipe:\"up\"|\"down\"|\"left\"|\"right\"|[x1,y1,x2,y2,ms]}|{scroll:{in?,until,maxSwipes?}}|{type:\"text\",submit?,ref?}|{key:\"ENTER\"|\"BACK\"|...}|{wait:{text|id|gone|activity,timeoutMs?}}|{sleep:ms}], observe?:diff|tree|shot|diff+shot|tree+shot|none, shot?:bool, timeoutMs?}",
+		Example: `{"action":"ui.run","session":"emulator/abc123","params":{"steps":[{"tap":{"text":"Sign in"}},{"type":"user@example.com"},{"tap":"e8"}],"observe":"diff"}}`,
 	},
 	{
 		Name: "app.control", Tool: "act", Group: "ui", NeedsSession: true,
@@ -119,15 +121,51 @@ var mcpCatalog = []mcpActionSpec{
 	},
 	{
 		Name: "web.dom", Tool: "inspect", Group: "web", NeedsSession: true,
-		Summary: "Compact WebView/Chrome AX+DOM tree with refs (w<backendNodeId>), or search matching elements.",
-		Params:  "{target?, find?, maxNodes?=150}",
-		Example: `{"action":"web.dom","session":"emulator/abc123","params":{"find":"Bet"}}`,
+		Summary: "Compact WebView/Chrome AX+DOM tree with refs (w<backendNodeId>); supports subtree expansion (ref/selector), DOM attributes (attrs[]) and CSS selector output.",
+		Params:  "{target?, ref?, selector?, find?, attrs?:string[], selectors?:bool, maxNodes?=150}",
+		Example: `{"action":"web.dom","session":"emulator/abc123","params":{"ref":"w42","attrs":["data-test-id","class","aria-label"]}}`,
+	},
+	{
+		Name: "web.find", Tool: "inspect", Group: "web", NeedsSession: true,
+		Summary: "Search WebView DOM/AX elements by role, name, text, id, class, or data-test-id, returning w<backendNodeId> refs, attributes and CSS selectors.",
+		Params:  "{target?, query, role?, attrs?:string[], limit?=30}",
+		Example: `{"action":"web.find","session":"emulator/abc123","params":{"query":"Place Bet"}}`,
+	},
+	{
+		Name: "web.text", Tool: "inspect", Group: "web", NeedsSession: true,
+		Summary: "Extract visible rendered page text (innerText) or a specific container's text in one call.",
+		Params:  "{target?, ref?, selector?, maxChars?=12000}",
+		Example: `{"action":"web.text","session":"emulator/abc123"}`,
+	},
+	{
+		Name: "web.selectors", Tool: "inspect", Group: "web", NeedsSession: true,
+		Summary: "Evaluate and rank unique CSS & XPath locators (data-test-id, #id, aria-label, class, short CSS path, XPath) with live match counts for a WebView element.",
+		Params:  "{target?, ref?, selector?, text?, role?}",
+		Example: `{"action":"web.selectors","session":"emulator/abc123","params":{"ref":"w202"}}`,
+	},
+	{
+		Name: "web.shot", Tool: "inspect", Group: "web", NeedsSession: true,
+		Summary: "Capture a CDP screenshot clipped to the WebView viewport, a specific element (ref/selector), or a [x,y,w,h] rectangle.",
+		Params:  "{target?, ref?, selector?, rect?:[x,y,w,h], padding?=8, quality?=80}",
+		Example: `{"action":"web.shot","session":"emulator/abc123","params":{"ref":"w202","padding":12}}`,
+	},
+	{
+		Name: "web.console", Tool: "inspect", Group: "web", NeedsSession: true,
+		Summary: "Read WebView CDP console messages & uncaught exceptions with error-only and pattern filtering.",
+		Params:  "{target?, onlyErrors?:bool, pattern?, grep?, limit?=40}",
+		Example: `{"action":"web.console","session":"emulator/abc123","params":{"onlyErrors":true}}`,
+	},
+	{
+		Name: "web.network", Tool: "inspect", Group: "web", NeedsSession: true,
+		Summary: "Read WebView CDP network requests (filtered by urlPattern/pattern/failedOnly) or fetch full request/response bodies by requestId.",
+		Params:  "{target?, urlPattern?, pattern?, grep?, requestId?, failedOnly?:bool, includeBody?:bool, limit?=40}",
+		Example: `{"action":"web.network","session":"emulator/abc123","params":{"urlPattern":"history/days","includeBody":true}}`,
 	},
 	{
 		Name: "web.run", Tool: "act", Group: "web", NeedsSession: true,
-		Summary: "Run batched steps in a Chrome/WebView target: click, fill, navigate, wait, eval.",
-		Params:  "{target?, steps:[{click:\"w12\"|selector}|{fill:{target,value}}|{navigate:url}|{wait:{selector|text|timeoutMs}}|{eval:js}], observe?:dom|none}",
-		Example: `{"action":"web.run","session":"emulator/abc123","params":{"steps":[{"fill":{"target":"w15","value":"100"}},{"click":"w22"}]}}`,
+		Summary: "Run batched WebView/Chrome steps and return DOM diff by default: click, tap (real touch for canvas/coords), fill, select, scroll, key, type, navigate, wait (selector/text/js/gone), eval (awaits Promises and honors timeoutMs).",
+		Params:  "{target?, steps:[{click:\"w12\"|selector|[x,y]|{text}}|{tap:\"w12\"|[x,y]|{ref,x?,y?}}|{fill:{target,value}}|{select:{target,value|label|index|checked}}|{scroll:\"up\"|\"down\"|\"left\"|\"right\"|{target?,direction?,amount?}}|{key:\"Enter\"|\"Escape\"|...}|{type:\"text\"|{text,target?,submit?}}|{navigate:url}|{wait:{selector|text|js|gone,timeoutMs?}}|{eval:js}], observe?:diff|dom|shot|diff+shot|dom+shot|none, shot?:bool, timeoutMs?=30000}",
+		Example: `{"action":"web.run","session":"emulator/abc123","params":{"steps":[{"fill":{"target":"w201","value":"100"}},{"tap":"w202"},{"wait":{"js":"window.ready===true","timeoutMs":15000}}],"observe":"diff+shot"}}`,
 	},
 	{
 		Name: "web.clear", Tool: "act", Group: "web", NeedsSession: true,
@@ -210,9 +248,9 @@ var mcpCatalog = []mcpActionSpec{
 	},
 	{
 		Name: "scripts.run", Tool: "act", Group: "scripts", NeedsSession: true,
-		Summary: "Run an inline Frida script now or on restart (or read recent script logs with op:\"log\").",
-		Params:  "{name?, source?, params?:{}, restart?:bool, keep?:bool, op?:run|clear}",
-		Example: `{"action":"scripts.run","session":"emulator/abc123","params":{"name":"trace-url","source":"Java.perform(() => { console.log('ready'); })"}}`,
+		Summary: "Run a saved Frida script from scripts.list by name/id, or run inline Frida JS now or on restart.",
+		Params:  "{name?, id?, source?, params?:{}, restart?:bool, keep?:bool, op?:run|clear}",
+		Example: `{"action":"scripts.run","session":"emulator/abc123","params":{"name":"URL override","params":{"url":"https://staging.example.com"}}}`,
 	},
 	{
 		Name: "recording.get", Tool: "inspect", Group: "recording", NeedsSession: true,
@@ -244,14 +282,14 @@ var mcpPlaybooks = map[string]string{
 	"use-android": `Playbook — Interactive Android & Browser Usage
 1. Find an app or browser build: inspect builds.list {query:"chrome"} or {query:"myapp"}.
 2. Launch a device: act sessions.launch {build:"...", location?:"pl", wait:true}. Keep the returned session handle ("provider/id") and watchUrl.
-3. Let the user watch live: send watchUrl to the user or open it in a compact ~420x860 browser window (shows just the phone screen with no login required).
-4. Observe before acting: inspect ui.tree (or web.targets + web.dom inside Chromium/WebView). Only call ui.shot when ui.tree is empty (games/Flutter/canvas) or visual layout matters.
-5. Combine obvious sequences into one act ui.run / web.run batch with observe:"diff" (e.g. tap field, type text, tap Submit, wait for text).
+3. Mandatory live view: immediately after sessions.launch (before any other actions), open watchUrl in your built-in browser/preview panel (~420x860 window; no login required). Do not just paste the link in chat when you have a browser/preview tool.
+4. Observe before acting: inspect ui.tree (or web.targets + web.dom inside Chromium/WebView). Only call ui.shot when ui.tree is empty (games/Flutter/canvas) or pass observe:"diff+shot" / shot:true to attach a visual marker screenshot.
+5. Combine obvious sequences into one act ui.run / web.run batch (e.g. tap {text:"..."}, type text, tap Submit, wait for text or JS condition {wait:{js:"..."}}).
 6. Always call act sessions.stop when finished so the device slot returns to the pool.`,
 
 	"debug-app": `Playbook — App Debugging, Traffic & Frida Verification
-1. Launch with MITM decryption ready: act sessions.launch {build:"...", inspectHttps:true, record:true, wait:true} — or toggle live via act mitm.set {inspectHttps:true}. Share or open the returned watchUrl in a compact window so the user can follow along live.
-2. Reproduce the bug with act ui.run / web.run, tagging key points via act recording.mark {op:"mark", label:"..."}.
+1. Launch with MITM decryption ready: act sessions.launch {build:"...", inspectHttps:true, record:true, wait:true} — or toggle live via act mitm.set {inspectHttps:true}. Immediately open the returned watchUrl in your built-in browser/preview window so the user can follow along live.
+2. Reproduce the bug with act ui.run / web.run (pass shot:true when visuals matter), tagging key points via act recording.mark {op:"mark", label:"..."}.
 3. Gather evidence without flooding context:
    - inspect logs.crash (fatal stack traces) & inspect logs.logcat {level:"W", packageOnly:true}
    - inspect mitm.flows {failedOnly:true} -> inspect mitm.flow {id:"..."} for request/response headers & body
@@ -260,21 +298,81 @@ var mcpPlaybooks = map[string]string{
 4. Test hypotheses live:
    - Mock/block/replace/delay HTTP endpoints via act mitm.set {rules:[...]}
    - Emulate poor networks via act device.set {networkProfile:"subway"} or switch VPN via {location:"de"}
-   - Hook Java/WebView methods live via act scripts.run {name:"probe", source:"Java.perform(...)"}
+   - Hook Java/WebView methods live via act scripts.run {name:"saved-script"} or {name:"probe", source:"Java.perform(...)"}
    - Inspect packages, permissions, windows or files directly via act adb.run {cmd:"..."}.`,
 
 	"investigate-for-tests": `Playbook — Investigating an App to Author Automated Tests (Native -> WebView)
-1. Launch cleanly with MITM enabled (inspectHttps:true) so you see API/WebView URLs and login screens cleanly.
-2. Explore login / onboarding variants with inspect ui.tree and act ui.run:
-   - Watch for multiple welcome/sign-in layouts (e.g. modal vs inline button) and record exact resource-ids / accessibility-ids.
+1. Check existing helpers before launching: call inspect scripts.list to see saved URL/environment override Frida scripts, MITM rules, or DNS rewrites. Launch cleanly with MITM enabled (inspectHttps:true) and open watchUrl immediately.
+2. Apply any environment/URL override scripts via act scripts.run {name:"...", params:{...}} (or pass scripts[] at launch) when driving staging/dev WebView endpoints inside a release APK.
+3. Walk through entry flows with inspect ui.tree and act ui.run (preferring guest/demo/preview entry points when available before testing authenticated paths):
+   - Watch for multiple welcome/sign-in layouts or category/item card flows (e.g. modal vs inline CTA) and record exact resource-ids / accessibility-ids.
    - For each element your test must click/read, call inspect ui.selectors {ref:"e12"} to verify selector uniqueness and grab ready Appium/Selenide locators (prefer id > accessibility id > -android uiautomator > short xpath).
-3. When a flow opens an embedded WebView or browser:
+4. When a flow opens an embedded WebView or browser:
    - Check inspect web.targets to learn the WebView process & URL, then inspect web.dom to capture stable DOM selectors and check logs.console / mitm.flows.
-4. Preserve native login between WebView tests:
-   - Verify whether act app.control {op:"clear-webview"} clears WebView cookies/cache while keeping the native account logged in (unlike clear-data).
-5. Export findings using Holtdroid WebDriver capabilities:
+   - Use act web.run with {wait:{js:"..."}} / {eval:"..."} and timeoutMs when discovering async JS readiness conditions for WebDriver waits.
+5. Preserve native state between WebView tests:
+   - Verify whether act app.control {op:"clear-webview"} clears WebView cookies/cache while keeping native state/login intact (unlike clear-data).
+6. Export findings using Holtdroid WebDriver capabilities:
    - Native + context switching: holtdroid:options {target:"native"} (UiAutomator2 + NATIVE_APP / WEBVIEW_<proc> contexts) or target:"app" / "webview" / "chrome".
    - Group tests per class on one session using markers and clear-webview / clear-data resets between tests.`,
+}
+
+func (m *mcpHandler) discoverText(ctx context.Context, topic, action string) string {
+	text := formatDiscover(topic, action)
+	if m == nil || m.s == nil {
+		return text
+	}
+	if action == "sessions.launch" || topic == "sessions" {
+		if extra := m.launchOptionsSummary(ctx); extra != "" {
+			return text + "\n\n" + extra
+		}
+	}
+	return text
+}
+
+func (m *mcpHandler) launchOptionsSummary(ctx context.Context) string {
+	var b strings.Builder
+	b.WriteString("Available launch options in this portal now:")
+	provs := m.s.listProviders(ctx)
+	if len(provs) == 0 {
+		b.WriteString("\n- provider: (none)")
+	} else {
+		var pNames, androids, screens, locs []string
+		seenAndroid := map[string]bool{}
+		seenScreen := map[string]bool{}
+		seenLoc := map[string]bool{}
+		for _, p := range provs {
+			pNames = append(pNames, fmt.Sprintf("%s (%s)", p.Name, p.Capabilities.Kind))
+			for _, v := range p.Capabilities.Versions {
+				if !seenAndroid[v] {
+					seenAndroid[v] = true
+					androids = append(androids, v)
+				}
+			}
+			for _, sc := range p.Capabilities.Screens {
+				if !seenScreen[sc.ID] {
+					seenScreen[sc.ID] = true
+					screens = append(screens, sc.ID)
+				}
+			}
+			for _, l := range p.Capabilities.Locations {
+				if !seenLoc[l.ID] {
+					seenLoc[l.ID] = true
+					locs = append(locs, l.ID)
+				}
+			}
+		}
+		fmt.Fprintf(&b, "\n- provider: %s", strings.Join(pNames, ", "))
+		fmt.Fprintf(&b, "\n- android: %s", cmp.Or(strings.Join(androids, ", "), "(provider default)"))
+		fmt.Fprintf(&b, "\n- screen: %s", cmp.Or(strings.Join(screens, ", "), "(provider/device default)"))
+		fmt.Fprintf(&b, "\n- location: %s", cmp.Or(strings.Join(locs, ", "), "(none)"))
+	}
+	if wvs, err := m.s.webviews.list(ctx); err == nil && len(wvs) > 0 {
+		fmt.Fprintf(&b, "\n- webview: %s", formatAvailableWebViews(wvs))
+	} else {
+		b.WriteString("\n- webview: (built-in only)")
+	}
+	return b.String()
 }
 
 func formatDiscover(topic, action string) string {

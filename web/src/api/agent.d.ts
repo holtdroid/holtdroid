@@ -896,6 +896,9 @@ export interface components {
             user: string;
         };
         AXNode: {
+            attrs?: {
+                [key: string]: string;
+            };
             /** Format: int64 */
             backendDomNodeId?: number;
             checked?: string;
@@ -908,6 +911,8 @@ export interface components {
             nodeId: string;
             parentId?: string;
             role?: string;
+            selector?: string;
+            tag?: string;
             value?: string;
         };
         ActScroll: {
@@ -935,13 +940,19 @@ export interface components {
             y2?: number;
         };
         ActTarget: {
+            /** @description match element by content-desc */
+            desc?: string;
             /**
              * Format: int64
              * @description optional UIHierarchy generation matching ref
              */
             generation?: number;
+            /** @description match element by resource-id (full or short suffix) */
+            id?: string;
             /** @description element ref from UIHierarchy, e.g. e12 */
             ref?: string;
+            /** @description match element by visible text (case-insensitive substring if no exact match) */
+            text?: string;
             /** Format: int64 */
             x?: number;
             /** Format: int64 */
@@ -998,8 +1009,25 @@ export interface components {
             url: string;
         };
         CDPRequest: {
+            /** @description DOM attribute names to include in snapshot/find */
+            attrs?: string[];
+            checked?: boolean;
             cookies?: boolean;
+            /** Format: double */
+            deltaX?: number;
+            /** Format: double */
+            deltaY?: number;
+            /** @enum {string} */
+            direction?: "up" | "down" | "left" | "right";
             expr?: string;
+            /** @description CSS selector or text that must disappear */
+            gone?: string;
+            /** Format: int64 */
+            index?: number;
+            /** @description JavaScript predicate to wait for until truthy */
+            js?: string;
+            key?: string;
+            label?: string;
             /** Format: int64 */
             maxNodes?: number;
             /**
@@ -1008,22 +1036,42 @@ export interface components {
              */
             nodeId?: number;
             /** @enum {string} */
-            op: "snapshot" | "click" | "fill" | "navigate" | "wait" | "eval" | "clear";
-            /** @description CSS selector fallback for click/fill/wait */
+            op: "snapshot" | "find" | "text" | "selectors" | "shot" | "click" | "tap" | "fill" | "select" | "scroll" | "key" | "type" | "navigate" | "wait" | "eval" | "clear";
+            /** Format: double */
+            padding?: number;
+            /** Format: int64 */
+            quality?: number;
+            /** @description search query for find */
+            query?: string;
+            rect?: number[];
+            /** @description role filter for find or selectors */
+            role?: string;
+            /** @description CSS selector fallback for element operations */
             selector?: string;
+            selectors?: boolean;
             socket?: string;
             storage?: boolean;
+            submit?: boolean;
             /** @description empty picks the first page target */
             targetId?: string;
+            /** @description text/name filter for find, selectors, click, tap */
+            text?: string;
             /** Format: int64 */
             timeoutMs?: number;
             url?: string;
             value?: string;
+            /** Format: double */
+            x?: number;
+            /** Format: double */
+            y?: number;
         };
         CDPResponse: {
             axNodes?: components["schemas"]["AXNode"][];
             exception?: string;
             result?: string;
+            /** Format: double */
+            scale?: number;
+            screenshot?: string;
             target: components["schemas"]["DevToolsTarget"];
             title?: string;
             url?: string;
@@ -1402,7 +1450,7 @@ export interface components {
              * @description what to capture after steps finish (default diff)
              * @enum {string}
              */
-            observe?: "diff" | "tree" | "shot" | "none";
+            observe?: "diff" | "tree" | "shot" | "diff+shot" | "tree+shot" | "none";
             steps: components["schemas"]["DeviceActStep"][];
             /** Format: int64 */
             timeoutMs?: number;
@@ -3113,7 +3161,12 @@ export interface operations {
                 /** @description filter by DevTools target ID */
                 target?: string;
                 grep?: string;
+                pattern?: string;
+                urlPattern?: string;
+                requestId?: string;
+                onlyErrors?: boolean;
                 failedOnly?: boolean;
+                includeBody?: boolean;
                 limit?: number;
             };
             header?: never;

@@ -4,7 +4,8 @@ Use this workflow when turning manual exploration of an Android app, WebView, or
 
 ## Phase 1 — Launch for full visibility
 
-Launch with HTTPS inspection and recording enabled so every native screen, WebView transition, and API call is captured:
+1. Check saved Frida scripts, traffic rules, and DNS rewrites first with `holtdroid_inspect` `scripts.list` (for URL/environment override scripts used with release builds).
+2. Launch with HTTPS inspection and recording enabled so every native screen, WebView transition, and API call is captured, then **immediately open `watchUrl` in your built-in browser/preview panel before running other device actions**:
 
 ```json
 {
@@ -18,10 +19,14 @@ Launch with HTTPS inspection and recording enabled so every native screen, WebVi
 }
 ```
 
-## Phase 2 — Map native screens and variants
+## Phase 2 — Map native screens, overrides, and variants
 
-1. Call `holtdroid_inspect` `ui.tree` to see the focused activity (`pkg/.MainActivity`) and active elements (`[e1]`, `[e2]`, ...).
-2. Always probe **stable selectors** before hardcoding them in test code:
+1. If the test targets a dev/staging endpoint inside an app, apply any saved Frida override script by name:
+   ```json
+   {"action": "scripts.run", "session": "<p>/<id>", "params": {"name": "<saved script name>", "params": {"url": "..."}, "restart": true}}
+   ```
+2. Call `holtdroid_inspect` `ui.tree` to see the focused activity (`pkg/.MainActivity`) and active elements (`[e1]`, `[e2]`, ...). Use `ui.run` with `tap` by `{text, id, desc}` or `ref`, and prefer guest/demo/preview entry points when exploring embedded views without credentials.
+3. Always probe **stable selectors** before hardcoding them in test code:
    ```json
    {"action": "ui.selectors", "session": "<p>/<id>", "params": {"ref": "e5"}}
    ```
@@ -33,9 +38,12 @@ Launch with HTTPS inspection and recording enabled so every native screen, WebVi
 ## Phase 3 — Native -> WebView transition
 
 Once a button or deep link launches an in-app game/checkout/page inside a WebView:
-1. Call `holtdroid_inspect` `web.targets` to inspect the WebView process name (`com.example.app` or `com.example.app:game`), socket, and URL.
-2. Call `holtdroid_inspect` `web.dom` `{target: "<id>"}` to read accessible DOM roles, names, values, and `w<backendNodeId>` refs.
-3. Verify interactions via `holtdroid_act` `web.run` (`fill`, `click`, `wait`) and watch `logs.console` / `mitm.flows` to learn which XHR/WebSocket events confirm completion (instead of arbitrary `Thread.sleep`).
+1. Call `holtdroid_inspect` `web.targets` to inspect the WebView process name (`com.example.app` or `com.example.app:game`), socket, and URL. When a single page target is active, `web.*` actions select it automatically.
+2. Explore and rank WebView locators quickly:
+   - Use `web.find {query}` to locate elements with refs (`[w202]`), attributes, and selectors, or `web.text` for fast visible-text assertions.
+   - Use `web.dom {ref: "w42", attrs: ["data-test-id", "class", "aria-label"]}` to expand only a specific panel/subtree with raw DOM attributes, and `web.selectors {ref: "w202"}` to get ranked, live-verified CSS and XPath locators.
+   - Use `web.shot {ref}` to crop/zoom a WebView element or `<canvas>` region without full-device screen coordinates.
+3. Verify interactions via `holtdroid_act` `web.run` (`click`, `tap` for real canvas/coordinate touch, `fill`, `select`, `scroll`, `key`, `type`, `wait` with `selector`/`text`/`js`/`gone`, `eval` with `timeoutMs`, defaulting to `observe: "diff"` or `"diff+shot"`). Watch `web.console {onlyErrors: true}`, `web.network {urlPattern, requestId}` (with response bodies even without MITM), or `mitm.flows` to confirm completion instead of arbitrary `Thread.sleep`.
 
 ## Phase 4 — Verify test isolation (`clear-webview` vs `clear-data`)
 

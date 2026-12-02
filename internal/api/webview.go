@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/rules"
@@ -184,7 +185,7 @@ func (c *webviewCatalog) get(ctx context.Context, id string) (*source.Source, st
 		return nil, "", webviewBuild{}, fmt.Errorf("%w: no WebView catalog is configured", contract.ErrInvalid)
 	}
 	key, err := decodeID(id)
-	if err != nil {
+	if err != nil || !utf8.ValidString(key) || strings.ContainsFunc(key, isControlRune) {
 		return nil, "", webviewBuild{}, fmt.Errorf("%w: WebView %q", contract.ErrNotFound, id)
 	}
 	src := c.srcs[0]
@@ -195,6 +196,9 @@ func (c *webviewCatalog) get(ctx context.Context, id string) (*source.Source, st
 	}
 	a, err := src.Get(ctx, key)
 	if err != nil {
+		if errors.Is(err, contract.ErrNotFound) {
+			return nil, "", webviewBuild{}, fmt.Errorf("%w: WebView %q", contract.ErrNotFound, id)
+		}
 		return nil, "", webviewBuild{}, fmt.Errorf("WebView %q: %w", id, err)
 	}
 	b, ok := webviewOf(id, a)
@@ -204,23 +208,27 @@ func (c *webviewCatalog) get(ctx context.Context, id string) (*source.Source, st
 	return src, key, b, nil
 }
 
+func isControlRune(r rune) bool { return r < 0x20 || r == 0x7f }
+
 // apiLevels are the Android versions virtual devices offer.
 var apiLevels = map[string]int{"11": 30, "12": 31, "13": 33, "14": 34, "15": 35, "16": 36}
 
-// webviewFor resolves a launch's WebView choice and keeps only the
-// providers that can install it.
+// webviewFor resolves a launch's WebView choice (by catalog ID, release channel
+// like "stable"/"beta", milestone, or version) and keeps only the providers
+// that can install it.
 func (s *Server) webviewFor(ctx context.Context, id, android string, candidates []string) (*contract.WebViewInstall, []string, error) {
 	if id == "" {
 		return nil, candidates, nil
 	}
 	_, _, b, err := s.webviews.get(ctx, id)
+	if errors.Is(err, contract.ErrNotFound) {
+		b, err = s.resolveWebViewAlias(ctx, id, android, candidates)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	if level, ok := apiLevels[android]; ok && b.view.MinSDK > level {
-		return nil, nil, fmt.Errorf("%w: %s needs Android API level %d, Android %s is %d", contract.ErrInvalid, b.view.Title, b.view.MinSDK, android, level)
-	} else if ok && b.view.MaxSDK > 0 && level > b.view.MaxSDK {
-		return nil, nil, fmt.Errorf("%w: %s %s doesn't install on Android %s: the newest it takes is API level %d", contract.ErrInvalid, b.view.Title, b.view.Version, android, b.view.MaxSDK)
+	if err := checkWebViewSDK(b.view, android); err != nil {
+		return nil, nil, err
 	}
 	var able []string
 	for _, name := range candidates {
@@ -229,7 +237,7 @@ func (s *Server) webviewFor(ctx context.Context, id, android string, candidates 
 		}
 	}
 	if len(able) == 0 {
-		return nil, nil, fmt.Errorf("%w: no provider here can install %s %s", contract.ErrInvalid, b.view.Title, b.view.Version)
+		return nil, nil, fmt.Errorf("%w: no provider here can install %s %s (%s)", contract.ErrInvalid, b.view.Title, b.view.Version, b.view.Package)
 	}
 	return &contract.WebViewInstall{
 		URL:      strings.TrimRight(s.cfg.InternalURL, "/") + "/internal/webview/" + b.view.ID,
@@ -238,6 +246,94 @@ func (s *Server) webviewFor(ctx context.Context, id, android string, candidates 
 		Frontend: validFrontend(b.frontend),
 		ABI:      forcedABI(b.view.ABIs),
 	}, able, nil
+}
+
+func checkWebViewSDK(v WebViewView, android string) error {
+	level, ok := apiLevels[android]
+	if !ok {
+		return nil
+	}
+	if v.MinSDK > level {
+		return fmt.Errorf("%w: %s needs Android API level %d, Android %s is %d", contract.ErrInvalid, v.Title, v.MinSDK, android, level)
+	}
+	if v.MaxSDK > 0 && level > v.MaxSDK {
+		return fmt.Errorf("%w: %s %s doesn't install on Android %s: the newest it takes is API level %d", contract.ErrInvalid, v.Title, v.Version, android, v.MaxSDK)
+	}
+	return nil
+}
+
+func (s *Server) resolveWebViewAlias(ctx context.Context, query, android string, candidates []string) (webviewBuild, error) {
+	items, err := s.webviews.list(ctx)
+	if err != nil {
+		return webviewBuild{}, fmt.Errorf("WebView %q: %w", query, err)
+	}
+	var compatible, compatibleFallback, anyMatch []WebViewView
+	for _, v := range items {
+		if !matchesWebViewAlias(v, query) {
+			continue
+		}
+		anyMatch = append(anyMatch, v)
+		if checkWebViewSDK(v, android) != nil {
+			continue
+		}
+		for _, name := range candidates {
+			if caps, cerr := s.providers[name].Capabilities(ctx); cerr == nil && takesWebView(caps, v) {
+				if s.cfg.WebView.DefaultPackage != "" && v.Package == s.cfg.WebView.DefaultPackage {
+					compatible = append(compatible, v)
+				} else {
+					compatibleFallback = append(compatibleFallback, v)
+				}
+				break
+			}
+		}
+	}
+	for _, list := range [][]WebViewView{compatible, compatibleFallback, anyMatch} {
+		if len(list) > 0 {
+			_, _, b, gerr := s.webviews.get(ctx, list[0].ID)
+			return b, gerr
+		}
+	}
+	return webviewBuild{}, fmt.Errorf("%w: WebView %q not found (%s)", contract.ErrNotFound, query, formatAvailableWebViews(items))
+}
+
+func matchesWebViewAlias(v WebViewView, q string) bool {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return false
+	}
+	if strings.EqualFold(v.Version, q) || strconv.Itoa(v.Milestone) == q {
+		return true
+	}
+	return slices.ContainsFunc(v.Channels, func(ch string) bool { return strings.EqualFold(ch, q) })
+}
+
+func formatAvailableWebViews(items []WebViewView) string {
+	if len(items) == 0 {
+		return "no WebViews in catalog"
+	}
+	channels := []string{}
+	seenCh := map[string]bool{}
+	var builds []string
+	for _, v := range items {
+		for _, ch := range v.Channels {
+			if !seenCh[ch] {
+				seenCh[ch] = true
+				channels = append(channels, ch)
+			}
+		}
+		if len(builds) < 6 {
+			builds = append(builds, fmt.Sprintf("%s (%s)", v.ID, v.Version))
+		}
+	}
+	var parts []string
+	if len(channels) > 0 {
+		parts = append(parts, "channels: "+strings.Join(channels, ", "))
+	}
+	parts = append(parts, "ids: "+strings.Join(builds, ", "))
+	if len(items) > 6 {
+		parts = append(parts, fmt.Sprintf("+%d more", len(items)-6))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // takesWebView: a WebView has to be one of the provider's WebView packages

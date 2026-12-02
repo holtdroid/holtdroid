@@ -41,10 +41,11 @@ type devtoolsWatch struct {
 	// requests and sockets come from it instead of CDP (decision #199).
 	proxy *cdpPage
 
-	seq      int64
-	sockets  liveHistory
-	requests liveHistory
-	consoles liveHistory
+	seq         int64
+	sockets     liveHistory
+	requests    liveHistory
+	cdpRequests liveHistory
+	consoles    liveHistory
 }
 
 // How much of the live lines the agent keeps for watchers that come later,
@@ -88,7 +89,7 @@ func lineSize(e contract.DevToolsEntry) int {
 		n += len(e.Page.URL) + len(e.Page.Title)
 	}
 	if r := e.Request; r != nil {
-		n += len(r.URL) + len(r.Redirect) + len(r.Error)
+		n += len(r.URL) + len(r.Redirect) + len(r.Error) + len(r.PostData) + len(r.Body)
 		for k, v := range r.RequestHeaders {
 			n += len(k) + len(v)
 		}
@@ -105,7 +106,7 @@ func lineSize(e contract.DevToolsEntry) int {
 func newDevToolsWatch(dt *DevTools, log *slog.Logger) *devtoolsWatch {
 	return &devtoolsWatch{
 		dt: dt, log: log, start: time.Now(), procs: map[string]*cdpProcess{}, subs: map[chan contract.DevToolsEntry]struct{}{},
-		sockets: liveHistory{max: socketHistory}, requests: liveHistory{max: requestHistory}, consoles: liveHistory{max: consoleHistory},
+		sockets: liveHistory{max: socketHistory}, requests: liveHistory{max: requestHistory}, cdpRequests: liveHistory{max: requestHistory}, consoles: liveHistory{max: consoleHistory},
 	}
 }
 
@@ -142,6 +143,16 @@ func (w *devtoolsWatch) KeepConsole(e contract.DevToolsEntry) {
 	w.seq++
 	e.Seq = w.seq
 	w.consoles.add(e)
+	w.mu.Unlock()
+}
+
+func (w *devtoolsWatch) KeepCDPRequest(e contract.DevToolsEntry) {
+	if e.Request == nil {
+		return
+	}
+	w.mu.Lock()
+	e = w.stampLocked(e)
+	w.cdpRequests.add(e)
 	w.mu.Unlock()
 }
 
@@ -581,7 +592,12 @@ func (c *cdpConn) send(ctx context.Context, session, method string, params any) 
 		c.forget(id)
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	var cancel context.CancelFunc
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+	} else {
+		ctx, cancel = context.WithCancel(ctx)
+	}
 	if err := c.c.Write(ctx, websocket.MessageText, msg); err != nil {
 		cancel()
 		c.forget(id)
