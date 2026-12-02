@@ -33,7 +33,7 @@ export function scriptChoices(picks: ScriptPicks, scripts: Script[]): ScriptChoi
         const v = values[p.name]
         if (v !== undefined && v !== "") params[p.name] = v
       }
-      return { id: s.id, params }
+      return s.slug ? { slug: s.slug, params } : { id: s.id, params }
     })
 }
 
@@ -53,11 +53,11 @@ export function ScriptsChoice({
   if (scripts.length === 0)
     return (
       <p className="text-muted-foreground text-xs">
-        No scripts yet.{" "}
+        No matching scripts yet.{" "}
         <Link to="/scripts" search={{ id: "new", scope: "personal" }} className="text-foreground underline">
           Write one
         </Link>{" "}
-        to hook the app with Frida from its start.
+        to automate onboarding, dismiss popups, hook Frida or rewrite traffic.
       </p>
     )
   const toggle = (id: string, on: boolean) => {
@@ -88,6 +88,11 @@ export function ScriptsChoice({
                   <span className="text-muted-foreground shrink-0 text-[11px] font-normal">
                     {kindInfo[s.kind].short}
                   </span>
+                  {s.slug && (
+                    <code className="text-muted-foreground hidden shrink-0 font-mono text-[10px] sm:inline">
+                      {s.slug}
+                    </code>
+                  )}
                   {s.scope === "global" && <GlobeIcon className="text-muted-foreground size-3 shrink-0" />}
                 </span>
                 {s.description && <span className="text-muted-foreground truncate text-xs">{s.description}</span>}
@@ -110,7 +115,8 @@ export function ScriptsChoice({
         )
       })}
       <p className="text-muted-foreground text-xs">
-        Applied from the app's first start: traffic rules turn HTTPS decryption on; Frida output shows in Logcat.{" "}
+        Multiple scripts can run together: DNS and traffic rules start first, then Frida hooks, then JS{" "}
+        <code className="font-mono">onStart</code> &amp; background watchers.{" "}
         <Link to="/scripts" className="text-foreground underline">
           Manage scripts
         </Link>

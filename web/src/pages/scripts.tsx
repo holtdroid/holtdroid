@@ -1,8 +1,10 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { CopyIcon, FileCode2Icon, GlobeIcon, PlusIcon, SaveIcon, Trash2Icon, UserIcon } from "lucide-react"
+import { CopyIcon, FileCode2Icon, GlobeIcon, PlusIcon, SaveIcon, Trash2Icon, UserIcon, XIcon } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import {
+  automationTemplate,
+  automationTemplateParams,
   dnsTemplate,
   dnsTemplateParams,
   kindInfo,
@@ -19,6 +21,7 @@ import {
   useSaveScript,
   useScripts,
 } from "@/api/scripts"
+import { useApps } from "@/api/queries"
 import { CopyBlock } from "@/components/copy-button"
 import { PageHeader, Panel, SectionLabel } from "@/components/page"
 import { CodeEditor } from "@/components/scripts/code-editor"
@@ -40,7 +43,16 @@ import { cn } from "@/lib/utils"
 
 export type ScriptsSearch = { id?: string; scope?: ScriptScope; kind?: ScriptKind }
 
-const kinds: ScriptKind[] = ["frida", "mitm", "dns"]
+const kinds: ScriptKind[] = ["frida", "automation", "mitm", "dns"]
+
+function slugifyName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+}
 
 export function validateScriptsSearch(search: Record<string, unknown>): ScriptsSearch {
   const id = typeof search.id === "string" && search.id !== "" ? search.id : undefined
@@ -49,14 +61,16 @@ export function validateScriptsSearch(search: Record<string, unknown>): ScriptsS
   return { id, scope, kind }
 }
 
-type Draft = ScriptInput & { kind: ScriptKind; params: ScriptParam[] }
+type Draft = ScriptInput & { kind: ScriptKind; params: ScriptParam[]; apps: string[]; slug: string }
 
 function draftOf(s: Script): Draft {
   return {
+    slug: s.slug,
     scope: s.scope,
     kind: s.kind,
     name: s.name,
     description: s.description ?? "",
+    apps: s.apps ?? [],
     source: s.source,
     rules: s.rules,
     dns: s.dns,
@@ -67,11 +81,49 @@ function draftOf(s: Script): Draft {
 function newDraft(scope: ScriptScope, kind: ScriptKind): Draft {
   switch (kind) {
     case "mitm":
-      return { scope, kind, name: "", description: "", rules: rulesTemplate, params: rulesTemplateParams }
+      return {
+        slug: "",
+        scope,
+        kind,
+        name: "",
+        description: "",
+        apps: [],
+        rules: rulesTemplate,
+        params: rulesTemplateParams,
+      }
     case "dns":
-      return { scope, kind, name: "", description: "", dns: dnsTemplate, params: dnsTemplateParams }
+      return {
+        slug: "",
+        scope,
+        kind,
+        name: "",
+        description: "",
+        apps: [],
+        dns: dnsTemplate,
+        params: dnsTemplateParams,
+      }
+    case "automation":
+      return {
+        slug: "",
+        scope,
+        kind,
+        name: "",
+        description: "",
+        apps: [],
+        source: automationTemplate,
+        params: automationTemplateParams,
+      }
     default:
-      return { scope, kind, name: "", description: "", source: scriptTemplate, params: templateParams }
+      return {
+        slug: "",
+        scope,
+        kind,
+        name: "",
+        description: "",
+        apps: [],
+        source: scriptTemplate,
+        params: templateParams,
+      }
   }
 }
 
@@ -111,7 +163,7 @@ export function ScriptsPage() {
       <div className="mx-auto grid max-w-7xl content-start gap-6 p-4 lg:px-8 lg:py-7">
         <PageHeader
           title="Scripts"
-          description="Frida scripts, traffic rules and DNS rewrites a session applies from the app's very start. Pick them in the launch dialog, try them live on the session's Scripts tab, or pass them from tests."
+          description="Frida hooks, JS automations/watchers, traffic rules and DNS rewrites. Bind scripts to specific apps or keep them global, pick multiple at launch, or reference them by unique slug in tests and MCP."
         />
         {scripts.isError && (
           <Alert variant="destructive">
@@ -248,9 +300,9 @@ function ScriptList({
                         <span className="truncate">{s.name}</span>
                       </span>
                       <span className="text-muted-foreground truncate text-xs">
-                        {s.params.length > 0
-                          ? s.params.map((p) => p.name).join(", ")
-                          : s.description || "No parameters"}
+                        <code className="font-mono">{s.slug}</code>
+                        {(s.apps?.length ?? 0) > 0 && ` · ${s.apps.length} ${s.apps.length === 1 ? "app" : "apps"}`}
+                        {s.params.length > 0 ? ` · ${s.params.map((p) => p.name).join(", ")}` : ""}
                       </span>
                     </button>
                   </li>
@@ -287,24 +339,30 @@ function ScriptEditor({
     const parsed = JSON.parse(copy) as Draft
     return { ...parsed, scope: initial.scope, name: `${parsed.name} (copy)` }
   })
+  const [slugTouched, setSlugTouched] = useState(!!script)
   const [confirming, setConfirming] = useState(false)
+  const appsCatalog = useApps()
+  const [customApp, setCustomApp] = useState("")
   const save = useSaveScript()
   const remove = useDeleteScript()
   const now = useNow(30_000)
   const readOnly = !!script && !script.canEdit
   const problem = paramProblem(draft.params)
+  const effectiveSlug = draft.slug.trim() || slugifyName(draft.name)
+  const slugValid = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(effectiveSlug)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || !script
-  const canSave = !readOnly && dirty && draft.name.trim() !== "" && !problem && !save.isPending
+  const canSave = !readOnly && dirty && draft.name.trim() !== "" && slugValid && !problem && !save.isPending
 
   const submit = () => {
     if (!canSave) return
     save.mutate(
-      { id: script?.id, body: draft },
+      { id: script?.id, body: { ...draft, slug: effectiveSlug } },
       {
         onSuccess: (s) => {
           toast.success(script ? "Script saved" : "Script created")
           onSaved(s)
         },
+        onError: (e) => toast.error(e.message),
       },
     )
   }
@@ -314,7 +372,7 @@ function ScriptEditor({
       scripts: [
         script
           ? {
-              id: script.id,
+              slug: script.slug,
               params: Object.fromEntries(
                 draft.params.map((p) => [
                   p.name,
@@ -326,7 +384,9 @@ function ScriptEditor({
             ? { name: "inline", rules: draft.rules, params: {} }
             : draft.kind === "dns"
               ? { name: "inline", dns: draft.dns, params: {} }
-              : { source: "Java.perform(function () { /* … */ })", params: {} },
+              : draft.kind === "automation"
+                ? { name: "inline", automation: "function onStart({ ui }) { /* … */ }", params: {} }
+                : { source: "Java.perform(function () { /* … */ })", params: {} },
       ],
     },
     null,
@@ -396,17 +456,35 @@ function ScriptEditor({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1.4fr]">
         <div className="grid gap-1.5">
           <Label htmlFor="script-name">Name</Label>
           <Input
             id="script-name"
             value={draft.name}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            onChange={(e) => {
+              const name = e.target.value
+              setDraft((d) => ({ ...d, name, slug: slugTouched ? d.slug : slugifyName(name) }))
+            }}
             placeholder="e.g. Game URL override"
             maxLength={100}
             disabled={readOnly}
             autoFocus={!script}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="script-slug">Slug (unique test identifier)</Label>
+          <Input
+            id="script-slug"
+            value={draft.slug}
+            onChange={(e) => {
+              setSlugTouched(true)
+              setDraft((d) => ({ ...d, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }))
+            }}
+            placeholder="e.g. game-url-override"
+            maxLength={64}
+            className="font-mono text-xs"
+            disabled={readOnly}
           />
         </div>
         <div className="grid gap-1.5">
@@ -423,6 +501,87 @@ function ScriptEditor({
           />
         </div>
       </div>
+      <section className="grid gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <SectionLabel>Apps</SectionLabel>
+          <span className="text-muted-foreground text-xs">
+            Leave empty so every app can use this script, or limit it to selected package names.
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {draft.apps.length === 0 ? (
+            <Badge variant="secondary">All apps</Badge>
+          ) : (
+            draft.apps.map((pkg) => (
+              <Badge key={pkg} variant="secondary" className="gap-1 font-mono text-[11px]">
+                {pkg}
+                {!readOnly && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${pkg}`}
+                    onClick={() => setDraft((d) => ({ ...d, apps: d.apps.filter((x) => x !== pkg) }))}
+                    className="hover:text-foreground text-muted-foreground"
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                )}
+              </Badge>
+            ))
+          )}
+          {!readOnly && (
+            <>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="xs">
+                    <PlusIcon />
+                    Pick app
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="max-h-64 w-72 overflow-y-auto">
+                  {Array.from(appsCatalog.data?.values() ?? [])
+                    .filter((a) => !draft.apps.includes(a.package))
+                    .map((a) => (
+                      <DropdownMenuItem
+                        key={a.package}
+                        onSelect={() => setDraft((d) => ({ ...d, apps: [...d.apps, a.package] }))}
+                      >
+                        <span className="grid min-w-0">
+                          <span className="truncate font-medium">{a.name || a.package}</span>
+                          <span className="text-muted-foreground truncate font-mono text-[11px]">{a.package}</span>
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                  {Array.from(appsCatalog.data?.values() ?? []).filter((a) => !draft.apps.includes(a.package))
+                    .length === 0 && (
+                    <div className="text-muted-foreground px-2 py-1.5 text-xs">No more apps in catalog</div>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <form
+                className="flex items-center gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const pkg = customApp.trim()
+                  if (!pkg || /\s/.test(pkg) || draft.apps.includes(pkg)) return
+                  setDraft((d) => ({ ...d, apps: [...d.apps, pkg] }))
+                  setCustomApp("")
+                }}
+              >
+                <Input
+                  value={customApp}
+                  onChange={(e) => setCustomApp(e.target.value)}
+                  placeholder="com.example.app"
+                  className="h-7 w-44 font-mono text-xs"
+                  aria-label="Add app package"
+                />
+                <Button type="submit" size="xs" variant="ghost" disabled={!customApp.trim()}>
+                  Add
+                </Button>
+              </form>
+            </>
+          )}
+        </div>
+      </section>
       {!script && canGlobal && (
         <div className="flex gap-2">
           {(["personal", "global"] as const).map((sc) => (
@@ -446,19 +605,32 @@ function ScriptEditor({
         {problem && <p className="text-destructive text-sm">{problem}</p>}
       </section>
 
-      {draft.kind === "frida" && (
+      {(draft.kind === "frida" || draft.kind === "automation") && (
         <section className="grid gap-2">
           <div className="flex items-baseline justify-between gap-2">
             <SectionLabel>Code</SectionLabel>
             <span className="text-muted-foreground text-xs">
-              <code className="font-mono">Java</code> is ready; type <code className="font-mono">params.</code> for the
-              parameters. <code className="font-mono">console.log</code> goes to Logcat.
+              {draft.kind === "automation" ? (
+                <>
+                  Define{" "}
+                  <code className="font-mono">
+                    onStart({"{"} ui, web, app, device, mitm, params, log {"}"})
+                  </code>{" "}
+                  and background <code className="font-mono">watch(...)</code> hooks; runs without Frida.
+                </>
+              ) : (
+                <>
+                  <code className="font-mono">Java</code> is ready; type <code className="font-mono">params.</code> for
+                  the parameters. <code className="font-mono">console.log</code> goes to Logcat.
+                </>
+              )}
             </span>
           </div>
           <CodeEditor
             value={draft.source ?? ""}
             onChange={(source) => setDraft((d) => ({ ...d, source }))}
             params={draft.params}
+            mode={draft.kind === "automation" ? "automation" : "frida"}
             onSave={submit}
             readOnly={readOnly}
             className="h-[28rem]"

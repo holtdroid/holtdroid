@@ -233,6 +233,7 @@ locations, emulated networks, DNS and connections. Off by default
 - [ ] JavaScript hooks on requests and responses (goja) and WebSocket message rewriting (needs go-mitmproxy to forward the hooked message)
 - [ ] Phones in root mode (the provider must keep the URL across restarts)
 - [x] Live check on 2026-11-30: a saved script with a required `MY_URL` rewrote Holtdroid WebView's `loadUrl` (example.com → example.org), its `console.log` in the agent's log and in logcat as `frida:url-check`. Found on the way: a second `frida-java-bridge` in the process crashes the app, Frida's `console` is read-only
+- [x] Script library redesign & JS automations (decision #210): unique readable `slug` (409 on conflict, accepted across REST/WebDriver/MCP), optional `apps` package binding with `?package=` filtering, launch + in-session multi-select application across kinds, embedded `goja` `kind: "automation"` runner (`onStart`/`onReady` hooks + background `watch()` across `system`/`native`/`web` scopes over native UI & WebView CDP with back-off on active steps), live session Automation tab, and full MCP authoring/debugging tools (`scripts.get`, `scripts.save`, `scripts.delete`, `scripts.run` for `frida` & `automation`, `scripts.log`)
 
 ## Phase 4.9 — Audit log and telemetry
 

@@ -521,3 +521,31 @@ func (a *AgentClient) SetScripts(ctx context.Context, scripts []UserScript) (Scr
 	err := a.c.do(ctx, http.MethodPut, "/v1/scripts", map[string]any{"scripts": scripts}, &s)
 	return s, err
 }
+
+func (a *AgentClient) Automation(ctx context.Context) (AutomationState, error) {
+	var s AutomationState
+	err := a.c.do(ctx, http.MethodGet, "/v1/scripts/automation", nil, &s)
+	return s, err
+}
+
+func (a *AgentClient) SetAutomation(ctx context.Context, scripts []AutomationScript, paused *bool) (AutomationState, error) {
+	var s AutomationState
+	err := a.c.do(ctx, http.MethodPut, "/v1/scripts/automation", map[string]any{"scripts": scripts, "paused": paused}, &s)
+	return s, err
+}
+
+func (a *AgentClient) RunAutomation(ctx context.Context, in RunAutomation) (ScriptRun, error) {
+	var r ScriptRun
+	err := a.c.withTimeout(webDriverStartTimeout).do(ctx, http.MethodPost, "/v1/scripts/automation/run", in, &r)
+	return r, err
+}
+
+func (a *AgentClient) ScriptLogs(ctx context.Context, limit int) ([]ScriptLog, error) {
+	p := "/v1/scripts/logs"
+	if limit > 0 {
+		p += fmt.Sprintf("?limit=%d", limit)
+	}
+	var out ScriptLogs
+	err := a.c.do(ctx, http.MethodGet, p, nil, &out)
+	return out.Lines, err
+}

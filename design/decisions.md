@@ -6471,3 +6471,40 @@ left the portal's embedded docs links pointing at `github.io`.
 **Consequences.** One domain (`holtdroid.dev`), one sitemap covering both
 Holtdroid docs and ~77+ Chromium/WebView milestone pages, shared navigation
 between the two, and zero broken links from old `holtdroid.github.io` URLs.
+
+### #210 — Script library app bindings, unique slugs, multi-select, and JS automation scripts (`goja`) with background watchers
+
+**Context.** Scripts in #198/#202 were addressed by opaque hex IDs, shown for
+every app regardless of package, only selectable one at a time in the session
+Scripts editor, and limited to Frida hooks (`frida`), traffic rules (`mitm`),
+or DNS rewrites (`dns`). QA engineers also needed lightweight startup scripts
+(such as auto-login) and persistent background watchers (dismissing OS
+permissions, cookie banners, or WebView popups) without modifying APKs or
+requiring Frida, plus full MCP tools so AI agents can author and debug scripts
+inside live sessions.
+
+**Decision.**
+- Add unique `slug` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, auto-derived from `name` if
+  omitted, enforced unique with `409 Conflict`) and optional `apps: string[]`
+  package bindings (empty = available to all apps) across the script library,
+  `GET /api/v1/scripts?package=…`, `/api/v1/scripts/{id}` lookup, `ScriptChoice`
+  (`{slug | id, params}`), launch dialog, and session Scripts tabs (with
+  multi-select batch application for Automation, Frida, and Traffic rules).
+- Add `kind: "automation"` executed inside the session agent (`internal/agent/automation.go`)
+  via `github.com/dop251/goja` (pure Go, zero container footprint, works on both
+  virtual devices and non-rooted physical phones). Scripts define `onStart` /
+  `onReady` lifecycle hooks and register background `watch(...)` / declarative
+  `watchers` across `system`, `native`, and `web` scopes, exposing `{ui, web, app, device, mitm, params, log, sleep}`.
+  Watchers run on a ~900 ms polling loop that yields whenever `a.busy` or
+  mutating `a.acting` operations (`DeviceAct` or mutating CDP ops) are active.
+- Expose live endpoints (`GET/PUT /v1/scripts/automation`, `POST /v1/scripts/automation/run`,
+  `GET /v1/scripts/logs`), add an **Automation** tab to the session **Scripts**
+  panel (`tool-tabs.tsx` + `scripts-panel.tsx`), and add MCP tools
+  (`scripts.get`, `scripts.save`, `scripts.delete`, `scripts.log`, and multi-kind
+  `scripts.run` with `keep`/`restart`/`state`/`pause-watchers`/`resume-watchers`/`clear`).
+
+**Consequences.** Test suites reference readable `slug` keys instead of generated
+IDs; teams can organize app-specific scripts cleanly without cross-app clutter;
+sessions can combine multiple scripts across all four kinds; and both portal users
+and MCP agents can iterate live on JS onboarding/popup automations without
+needing root or Frida.

@@ -100,6 +100,7 @@ export function ToolTabs({
     terminal: !!adb && shell,
     "deep-link": !!adb,
     mitm,
+    scripts: !shared,
     dns,
     routes,
     websockets: devtools && !mitm,
@@ -202,7 +203,7 @@ export function ToolTabs({
         )}
         {mounted("scripts") && (
           <TabsContent value="scripts" forceMount className={content}>
-            <ScriptsPanel provider={session.provider} id={session.id} />
+            <ScriptsPanel provider={session.provider} id={session.id} pkg={session.package} />
           </TabsContent>
         )}
         {mounted("dns") && (

@@ -53,15 +53,27 @@ var mcpCatalog = []mcpActionSpec{
 	},
 	{
 		Name: "scripts.list", Tool: "inspect", Group: "scripts",
-		Summary: "List saved Frida scripts, traffic rules and DNS rewrites in the library (plus running session scripts when session is passed).",
-		Params:  "{kind?:frida|mitm|dns, query?}",
-		Example: `{"action":"scripts.list","params":{"kind":"frida"}}`,
+		Summary: "List saved Frida scripts, JS automations, traffic rules and DNS rewrites filtered by app package, kind or query (pass session to inspect active session scripts too).",
+		Params:  "{kind?:frida|automation|mitm|dns, package?, query?} (session?)",
+		Example: `{"action":"scripts.list","params":{"kind":"automation","package":"com.example.app"}}`,
+	},
+	{
+		Name: "scripts.get", Tool: "inspect", Group: "scripts",
+		Summary: "Fetch a saved script's metadata, apps, params and full source/rules by slug, id or name.",
+		Params:  "{slug?, id?, name?}",
+		Example: `{"action":"scripts.get","params":{"slug":"auto-login"}}`,
+	},
+	{
+		Name: "scripts.log", Tool: "inspect", Group: "scripts", NeedsSession: true,
+		Summary: "Read live automation/Frida script logs and active watcher status on a running session.",
+		Params:  "{limit?=50}",
+		Example: `{"action":"scripts.log","session":"emulator/abc123","params":{"limit":50}}`,
 	},
 	{
 		Name: "sessions.launch", Tool: "act", Group: "sessions",
 		Summary: "Launch a build on a device; waits for ready by default and optionally snapshots the screen tree.",
-		Params:  "{source, artifactId} OR {build:\"source/id\"|query} + {provider?, slot?, android?, screen?, location?, webview?:(\"stable\"|\"beta\"|<id>), inspectHttps?, darkMode?, record?, saveAppData?, scripts?:[], wait?=true, timeoutSec?=120, observe?:none|tree}",
-		Example: `{"action":"sessions.launch","params":{"build":"local/app.apk","inspectHttps":true,"wait":true}}`,
+		Params:  "{source, artifactId} OR {build:\"source/id\"|query} + {provider?, slot?, android?, screen?, location?, webview?:(\"stable\"|\"beta\"|<id>), inspectHttps?, darkMode?, record?, saveAppData?, scripts?:[{slug|id|name, params?, source?, automation?, rules?, dns?}], wait?=true, timeoutSec?=120, observe?:none|tree}",
+		Example: `{"action":"sessions.launch","params":{"build":"local/app.apk","inspectHttps":true,"scripts":[{"slug":"auto-login"}],"wait":true}}`,
 	},
 	{
 		Name: "sessions.install", Tool: "act", Group: "sessions", NeedsSession: true,
@@ -247,10 +259,22 @@ var mcpCatalog = []mcpActionSpec{
 		Example: `{"action":"device.set","session":"emulator/abc123","params":{"location":"pl","networkProfile":"lte"}}`,
 	},
 	{
+		Name: "scripts.save", Tool: "act", Group: "scripts",
+		Summary: "Create or update a saved script (frida, automation JS, mitm, dns) with optional app package bindings and unique slug.",
+		Params:  "{id?, slug?, name, kind?:frida|automation|mitm|dns, description?, apps?:string[], scope?:personal|global, source?, rules?, dns?, params?:[], overwrite?=true}",
+		Example: `{"action":"scripts.save","params":{"slug":"auto-dismiss-perm","name":"Auto-dismiss permissions","kind":"automation","source":"watch('perm', {scope:'system', textAny:['Allow','While using the app']}, ({ui}) => ui.tap({text:'Allow'}))"}}`,
+	},
+	{
+		Name: "scripts.delete", Tool: "act", Group: "scripts",
+		Summary: "Delete a saved script by slug, id or name.",
+		Params:  "{slug?, id?, name?}",
+		Example: `{"action":"scripts.delete","params":{"slug":"auto-dismiss-perm"}}`,
+	},
+	{
 		Name: "scripts.run", Tool: "act", Group: "scripts", NeedsSession: true,
-		Summary: "Run a saved Frida script from scripts.list by name/id, or run inline Frida JS now or on restart.",
-		Params:  "{name?, id?, source?, params?:{}, restart?:bool, keep?:bool, op?:run|clear}",
-		Example: `{"action":"scripts.run","session":"emulator/abc123","params":{"name":"URL override","params":{"url":"https://staging.example.com"}}}`,
+		Summary: "Run or manage saved/inline Frida or automation JS scripts inside a live session (run now, keep active across restarts, pause/resume watchers, or clear).",
+		Params:  "{slug?, name?, id?, source?, kind?:frida|automation, params?:{}, restart?:bool, keep?:bool, op?:run|clear|state|pause-watchers|resume-watchers}",
+		Example: `{"action":"scripts.run","session":"emulator/abc123","params":{"slug":"auto-login","keep":true,"params":{"user":"qa"}}}`,
 	},
 	{
 		Name: "recording.get", Tool: "inspect", Group: "recording", NeedsSession: true,
@@ -276,6 +300,24 @@ var mcpCatalog = []mcpActionSpec{
 		Params:  "{need:adb|ports|devtools|client, publish?:int[], unpublish?:int[], target?}",
 		Example: `{"action":"connect.setup","session":"emulator/abc123","params":{"need":"devtools"}}`,
 	},
+	{
+		Name: "skills.list", Tool: "inspect", Group: "skills",
+		Summary: "List embedded Holtdroid AI agent skills, topic guides, version hash, MCP resource URIs and sync commands.",
+		Params:  "{}",
+		Example: `{"action":"skills.list"}`,
+	},
+	{
+		Name: "skills.get", Tool: "inspect", Group: "skills",
+		Summary: "Read a Holtdroid skill or topic reference (automation-scripts, webview-devtools, interactive-and-device, debugging-recipes, test-authoring, all) or fetch the raw bundle JSON without cloning the repo.",
+		Params:  "{name?:\"SKILL\"|\"automation-scripts\"|\"webview-devtools\"|\"interactive-and-device\"|\"debugging-recipes\"|\"test-authoring\"|\"all\", format?:markdown|bundle}",
+		Example: `{"action":"skills.get","params":{"name":"automation-scripts"}}`,
+	},
+	{
+		Name: "skills.sync", Tool: "act", Group: "skills",
+		Summary: "Sync Holtdroid skills locally when running over the holtdroid mcp stdio bridge (or print sync command/bundle instructions over HTTP).",
+		Params:  "{target?:claude|agents|both, dir?}",
+		Example: `{"action":"skills.sync","params":{"target":"agents"}}`,
+	},
 }
 
 var mcpPlaybooks = map[string]string{
@@ -287,7 +329,19 @@ var mcpPlaybooks = map[string]string{
 5. Combine obvious sequences into one act ui.run / web.run batch (e.g. tap {text:"..."}, type text, tap Submit, wait for text or JS condition {wait:{js:"..."}}).
 6. Always call act sessions.stop when finished so the device slot returns to the pool.`,
 
-	"debug-app": `Playbook — App Debugging, Traffic & Frida Verification
+	"debug-webview": `Playbook — Embedded WebView & Mobile Chrome Debugging
+1. Call inspect web.targets to list every WebView process, CDP socket, target ID and URL.
+2. Locate elements quickly with inspect web.find {query} or inspect web.text, inspect attributes with inspect web.dom {ref, attrs:["data-test-id","class","aria-label"]}, and rank unique locators via inspect web.selectors {ref}.
+3. Drive interactions & canvas taps via act web.run {steps:[{tap:[x,y]}, {fill:{target,value}}, {select:{target,value}}, {scroll:"down"}, {wait:{js:"..."}}], observe:"diff"}.
+4. Triage errors cleanly with target-scoped inspect web.console {onlyErrors:true} and inspect web.network {urlPattern, requestId}.`,
+
+	"automate-session": `Playbook — JS Automation Scripts & Persistent Watchers
+1. Inspect existing scripts for the app via inspect scripts.list {package:"..."} and read one with inspect scripts.get {slug:"..."}.
+2. Write or iterate live via act scripts.run {session, name, kind:"automation", keep:true, source:"export function onStart({ui, web, params, log}) {...}"}: supports onStart hooks (auto-login) and watch(name, {scope:"system"|"native"|"web", textAny, selector}, fn) background dismissers.
+3. Inspect execution output & watcher triggers with inspect scripts.log {limit:50}; use op:"pause-watchers" / "resume-watchers" during manual inspection.
+4. Persist verified scripts to the library with act scripts.save {slug, name, kind:"automation", apps:["..."], params:[...], source} and pass [{slug, params}] in sessions.launch.`,
+
+	"debug-app": `Playbook — App Debugging, Live Scripts & Frida Verification
 1. Launch with MITM decryption ready: act sessions.launch {build:"...", inspectHttps:true, record:true, wait:true} — or toggle live via act mitm.set {inspectHttps:true}. Immediately open the returned watchUrl in your built-in browser/preview window so the user can follow along live.
 2. Reproduce the bug with act ui.run / web.run (pass shot:true when visuals matter), tagging key points via act recording.mark {op:"mark", label:"..."}.
 3. Gather evidence without flooding context:
@@ -295,15 +349,16 @@ var mcpPlaybooks = map[string]string{
    - inspect mitm.flows {failedOnly:true} -> inspect mitm.flow {id:"..."} for request/response headers & body
    - inspect logs.console & logs.network for WebView JS/XHR issues
    - inspect dns.log / connections.log for routing & CDN paths
-4. Test hypotheses live:
+4. Test & automate live:
    - Mock/block/replace/delay HTTP endpoints via act mitm.set {rules:[...]}
    - Emulate poor networks via act device.set {networkProfile:"subway"} or switch VPN via {location:"de"}
-   - Hook Java/WebView methods live via act scripts.run {name:"saved-script"} or {name:"probe", source:"Java.perform(...)"}
+   - Hook Java/WebView methods live via act scripts.run {slug:"saved-script"} or {name:"probe", kind:"frida", source:"Java.perform(...)"}
+   - Test JS automations/watchers live via act scripts.run {kind:"automation", keep:true, source:"..."} -> inspect scripts.log -> save via act scripts.save
    - Inspect packages, permissions, windows or files directly via act adb.run {cmd:"..."}.`,
 
 	"investigate-for-tests": `Playbook — Investigating an App to Author Automated Tests (Native -> WebView)
-1. Check existing helpers before launching: call inspect scripts.list to see saved URL/environment override Frida scripts, MITM rules, or DNS rewrites. Launch cleanly with MITM enabled (inspectHttps:true) and open watchUrl immediately.
-2. Apply any environment/URL override scripts via act scripts.run {name:"...", params:{...}} (or pass scripts[] at launch) when driving staging/dev WebView endpoints inside a release APK.
+1. Check existing helpers before launching: call inspect scripts.list {package:"..."} to see saved URL overrides, JS automation logins/watchers, MITM rules, or DNS rewrites. Launch cleanly with MITM enabled (inspectHttps:true) and open watchUrl immediately.
+2. Apply any environment/URL override or auto-login scripts via act scripts.run {slug:"...", params:{...}} (or pass scripts:[{slug:"..."}] at launch). Pause/resume watchers temporarily via op:"pause-watchers" / "resume-watchers" during sensitive inspection.
 3. Walk through entry flows with inspect ui.tree and act ui.run (preferring guest/demo/preview entry points when available before testing authenticated paths):
    - Watch for multiple welcome/sign-in layouts or category/item card flows (e.g. modal vs inline CTA) and record exact resource-ids / accessibility-ids.
    - For each element your test must click/read, call inspect ui.selectors {ref:"e12"} to verify selector uniqueness and grab ready Appium/Selenide locators (prefer id > accessibility id > -android uiautomator > short xpath).

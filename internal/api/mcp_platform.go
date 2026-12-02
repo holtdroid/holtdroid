@@ -3,6 +3,8 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -252,7 +254,26 @@ func (m *mcpHandler) inspectSessionStatus(ctx context.Context, prov, id string, 
 func (m *mcpHandler) inspectScriptsList(ctx context.Context, p map[string]any) (string, error) {
 	who, _ := auth.FromContext(ctx)
 	kind := strArg(p, "kind")
+	pkg := strArg(p, "package")
 	query := strings.ToLower(strArg(p, "query"))
+	sessHandle := strArg(p, "session")
+
+	var prov, sessID string
+	if sessHandle != "" {
+		var err error
+		prov, sessID, err = parseSessionHandle(sessHandle)
+		if err != nil {
+			return "", err
+		}
+		_, sess, err := m.s.ownedSession(ctx, prov, sessID)
+		if err != nil {
+			return "", err
+		}
+		if pkg == "" {
+			pkg = sess.Package
+		}
+	}
+
 	items, err := m.s.listScripts(ctx, who)
 	if err != nil {
 		return "", err
@@ -260,13 +281,28 @@ func (m *mcpHandler) inspectScriptsList(ctx context.Context, p map[string]any) (
 	var b strings.Builder
 	n := 0
 	for _, sc := range items {
-		if kind != "" && sc.Kind != kind {
+		if !scriptMatchesApp(sc.Apps, pkg) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(sc.Name+" "+sc.Description), query) {
+		scKind := cmp.Or(sc.Kind, KindFrida)
+		if kind != "" && scKind != kind {
 			continue
 		}
-		fmt.Fprintf(&b, "%s  kind=%s  scope=%s  name=%q", sc.ID, cmp.Or(sc.Kind, "frida"), sc.Scope, sc.Name)
+		if query != "" && !strings.Contains(strings.ToLower(sc.Slug+" "+sc.Name+" "+sc.Description+" "+strings.Join(sc.Apps, " ")), query) {
+			continue
+		}
+		appsLabel := "*"
+		if len(sc.Apps) > 0 {
+			appsLabel = strings.Join(sc.Apps, ",")
+		}
+		fmt.Fprintf(&b, "slug=%s  id=%s  kind=%s  scope=%s  apps=%s  name=%q", cmp.Or(sc.Slug, sc.ID), sc.ID, scKind, sc.Scope, appsLabel, sc.Name)
+		if len(sc.Params) > 0 {
+			pnames := make([]string, 0, len(sc.Params))
+			for _, pr := range sc.Params {
+				pnames = append(pnames, pr.Name)
+			}
+			fmt.Fprintf(&b, "  params=[%s]", strings.Join(pnames, ","))
+		}
 		if sc.Description != "" {
 			fmt.Fprintf(&b, "  — %s", trimRunes(sc.Description, 60))
 		}
@@ -274,9 +310,180 @@ func (m *mcpHandler) inspectScriptsList(ctx context.Context, p map[string]any) (
 		n++
 	}
 	if n == 0 {
-		return "no scripts in library matching filters", nil
+		b.WriteString("no scripts in library matching filters\n")
+	}
+
+	if prov != "" {
+		if ac, err := m.s.agentClient(ctx, prov, sessID); err == nil {
+			if ast, err := ac.Automation(ctx); err == nil && (len(ast.Scripts) > 0 || ast.Paused || len(ast.ActiveWatchers) > 0) {
+				b.WriteString("\nsession automation:\n")
+				fmt.Fprintf(&b, "  running=%v paused=%v watchers=%v\n", ast.Running, ast.Paused, ast.ActiveWatchers)
+				for _, s := range ast.Scripts {
+					fmt.Fprintf(&b, "  - %s\n", s.Name)
+				}
+			}
+			if fst, err := ac.Scripts(ctx); err == nil && len(fst.Scripts) > 0 {
+				b.WriteString("\nsession frida:\n")
+				for _, s := range fst.Scripts {
+					fmt.Fprintf(&b, "  - %s\n", s.Name)
+				}
+			}
+		}
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+func (m *mcpHandler) inspectScriptsGet(ctx context.Context, p map[string]any) (string, error) {
+	ref := cmp.Or(strArg(p, "slug"), strArg(p, "id"), strArg(p, "name"), strArg(p, "ref"))
+	if ref == "" {
+		return "", fmt.Errorf("%w: scripts.get requires slug, id, or name", contract.ErrInvalid)
+	}
+	who, _ := auth.FromContext(ctx)
+	st, err := m.s.findScriptByRef(ctx, who, ref)
+	if err != nil {
+		return "", err
+	}
+	v := m.s.scriptView(ctx, who, st)
+	var b strings.Builder
+	appsLabel := "* (all apps)"
+	if len(v.Apps) > 0 {
+		appsLabel = strings.Join(v.Apps, ", ")
+	}
+	fmt.Fprintf(&b, "id=%s\nslug=%s\nname=%q\nkind=%s\nscope=%s\ncanEdit=%v\napps=%s\n",
+		v.ID, v.Slug, v.Name, cmp.Or(v.Kind, KindFrida), v.Scope, v.CanEdit, appsLabel)
+	if v.Description != "" {
+		fmt.Fprintf(&b, "description=%s\n", v.Description)
+	}
+	if len(v.Params) > 0 {
+		raw, _ := json.Marshal(v.Params)
+		fmt.Fprintf(&b, "params=%s\n", raw)
+	}
+	switch cmp.Or(v.Kind, KindFrida) {
+	case KindFrida, KindAutomation:
+		fmt.Fprintf(&b, "\n--- source ---\n%s\n", v.Source)
+	case KindMITM:
+		raw, _ := json.MarshalIndent(v.Rules, "", "  ")
+		fmt.Fprintf(&b, "\n--- rules ---\n%s\n", raw)
+	case KindDNS:
+		raw, _ := json.MarshalIndent(v.DNS, "", "  ")
+		fmt.Fprintf(&b, "\n--- dns ---\n%s\n", raw)
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+func (m *mcpHandler) actScriptsSave(ctx context.Context, p map[string]any) (string, error) {
+	who, _ := auth.FromContext(ctx)
+	id := strArg(p, "id")
+	slug := strArg(p, "slug")
+	overwrite := boolArg(p, "overwrite", true)
+
+	var existing *storedScript
+	if id != "" {
+		st, err := m.s.findScript(ctx, who, id)
+		if err != nil {
+			return "", err
+		}
+		existing = &st
+	} else if slug != "" && overwrite {
+		if st, err := m.s.findScript(ctx, who, slug); err == nil {
+			existing = &st
+		} else if !errors.Is(err, contract.ErrNotFound) {
+			return "", err
+		}
+	}
+
+	var in ScriptInput
+	if existing != nil {
+		in = ScriptInput{
+			Slug:        cmp.Or(slug, existing.Slug),
+			Scope:       existing.Scope,
+			Kind:        cmp.Or(strArg(p, "kind"), existing.Kind, KindFrida),
+			Name:        cmp.Or(strArg(p, "name"), existing.Name),
+			Description: existing.Description,
+			Apps:        slices.Clone(existing.Apps),
+			Source:      existing.Source,
+			Rules:       slices.Clone(existing.Rules),
+			DNS:         slices.Clone(existing.DNS),
+			Params:      slices.Clone(existing.Params),
+		}
+		if _, ok := p["description"]; ok {
+			in.Description = strArg(p, "description")
+		}
+		if _, ok := p["source"]; ok {
+			in.Source, _ = p["source"].(string)
+		}
+	} else {
+		in = ScriptInput{
+			Slug:        slug,
+			Scope:       cmp.Or(strArg(p, "scope"), ScopePersonal),
+			Kind:        cmp.Or(strArg(p, "kind"), KindFrida),
+			Name:        strArg(p, "name"),
+			Description: strArg(p, "description"),
+		}
+		in.Source, _ = p["source"].(string)
+	}
+	if _, ok := p["apps"]; ok {
+		apps, err := strSliceArg(p, "apps")
+		if err != nil {
+			return "", err
+		}
+		in.Apps = apps
+	}
+	if raw, ok := p["rules"]; ok && raw != nil {
+		rules, err := decodeArg[[]contract.MITMRule](raw)
+		if err != nil {
+			return "", fmt.Errorf("%w: rules: %w", contract.ErrInvalid, err)
+		}
+		in.Rules = rules
+	}
+	if raw, ok := p["dns"]; ok && raw != nil {
+		dns, err := decodeArg[[]contract.DNSRewrite](raw)
+		if err != nil {
+			return "", fmt.Errorf("%w: dns: %w", contract.ErrInvalid, err)
+		}
+		in.DNS = dns
+	}
+	if raw, ok := p["params"]; ok && raw != nil {
+		params, err := decodeArg[[]ScriptParam](raw)
+		if err != nil {
+			return "", fmt.Errorf("%w: params: %w", contract.ErrInvalid, err)
+		}
+		in.Params = params
+	}
+
+	var (
+		saved Script
+		err   error
+		op    = "created"
+	)
+	if existing != nil {
+		op = "updated"
+		saved, err = m.s.updateSavedScript(ctx, who, existing.ID, in)
+	} else {
+		saved, err = m.s.createSavedScript(ctx, who, in)
+	}
+	if err != nil {
+		return "", err
+	}
+	appsLabel := "*"
+	if len(saved.Apps) > 0 {
+		appsLabel = strings.Join(saved.Apps, ",")
+	}
+	return fmt.Sprintf("script %s: slug=%s id=%s kind=%s scope=%s apps=%s name=%q",
+		op, saved.Slug, saved.ID, saved.Kind, saved.Scope, appsLabel, saved.Name), nil
+}
+
+func (m *mcpHandler) actScriptsDelete(ctx context.Context, p map[string]any) (string, error) {
+	ref := cmp.Or(strArg(p, "slug"), strArg(p, "id"), strArg(p, "name"), strArg(p, "ref"))
+	if ref == "" {
+		return "", fmt.Errorf("%w: scripts.delete requires slug, id, or name", contract.ErrInvalid)
+	}
+	who, _ := auth.FromContext(ctx)
+	st, err := m.s.deleteSavedScript(ctx, who, ref)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("deleted script slug=%s id=%s name=%q", st.Slug, st.ID, st.Name), nil
 }
 
 func (m *mcpHandler) actSessionLaunch(ctx context.Context, p map[string]any) (string, error) {
@@ -312,8 +519,10 @@ func (m *mcpHandler) actSessionLaunch(ctx context.Context, p map[string]any) (st
 			} else if obj, ok := item.(map[string]any); ok {
 				var sc ScriptChoice
 				sc.ID, _ = obj["id"].(string)
+				sc.Slug, _ = obj["slug"].(string)
 				sc.Name, _ = obj["name"].(string)
 				sc.Source, _ = obj["source"].(string)
+				sc.Automation, _ = obj["automation"].(string)
 				if params, ok := obj["params"].(map[string]any); ok {
 					sc.Params = params
 				}
@@ -507,4 +716,36 @@ func intSliceArg(m map[string]any, key string) []int {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+func strSliceArg(m map[string]any, key string) ([]string, error) {
+	if m == nil || m[key] == nil {
+		return nil, nil
+	}
+	raw, ok := m[key].([]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s must be a JSON array of strings", contract.ErrInvalid, key)
+	}
+	out := make([]string, 0, len(raw))
+	for _, x := range raw {
+		s, ok := x.(string)
+		if !ok {
+			return nil, fmt.Errorf("%w: %s entries must be strings", contract.ErrInvalid, key)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+func decodeArg[T any](v any) (T, error) {
+	var zero T
+	b, err := json.Marshal(v)
+	if err != nil {
+		return zero, err
+	}
+	var out T
+	if err := json.Unmarshal(b, &out); err != nil {
+		return zero, err
+	}
+	return out, nil
 }

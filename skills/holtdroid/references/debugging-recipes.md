@@ -30,7 +30,7 @@
 - **Override DNS for staging hosts:**
   `dns.set` `{rewrites: [{"pattern": "api.example.com", "kind": "address", "addresses": ["10.0.0.5"], "ttl": 30, "enabled": true}], flush: true}`.
 
-## Probe runtime Java/WebView behavior with Frida
+## Probe runtime Java/WebView behavior with Frida or JS Automation
 1. Run an inline Frida hook on the live app (output appears under logcat tag `frida:<name>`):
    ```json
    {
@@ -38,11 +38,25 @@
      "session": "<p>/<id>",
      "params": {
        "name": "trace-webview",
+       "kind": "frida",
        "source": "Java.perform(() => { const WV = Java.use('android.webkit.WebView'); WV.loadUrl.overload('java.lang.String').implementation = function(u) { console.log('loadUrl:', u); return this.loadUrl(u); }; });"
      }
    }
    ```
-2. Read hook output: `holtdroid_inspect` `logs.logcat` `{level: "I", grep: "frida:trace-webview"}`.
+2. Or iterate on a live JS `automation` script (`onStart` + background `watch(...)` popups/modals), inspect output with `scripts.log`, and persist to the library with `scripts.save`:
+   ```json
+   {
+     "action": "scripts.run",
+     "session": "<p>/<id>",
+     "params": {
+       "name": "dismiss-popups",
+       "kind": "automation",
+       "keep": true,
+       "source": "watch('perm', {scope: 'system', textAny: ['Allow', 'While using the app']}, ({ui}) => ui.tap({text: 'While using the app'}))"
+     }
+   }
+   ```
+3. Read output: `holtdroid_inspect` `logs.logcat` `{level: "I", grep: "frida:trace-webview"}` for Frida, or `holtdroid_inspect` `scripts.log` `{limit: 50}` for automation scripts & active watchers. Save polished scripts with `scripts.save` (`slug`, optional `apps: ["com.example.app"]`).
 
 ## Escalate to full `chrome-devtools-mcp` (Lighthouse / Traces)
 When built-in `web.dom` + `logs.console` + `mitm.flows` aren't enough (e.g. CPU profiles or memory snapshots):

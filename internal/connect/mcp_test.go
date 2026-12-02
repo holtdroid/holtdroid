@@ -43,4 +43,30 @@ func TestInstallSkillEmbeddedAndRemote(t *testing.T) {
 	if err != nil || string(got) != "remote-skill" {
 		t.Fatalf("remote SKILL.md = %q, %v", got, err)
 	}
+	if _, err := os.Stat(filepath.Join(dst, "references", "automation-scripts.md")); err != nil {
+		t.Fatalf("missing automation-scripts.md: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "references", "webview-devtools.md")); err != nil {
+		t.Fatalf("missing webview-devtools.md: %v", err)
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	claudeSkillDir := filepath.Join(home, ".claude", "skills", "holtdroid")
+	if err := os.MkdirAll(claudeSkillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ver := "abc12345"
+	srvVer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"version":"` + ver + `","files":[{"path":"holtdroid/SKILL.md","content":"synced-v1"}]}`))
+	}))
+	defer srvVer.Close()
+
+	updated, gotVer, err := SyncInstalledSkills(context.Background(), srvVer.URL, false)
+	if err != nil || updated != 1 || gotVer != ver {
+		t.Fatalf("SyncInstalledSkills first = (%d, %q, %v)", updated, gotVer, err)
+	}
+	if updated2, _, err := SyncInstalledSkills(context.Background(), srvVer.URL, false); err != nil || updated2 != 0 {
+		t.Fatalf("SyncInstalledSkills cached = (%d, %v), want 0", updated2, err)
+	}
 }

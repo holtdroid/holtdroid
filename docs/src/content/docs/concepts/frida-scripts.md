@@ -1,214 +1,237 @@
 ---
-title: Scripts
-description: Frida hooks, traffic rules and DNS rewrites kept in the portal, with parameters filled in at launch, applied from the app's very start and tried live in a session.
+title: Scripts & JS automation
+description: Frida hooks, JavaScript session automations and background watchers, traffic rules and DNS rewrites kept in the portal, bound to apps by package, referenced by unique slug and iterated live in a session.
 sidebar:
   order: 5
 ---
 
-A Frida script hooks the app from inside its own process: point a WebView at
-a test host, switch a feature flag, log a call. Holtdroid keeps such scripts
-in a library and loads the ones you pick into the app before it starts, the
-same moment as
+Holtdroid's script library holds four kinds of reusable building blocks you can combine in the same session:
 
-```sh
-frida -U -f com.example.app -l game_url.js
-```
+- [**JS automations (`automation`)**](#js-automations-and-watchers) — JavaScript `onStart` hooks (auto-login, onboarding skip, deep-link setup) and background `watch(...)` handlers (auto-dismissing Android permission dialogs, promo popups or WebView modals). Runs directly in the session agent over native UI accessibility and Chrome DevTools Protocol without Frida, root or APK changes.
+- [**Frida scripts (`frida`)**](#frida-hooks) — JavaScript that hooks methods inside the app's process (`frida -U -f <package>`): override WebView URLs, flip flags, log calls or unpin certificates.
+- [**Traffic rules (`mitm`)**](#traffic-rules) — block, mock, redirect, rewrite or delay HTTP(S) and SSE responses in the [MITM proxy](/session-tools/mitm/).
+- [**DNS rewrites (`dns`)**](#dns-rewrites) — answer the device's DNS queries with test hosts, CNAMEs or NXDOMAIN.
 
-Holtdroid already starts apps under Frida to turn on WebView debugging, so
-your scripts run next to its own script, every time the app starts in the
-session (also after **Restart**). The APK is never modified.
+## The library: slugs and app bindings
 
-Next to Frida code, the library keeps two more kinds of scripts:
-[traffic rules](#traffic-rules) that block, mock, redirect or rewrite the
-device's requests in the [MITM proxy](/session-tools/mitm/), and
-[DNS rewrites](#dns-rewrites) that answer the device's DNS queries your
-way. All three are picked the same way at launch and can be
-[tried in a running session](#in-a-running-session).
-
-## The library
-
-**Scripts** in the dock lists two kinds:
+**Scripts** in the dock has two sections:
 
 - **Mine**: personal scripts, seen and run only by you.
-- **Everyone's**: global scripts that everybody can run; only admins create
-  and edit them. **Copy to mine** makes a personal copy to change.
+- **Everyone's**: global scripts that everybody can run; admins create and edit them. **Copy to mine** makes a personal copy you can adjust.
 
-A script has a name, a description, its parameters and its code. The editor
-highlights JavaScript, completes `Java`, Frida's globals and your parameters,
-and saves with <kbd>⌘S</kbd> / <kbd>Ctrl S</kbd>. A new script starts from a
-working example.
+Every script defines:
 
-## Parameters
+- **Slug** — a unique lowercase identifier (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, 1–64 chars, e.g. `auto-login` or `game-url-override`), checked for uniqueness (`409 Conflict`) on create and update. Use stable slugs in automated tests and MCP calls instead of opaque random IDs.
+- **Apps** — optional list of Android package names (`com.example.app`). Leave **Apps** empty (`All apps`) so every APK sees the script; bind packages so app-specific hooks and logins do not clutter other apps in the launch dialog or session **Scripts** panel.
+- **Parameters** — typed inputs (`string`, `number`, `boolean`) with optional defaults, passed as `params.NAME` in Frida and automation JS or `{{NAME}}` in traffic and DNS rules.
 
-Values that change between runs (a URL, a flag, a user id) are parameters
-instead of constants in the code. Declare each under **Parameters** and read
-it as `params.NAME`:
+The editor supports <kbd>⌘S</kbd> / <kbd>Ctrl S</kbd> and provides tailored autocomplete for both Frida (`Java`, `Interceptor`, `params.`) and Automation scripts (`onStart`, `watch`, `ui.`, `web.`, `app.`, `device.`, `mitm.`, `params.`).
 
-| Field    | Meaning                                                               |
-| -------- | --------------------------------------------------------------------- |
-| Name     | How the code reads it: `params.MY_URL`; letters, digits, `_` and `$`  |
-| Label    | What the launch dialog shows instead of the name                      |
-| Type     | Text, number or on/off; the code gets a string, a number or a boolean |
-| Default  | Used when a launch gives no value                                     |
-| Required | A launch without a value (and without a default) is refused           |
+## JS automations and watchers
 
-A script written for the `frida` CLI needs one change: its constant becomes a
-parameter.
+An automation script (`kind: "automation"`) executes in an embedded Go engine inside the session agent (`goja`) and drives native Android UI and open WebView/Chrome targets synchronously—on virtual devices and physical phones alike, with no APK modification or Frida required.
+
+### Startup actions (`onStart` / `onReady`)
+
+Define a function named `onStart` (or `onReady`). Holtdroid runs it when the session starts with the app, when the app restarts, and whenever you click **Run now** or invoke MCP `scripts.run`:
 
 ```js
-Java.perform(function () {
-  var WebView = Java.use("android.webkit.WebView")
+// Slug: auto-login  |  Params: EMAIL (required), PASSWORD (required)
+function onStart({ ui, web, params, log, sleep }) {
+  log("checking login state")
 
-  WebView.setWebContentsDebuggingEnabled(true)
+  // Skip optional native promo/permission sheets if shown
+  ui.dismissIf({ text: "Skip" })
 
-  var oneArg = WebView.loadUrl.overload("java.lang.String")
-  oneArg.implementation = function (url) {
-    console.log("[loadUrl] " + url + "  ->  " + params.MY_URL)
-    return oneArg.call(this, params.MY_URL)
+  // Wait for native sign-in screen and fill credentials
+  if (ui.exists({ text: "Sign in" })) {
+    ui.tap({ text: "Sign in" })
+    ui.wait({ id: "com.example.app:id/email" }, 10000)
+    ui.type({ id: "com.example.app:id/email" }, params.EMAIL)
+    ui.type({ id: "com.example.app:id/password" }, params.PASSWORD, true)
+    ui.wait({ text: "Home", timeoutMs: 15000 })
+    return
   }
 
-  var twoArg = WebView.loadUrl.overload("java.lang.String", "java.util.Map")
-  twoArg.implementation = function (url, headers) {
-    console.log("[loadUrl] " + url + "  ->  " + params.MY_URL)
-    return twoArg.call(this, params.MY_URL, headers)
+  // Or complete sign-in inside an embedded WebView
+  if (web.targets().length > 0 && web.exists("input[name='email']")) {
+    web.fill("input[name='email']", params.EMAIL)
+    web.fill("input[name='password']", params.PASSWORD)
+    web.click("button[type='submit']")
+    sleep(500)
   }
-})
+}
 ```
 
-with a required text parameter `MY_URL`.
+### Persistent background watchers (`watch` / `watchers`)
 
-## Running scripts
+Register background rules that poll safely (~900 ms interval, automatically backing off whenever manual touches or active test steps are in progress) and dismiss recurring system dialogs, in-app banners or WebView overlays:
 
-**From the launch dialog.** On devices that load scripts (virtual devices),
-the dialog has a **Frida scripts** section: tick the scripts and fill in
-their parameters. Launch stays disabled until every required value is there.
-The dialog remembers your choice and values per app in your browser.
+```js
+// Imperative watchers (system dialogs & in-app promo banners)
+watch(
+  "dismiss-permissions",
+  {
+    scope: "system",
+    textAny: ["While using the app", "Allow", "Allow notifications"],
+    cooldownMs: 1500,
+  },
+  ({ ui, log }) => {
+    ui.dismissIf({ text: "While using the app" }) ||
+      ui.dismissIf({ text: "Allow notifications" }) ||
+      ui.dismissIf({ text: "Allow" })
+    log("dismissed OS permission dialog")
+  },
+)
 
-**From the API.** `POST /api/v1/sessions` takes the same choice as a list,
-with saved scripts by id, or inline Frida code (`source`), traffic rules
-(`rules`) or DNS rewrites (`dns`):
+// WebView DOM / JS watcher (cookie banners, upgrade modals)
+watch(
+  "close-cookie-modal",
+  {
+    scope: "web",
+    selector: ".cookie-banner button.accept, [data-testid='close-promo']",
+    cooldownMs: 3000,
+  },
+  ({ web, log }) => {
+    if (web.exists(".cookie-banner button.accept")) {
+      web.click(".cookie-banner button.accept")
+    } else {
+      web.click("[data-testid='close-promo']")
+    }
+    log("closed WebView overlay")
+  },
+)
+
+// Or declarative style
+export const watchers = [
+  {
+    name: "whats-new-modal",
+    scope: "native",
+    id: "com.example.app:id/whats_new_close",
+    run({ ui }) {
+      ui.tap({ id: "com.example.app:id/whats_new_close" })
+    },
+  },
+]
+```
+
+### JavaScript Automation API
+
+Both global bindings and the context argument `{ ui, web, app, device, mitm, params, log, sleep }` are available:
+
+| Helper                                | Main methods                                                                                                                                                                                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui` (Native Android)                 | `tree(find?)`, `exists(target)`, `wait(target, timeoutMs?)`, `tap(target)`, `long(target)`, `dismissIf(target)`, `type(target, text, submit?)`, `key(name)`, `swipe({x1,y1,x2,y2,durationMs?})`                   |
+| `web` (WebView & Chrome DevTools CDP) | `targets()`, `find(query, opts?)`, `text(opts?)`, `exists(sel)`, `click(target)`, `tap(target)`, `fill(target, val)`, `select(target, val)`, `key(name)`, `type(text)`, `navigate(url)`, `wait(opts)`, `eval(js)` |
+| `app`                                 | `restart()`, `clearWebView()`, `open(uri)`, `info()` (`{ package, activity }`)                                                                                                                                    |
+| `device`                              | `back()`, `home()`, `press(name)`, `sleep(ms)`, `location(id)`, `networkProfile(name)`, `clipboard(text?)`                                                                                                        |
+| `mitm`                                | `flows(limit?)`, `setRules(rules)`, `clear()`                                                                                                                                                                     |
+| `params` / `log` / `sleep`            | `params.KEY` (typed library params), `log(...args)` (streamed live to the Scripts panel & `scripts.log`), `sleep(ms)`                                                                                             |
+
+Targets in `ui.*` accept plain text strings, `{ text, id, desc, ref, x, y }`, or `{ gone: ... }` for `ui.wait`. Targets in `web.*` accept CSS selectors or `{ ref, selector, find, x, y }`.
+
+## Running multiple scripts
+
+You can attach multiple saved or inline scripts to the same session—both from the UI and from code. Holtdroid applies them in order:
+
+1. **DNS rewrites** (`dns`)
+2. **Traffic rules** (`mitm`, enabling HTTPS decryption automatically)
+3. **Frida hooks** (`frida`, in every app start)
+4. **JS automations** (`automation`, starting watchers and executing `onStart` once ready)
+
+**From the launch dialog.** Tick as many compatible scripts as you want (automatically filtered to the selected app's package) and fill in their parameters. Launch stays disabled until every required parameter is set.
+
+**From the API (`POST /api/v1/sessions`).** Pass saved scripts by `slug` (recommended) or `id`, plus optional inline entries (`source` for Frida, `automation` for JS automation, `rules` for MITM, or `dns` for DNS rewrites):
 
 ```json
 {
   "source": "uploads",
   "artifactId": "…",
   "scripts": [
-    { "id": "3f9a…", "params": { "MY_URL": "https://test.example/game" } },
-    { "name": "trace", "source": "console.log('started in', Process.id)" }
+    { "slug": "game-url-override", "params": { "MY_URL": "https://test.example/game" } },
+    { "slug": "auto-login", "params": { "EMAIL": "qa@example.com", "PASSWORD": "secret" } },
+    {
+      "name": "dismiss-perm",
+      "automation": "watch('perm', {scope:'system', text:'Allow'}, ({ui}) => ui.tap({text:'Allow'}))"
+    }
   ]
 }
 ```
 
-**From WebDriver tests.** The same list goes into `holtdroid:options.scripts`
-(see [WebDriver](/tools/webdriver/)):
+**From WebDriver tests (`holtdroid:options.scripts`).** See [WebDriver](/tools/webdriver/):
 
 ```java
 caps.setCapability("holtdroid:options", Map.of(
-    "target", "app",
+    "target", "native",
     "source", "uploads",
     "artifact", artifactId,
-    "scripts", List.of(Map.of("id", scriptId, "params", Map.of("MY_URL", testUrl)))));
+    "scripts", List.of(
+        Map.of("slug", "auto-login", "params", Map.of("EMAIL", user, "PASSWORD", pass)),
+        Map.of("slug", "game-url-override", "params", Map.of("MY_URL", testUrl)))));
 ```
 
-The editor's **From tests** box shows the JSON for the script you have open.
-Values may be strings or JSON numbers and booleans; Holtdroid converts them to
-the parameter's type. An unknown parameter name, a missing required value or
-a value of the wrong type fails the launch with 422 and says which.
+## Iterating live in a running session and via MCP
+
+The session page's **Scripts** tab gives you live tabs for **Automation**, **Frida**, and **Traffic rules**, filtered to the session's running app package:
+
+- **Enable multiple at once:** check multiple saved Automation, Frida or MITM scripts from the library bar and click **Apply** inside the running session.
+- **Automation tab:** edit JS code live, fill parameters, click **Run now** (executes `onStart` immediately), **Run & keep watchers** (registers background watchers across app restarts), or **Restart with it**, pause/resume active watchers on the fly, read streamed `log()` lines and watcher triggers, and click **Save** / **Save as new** back to the library.
+- **Frida tab:** inject hooks live or on restart; `console.*` streams to Logcat under `frida:<script name>` and appears directly under the editor.
+- **Traffic rules tab:** compose live MITM rules or merge multiple saved rule sets without restarting the session.
+
+### Managing and testing scripts from AI agents (MCP)
+
+AI coding agents connected over [MCP](/tools/mcp/) have full library and live-session control:
+
+- `holtdroid_inspect scripts.list {kind?, package?, query?, session?}` — discover saved scripts (auto-filtered by the app or running session) and inspect active automation watchers/Frida scripts.
+- `holtdroid_inspect scripts.get {slug | id | name}` — read full code, rules, app bindings and parameters.
+- `holtdroid_act scripts.run {session, slug|name|source, kind:"frida"|"automation", keep?, restart?, op:"run"|"state"|"pause-watchers"|"resume-watchers"|"clear"}` — test hooks or `onStart` + `watch(...)` code right inside a live session.
+- `holtdroid_inspect scripts.log {session, limit?}` — read automation console output, watcher triggers and errors without scraping logcat.
+- `holtdroid_act scripts.save {slug, name, kind, apps?, source?, rules?, dns?, params?}` & `scripts.delete` — persist tested scripts into the library once working.
+
+## Parameters & Frida hooks
+
+Values that change between runs belong under **Parameters**:
+
+| Field    | Meaning                                                            |
+| -------- | ------------------------------------------------------------------ |
+| Name     | Variable key (`params.NAME` in JS, `{{NAME}}` in MITM/DNS rules)   |
+| Label    | Human-friendly label shown in the launch dialog and Scripts panel  |
+| Type     | `string`, `number` or `boolean` (verified and typed at launch/run) |
+| Default  | Fallback when omitted                                              |
+| Required | Launch/run fails cleanly when empty and no default exists          |
+
+A Frida script written for the `frida` CLI works with Holtdroid directly—`Java` is preloaded with Holtdroid's shared `frida-java-bridge`:
+
+```js
+Java.perform(function () {
+  var WebView = Java.use("android.webkit.WebView")
+  WebView.loadUrl.overload("java.lang.String", "java.util.Map").implementation = function (url, headers) {
+    console.log("[loadUrl] " + url + " -> " + params.MY_URL)
+    return this.loadUrl(params.MY_URL, headers)
+  }
+})
+```
 
 ## Traffic rules
 
-A traffic script is an ordered list of rules. Each matches a host
-(`api.example.com`, `*.example.com` for every name under it, empty for any),
-a path with its query (`/api/*`, `*/config.json`; `*` matches anything) and
-methods, and does one thing:
-
-| Action       | What it does                                                                                                                        |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Block        | Answers with an error status (403 by default) and a body; the server never sees the request                                         |
-| Mock         | Answers with your status, content type and body                                                                                     |
-| Redirect     | Sends the request to another scheme and host (and path, when you give one), unseen by the app                                       |
-| Headers      | Sets or removes headers of the request or the response                                                                              |
-| Replace text | Finds text (or a regular expression, with `$1` for groups) in the request body, the response body or each SSE event and replaces it |
-| Delay        | Holds the request or the response for some milliseconds                                                                             |
-
-`{{NAME}}` in any text of a rule takes a parameter's value at launch, for
-example `https://{{HOST}}` as a redirect's target. Bodies are rewritten up
-to 8 MiB; larger ones and media streams pass as they are. Server-sent
-events are rewritten one event at a time as they arrive, so a live feed
-keeps flowing. WebSocket messages are not rewritten yet.
-
-Rules need the proxy to read HTTPS, so a launch with traffic rules turns
-**Decrypt HTTPS** on. Apps that pin their certificates then fail to connect
-unless an unpinning Frida script runs too. A block rule that names only a
-host refuses that host even without decryption. The MITM tab lists, for
-each request, the rules that changed it.
+A traffic script (`kind: "mitm"`) is an ordered list of rules matching host (`*.example.com`), path (`/api/*`) and methods (`GET`, `POST`, …): **Block**, **Mock**, **Redirect**, **Headers**, **Replace text** (bodies up to 8 MiB and SSE events), or **Delay**, with `{{NAME}}` placeholders. Launching with traffic rules turns **Decrypt HTTPS** on automatically.
 
 ## DNS rewrites
 
-A DNS script is a list of rewrites in the [DNS tab](/session-tools/dns/)'s
-format: a name or `*.name`, answered with addresses, another name, or as
-non-existent, with a TTL. They are applied before the app starts, on top of
-what the DNS tab holds, and `{{NAME}}` takes a parameter's value, for
-example an address that changes per test stand.
+A DNS script (`kind: "dns"`) applies exact or `*.` rewrites (`address`, `cname`, `block`, `nxdomain`) before the app starts, supporting `{{NAME}}` parameters.
 
-## In a running session
+## Where each kind works
 
-The session page's **Scripts** tab, next to MITM, is for writing and fixing
-scripts against the live app:
-
-- **Frida**: open a script from the library (fill in its parameters) or
-  write one, then **Run now** loads it into the running app at once, **Run
-  and keep** also loads it at every later start, and **Restart with it**
-  restarts the app and loads it from the very start. A syntax or runtime
-  error shows right under the editor, and the log below streams what
-  scripts print with `console.*` and the errors they throw. Running a
-  script again stacks its hooks; restart for a clean start. **Save** writes
-  over the library script you opened (when it is yours to edit), **Save as
-  new** makes a personal copy.
-- **Traffic rules**: the rules the proxy applies now, editable in place.
-  **Apply** puts them in force for new requests; rules can be added from a
-  library script with its parameters, and **Save as a script** keeps the
-  current set in your library.
-
-Only the session's owner and admins can change a session's scripts and
-rules.
-
-## Output and errors
-
-`console.log`, `console.warn` and `console.error` go to logcat with the tag
-`frida:<script name>`, so they show in the [Logcat](/session-tools/logcat/)
-tab and in [recordings](/concepts/recordings/). A script that throws is
-logged there as an error, and the app keeps running without it. Scripts run
-in order after Holtdroid's own script, sharing its Java bridge (two bridges
-in one process crash the app), each in a function of its own: top-level
-`var`s don't leak from one script into another.
-
-`Java` is the [frida-java-bridge](https://github.com/frida/frida-java-bridge)
-of Holtdroid's own script; `Interceptor`, `Module`, `Memory` and the
-rest of Frida's JavaScript API are there as usual.
-
-## Where it works
-
-Scripts need a device that Holtdroid starts under Frida: virtual devices
-(`provider-emulator`). Phones don't take them yet, and the launch dialog
-hides the section there. A launch with scripts goes only to providers that
-load them.
-
-Editing a script changes it for the next launches; running sessions keep the
-code they started with.
+- **JS automations, Traffic rules and DNS rewrites** run in the session agent across providers (virtual devices and physical phones, no root or Frida needed).
+- **Frida hooks** require a session started under Frida (virtual devices on `provider-emulator` or `provider-docker`, or rooted physical devices); a launch containing Frida scripts targets only Frida-capable providers.
 
 ## Configuration
 
 ```yaml
 scripts:
-  enabled: true # default; false turns off the library and the launch option
-  # storage: where scripts are kept, the api's storage when unset
-  # storage: { type: s3, s3: { endpoint: …, bucket: …, prefix: scripts, … } }
+  enabled: true # default; false turns off the library and launch scripts option
+  # storage: dedicated object store (defaults to the api's storage)
 ```
 
-Scripts are small JSON files: `global/<id>.json`, `users/<hash>/<id>.json`,
-and the list each launch resolved in `launch/<id>.json`, removed after a
-week. Give them a storage of their own when the api's storage is a cache
-volume, or a restart loses them. Creating, editing and deleting a script are
-[audit events](/operations/monitoring/#audit-log), and a launch's
-`session.launch` event lists the scripts it loaded.
+Scripts are stored as JSON files (`global/<id>.json`, `users/<hash>/<id>.json`, and launch bundles in `launch/<id>.json` pruned after a week). Give `scripts.storage` persistent storage when the api's main storage is a cache volume.

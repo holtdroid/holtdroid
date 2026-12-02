@@ -63,6 +63,8 @@ func (a *Agent) OpenURL(ctx context.Context, link string) error {
 }
 
 func (a *Agent) DeviceAct(ctx context.Context, req contract.DeviceActRequest) (contract.DeviceActResult, error) {
+	a.acting.Add(1)
+	defer a.acting.Add(-1)
 	res := contract.DeviceActResult{OK: true}
 	if len(req.Steps) == 0 {
 		return res, fmt.Errorf("%w: steps must not be empty", contract.ErrInvalid)

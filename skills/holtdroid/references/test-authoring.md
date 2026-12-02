@@ -4,8 +4,8 @@ Use this workflow when turning manual exploration of an Android app, WebView, or
 
 ## Phase 1 — Launch for full visibility
 
-1. Check saved Frida scripts, traffic rules, and DNS rewrites first with `holtdroid_inspect` `scripts.list` (for URL/environment override scripts used with release builds).
-2. Launch with HTTPS inspection and recording enabled so every native screen, WebView transition, and API call is captured, then **immediately open `watchUrl` in your built-in browser/preview panel before running other device actions**:
+1. Check saved Frida hooks, JS automation scripts, traffic rules, and DNS rewrites first with `holtdroid_inspect` `scripts.list` `{package: "<com.example.app>"}` (for URL/environment overrides, auto-login `onStart` hooks, or popup watchers).
+2. Launch with HTTPS inspection and recording enabled (passing any helpful `{slug, params}` entries in `scripts[]`), then **immediately open `watchUrl` in your built-in browser/preview panel before running other device actions**:
 
 ```json
 {
@@ -14,6 +14,7 @@ Use this workflow when turning manual exploration of an Android app, WebView, or
     "build": "<source/id or app query>",
     "inspectHttps": true,
     "record": true,
+    "scripts": [{"slug": "auto-dismiss-permissions"}],
     "wait": true
   }
 }
@@ -21,9 +22,9 @@ Use this workflow when turning manual exploration of an Android app, WebView, or
 
 ## Phase 2 — Map native screens, overrides, and variants
 
-1. If the test targets a dev/staging endpoint inside an app, apply any saved Frida override script by name:
+1. If the test targets a dev/staging endpoint or needs auto-login/watchers on a live session, run or iterate on saved scripts by `slug`:
    ```json
-   {"action": "scripts.run", "session": "<p>/<id>", "params": {"name": "<saved script name>", "params": {"url": "..."}, "restart": true}}
+   {"action": "scripts.run", "session": "<p>/<id>", "params": {"slug": "<script-slug>", "params": {"url": "..."}, "keep": true, "restart": true}}
    ```
 2. Call `holtdroid_inspect` `ui.tree` to see the focused activity (`pkg/.MainActivity`) and active elements (`[e1]`, `[e2]`, ...). Use `ui.run` with `tap` by `{text, id, desc}` or `ref`, and prefer guest/demo/preview entry points when exploring embedded views without credentials.
 3. Always probe **stable selectors** before hardcoding them in test code:

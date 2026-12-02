@@ -24,25 +24,78 @@ const fridaGlobals: [string, string][] = [
   ["setTimeout", "run later"],
 ]
 
-function completions(params: ScriptParam[]) {
+const automationGlobals: [string, string][] = [
+  ["onStart", "async hook called when the app launches or Run now is clicked"],
+  ["watch", "register a background native/system/web modal watcher"],
+  ["watchers", "declarative list of { name, scope, text/textAny/id/selector/js, run }"],
+  ["ui", "native Android UI helpers: tap, type, wait, exists, tree, dismissIf, key, swipe"],
+  ["web", "embedded WebView CDP helpers: targets, find, text, click, tap, fill, select, wait, eval"],
+  ["app", "app lifecycle helpers: restart, clearWebView, open, info"],
+  ["device", "device helpers: back, home, press, sleep, location, networkProfile, clipboard"],
+  ["mitm", "traffic helpers: flows, setRules, clear"],
+  ["params", "this script's parameters"],
+  ["log", "write to Holtdroid script logs"],
+  ["sleep", "pause execution in milliseconds"],
+]
+
+const automationMembers: Record<string, [string, string][]> = {
+  ui: [
+    ["tree", "tree(find?) — dump active native UI nodes"],
+    ["exists", "exists(target) — check if text/id/activity exists"],
+    ["wait", "wait(target, timeoutMs?) — wait for element or gone"],
+    ["tap", "tap({ text | id | desc | x, y }) — tap native element"],
+    ["long", "long(target) — long press element"],
+    ["dismissIf", "dismissIf(target) — tap element only if visible"],
+    ["type", "type(target, text, submit?) — type into input"],
+    ["key", "key('back' | 'home' | 'enter') — press key event"],
+    ["swipe", "swipe({ x1, y1, x2, y2, durationMs? }) — swipe gesture"],
+  ],
+  web: [
+    ["targets", "targets() — list open WebView/Chrome CDP targets"],
+    ["find", "find(query, opts?) — find WebView elements with refs"],
+    ["text", "text(opts?) — read visible page text"],
+    ["exists", "exists(selector | { find }) — check DOM/AX match"],
+    ["click", "click(ref | selector, opts?) — DOM click"],
+    ["tap", "tap(ref | { selector | x, y }, opts?) — real touch tap"],
+    ["fill", "fill(ref | selector, value) — fill input or checkbox"],
+    ["select", "select(ref | selector, value) — select dropdown option"],
+    ["key", "key(keyName) — press Enter/Escape/Tab inside WebView"],
+    ["type", "type(text) — keyboard text inside WebView"],
+    ["navigate", "navigate(url) — open URL in WebView"],
+    ["wait", "wait({ text?, selector?, gone?, js?, timeoutMs? }) — wait inside WebView"],
+    ["eval", "eval(js) — evaluate JavaScript in active WebView"],
+  ],
+}
+
+function completions(params: ScriptParam[], mode: "frida" | "automation") {
   return (ctx: CompletionContext): CompletionResult | null => {
-    const member = ctx.matchBefore(/params\.[\w$]*/)
+    const member = ctx.matchBefore(/[\w$]+\.[\w$]*/)
     if (member) {
-      return {
-        from: member.from + "params.".length,
-        options: params.map((p) => ({
-          label: p.name,
-          type: "property",
-          detail: p.type + (p.required ? " · required" : ""),
-          info: p.description || p.label,
-        })),
+      const [root] = member.text.split(".")
+      if (root === "params") {
+        return {
+          from: member.from + "params.".length,
+          options: params.map((p) => ({
+            label: p.name,
+            type: "property",
+            detail: p.type + (p.required ? " · required" : ""),
+            info: p.description || p.label,
+          })),
+        }
+      }
+      if (mode === "automation" && root && automationMembers[root]) {
+        return {
+          from: member.from + root.length + 1,
+          options: automationMembers[root].map(([label, detail]) => ({ label, detail, type: "method" })),
+        }
       }
     }
     const word = ctx.matchBefore(/[\w$]+/)
     if (!word || (word.from === word.to && !ctx.explicit)) return null
+    const list = mode === "automation" ? automationGlobals : fridaGlobals
     return {
       from: word.from,
-      options: fridaGlobals.map(([label, detail]) => ({ label, detail, type: "variable" })),
+      options: list.map(([label, detail]) => ({ label, detail, type: "variable" })),
     }
   }
 }
@@ -51,6 +104,7 @@ export function CodeEditor({
   value,
   onChange,
   params,
+  mode = "frida",
   onSave,
   readOnly,
   className,
@@ -58,6 +112,7 @@ export function CodeEditor({
   value: string
   onChange: (value: string) => void
   params: ScriptParam[]
+  mode?: "frida" | "automation"
   onSave?: () => void
   readOnly?: boolean
   className?: string
@@ -114,10 +169,10 @@ export function CodeEditor({
       effects: dynamic.current.reconfigure([
         EditorState.readOnly.of(!!readOnly),
         EditorView.editable.of(!readOnly),
-        javascriptLanguage.data.of({ autocomplete: completions(params) }),
+        javascriptLanguage.data.of({ autocomplete: completions(params, mode) }),
       ]),
     })
-  }, [params, readOnly])
+  }, [mode, params, readOnly])
 
   return <div ref={host} className={cn("min-h-0 overflow-hidden rounded-lg border", className)} />
 }

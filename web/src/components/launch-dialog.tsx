@@ -226,9 +226,10 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const title = artifactTitle(shown)
   const versionGroups = groupVariants(siblings).toSorted((a, b) => newestFirst(a[0]!, b[0]!))
   const latest = versionGroups[0]?.some((b) => variants.includes(b)) ?? false
-  const scriptsList = useScripts()
-  const scriptsShown = !!provider?.capabilities.scripts && scriptsList.isSuccess
-  const allScripts = scriptsList.data?.items ?? []
+  const scriptsList = useScripts(true, artifact.app?.package)
+  const fridaSupported = !!provider?.capabilities.scripts
+  const allScripts = (scriptsList.data?.items ?? []).filter((s) => s.kind !== "frida" || fridaSupported)
+  const scriptsShown = scriptsList.isSuccess && (allScripts.length > 0 || fridaSupported)
   const chosenScripts = scriptsShown ? scriptChoices(scriptPicks, allScripts) : []
   const scriptGaps = scriptsShown ? scriptsMissing(scriptPicks, allScripts) : []
   const recordable = !!recordings.data?.enabled && recordings.data.mode !== "always"
@@ -572,7 +573,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                   )}
 
                   {scriptsShown && (
-                    <Section title="Frida scripts" hint="Hooks loaded into the app before it starts">
+                    <Section title="Scripts" hint="Automation hooks, Frida, traffic & DNS rules applied for this app">
                       <ScriptsChoice
                         scripts={allScripts}
                         picks={scriptPicks}

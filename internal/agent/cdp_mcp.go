@@ -140,6 +140,12 @@ func (a *Agent) DevToolsCDP(ctx context.Context, req contract.CDPRequest) (contr
 	}
 	defer closeFn()
 
+	switch req.Op {
+	case "click", "tap", "fill", "select", "scroll", "key", "type", "navigate":
+		a.acting.Add(1)
+		defer a.acting.Add(-1)
+	}
+
 	resp := contract.CDPResponse{Target: target, URL: target.URL, Title: target.Title}
 	switch req.Op {
 	case "snapshot":

@@ -1198,57 +1198,169 @@ func (m *mcpHandler) actDeviceSet(ctx context.Context, prov, id string, p map[st
 }
 
 func (m *mcpHandler) actScriptsRun(ctx context.Context, prov, id string, p map[string]any) (string, error) {
-	if !m.s.cfg.Scripts.Enabled || !m.s.cfg.MCP.AllowFrida {
-		return "", fmt.Errorf("%w: Frida scripts in MCP are disabled", contract.ErrInvalid)
+	if !m.s.cfg.Scripts.Enabled {
+		return "", fmt.Errorf("%w: scripts are disabled", contract.ErrInvalid)
 	}
 	ac, err := m.s.agentClient(ctx, prov, id)
 	if err != nil {
 		return "", err
 	}
-	if strArg(p, "op") == "clear" {
-		st, err := ac.SetScripts(ctx, nil)
+	op := cmp.Or(strArg(p, "op"), "run")
+	kind := strArg(p, "kind")
+	switch op {
+	case "state":
+		return formatSessionScriptsState(ctx, ac)
+	case "pause-watchers", "resume-watchers":
+		cur, err := ac.Automation(ctx)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("cleared session scripts (available=%v)", st.Available), nil
+		scripts := cur.Scripts
+		if scripts == nil {
+			scripts = []contract.AutomationScript{}
+		}
+		paused := op == "pause-watchers"
+		ast, err := ac.SetAutomation(ctx, scripts, &paused)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("automation watchers paused=%v active=%v", ast.Paused, ast.ActiveWatchers), nil
+	case "clear":
+		var parts []string
+		if kind == "" || kind == KindAutomation || kind == "all" {
+			paused := false
+			ast, err := ac.SetAutomation(ctx, []contract.AutomationScript{}, &paused)
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, fmt.Sprintf("automation cleared (running=%v)", ast.Running))
+		}
+		if (kind == "" || kind == KindFrida || kind == "all") && m.s.cfg.MCP.AllowFrida {
+			st, err := ac.SetScripts(ctx, nil)
+			if err == nil {
+				parts = append(parts, fmt.Sprintf("frida cleared (available=%v)", st.Available))
+			} else if kind == KindFrida {
+				return "", err
+			}
+		}
+		return strings.Join(parts, "; "), nil
+	case "run":
+	default:
+		return "", fmt.Errorf("%w: scripts.run op must be run, clear, state, pause-watchers, or resume-watchers", contract.ErrInvalid)
 	}
-	src := strArg(p, "source")
-	name := strArg(p, "name")
+
+	src, _ := p["source"].(string)
+	name := cmp.Or(strArg(p, "name"), strArg(p, "slug"))
 	params, _ := p["params"].(map[string]any)
-	if src == "" {
-		ref := cmp.Or(strArg(p, "id"), name)
+	if strings.TrimSpace(src) == "" {
+		ref := cmp.Or(strArg(p, "slug"), strArg(p, "id"), strArg(p, "name"), strArg(p, "ref"))
 		if ref == "" {
-			return "", fmt.Errorf("%w: scripts.run requires source (Frida JS), name/id (from scripts.list), or op=\"clear\"", contract.ErrInvalid)
+			return "", fmt.Errorf("%w: scripts.run requires source (JS), slug/id/name (from scripts.list), or op=\"clear|state|pause-watchers|resume-watchers\"", contract.ErrInvalid)
 		}
 		who, _ := auth.FromContext(ctx)
 		st, err := m.s.findScriptByRef(ctx, who, ref)
 		if err != nil {
 			return "", err
 		}
-		if kind := cmp.Or(st.Kind, KindFrida); kind != KindFrida {
-			return "", fmt.Errorf("%w: saved script %q is kind=%s, not frida; pass it to sessions.launch or use %s.set", contract.ErrInvalid, st.Name, kind, kind)
+		resolvedKind := cmp.Or(st.Kind, KindFrida)
+		if kind != "" && kind != resolvedKind {
+			return "", fmt.Errorf("%w: saved script %q is kind=%s, not %s", contract.ErrInvalid, st.Slug, resolvedKind, kind)
 		}
 		resolved, err := scriptParams(st, params)
 		if err != nil {
 			return "", err
 		}
-		src, name, params = st.Source, st.Name, resolved
+		kind, src, name, params = resolvedKind, st.Source, st.Name, resolved
 	}
+	kind = cmp.Or(kind, KindFrida)
 	name = cmp.Or(name, "mcp-probe")
-	run, err := ac.RunScript(ctx, contract.RunScript{
-		Name:    name,
-		Source:  src,
-		Params:  params,
-		Restart: boolArg(p, "restart", false),
-		Keep:    boolArg(p, "keep", false),
-	})
+	restart := boolArg(p, "restart", false)
+	keep := boolArg(p, "keep", false)
+
+	switch kind {
+	case KindAutomation:
+		run, err := ac.RunAutomation(ctx, contract.RunAutomation{
+			Name:    name,
+			Source:  src,
+			Params:  params,
+			Restart: restart,
+			Keep:    keep,
+		})
+		if err != nil {
+			return "", err
+		}
+		if !run.OK {
+			return "", fmt.Errorf("automation error: %s", run.Error)
+		}
+		ast, _ := ac.Automation(ctx)
+		return fmt.Sprintf("automation script %q executed (keep=%v running=%v watchers=%v; check scripts.log for logs)",
+			name, keep, ast.Running, ast.ActiveWatchers), nil
+	case KindFrida:
+		if !m.s.cfg.MCP.AllowFrida {
+			return "", fmt.Errorf("%w: Frida scripts in MCP are disabled", contract.ErrInvalid)
+		}
+		run, err := ac.RunScript(ctx, contract.RunScript{
+			Name:    name,
+			Source:  src,
+			Params:  params,
+			Restart: restart,
+			Keep:    keep,
+		})
+		if err != nil {
+			return "", err
+		}
+		if !run.OK {
+			return "", fmt.Errorf("frida error: %s", run.Error)
+		}
+		return fmt.Sprintf("frida script %q loaded (check logs.logcat grep=%q for console output)", name, "frida:"+name), nil
+	default:
+		return "", fmt.Errorf("%w: script %q is kind=%s; pass it in sessions.launch scripts[] or use mitm.set / dns.set", contract.ErrInvalid, name, kind)
+	}
+}
+
+func formatSessionScriptsState(ctx context.Context, ac *contract.AgentClient) (string, error) {
+	var b strings.Builder
+	if ast, err := ac.Automation(ctx); err == nil {
+		fmt.Fprintf(&b, "automation: available=%v running=%v paused=%v watchers=%v scripts=%d",
+			ast.Available, ast.Running, ast.Paused, ast.ActiveWatchers, len(ast.Scripts))
+		for _, s := range ast.Scripts {
+			fmt.Fprintf(&b, "\n  - %s", s.Name)
+		}
+	} else {
+		fmt.Fprintf(&b, "automation: unavailable (%v)", err)
+	}
+	if fst, err := ac.Scripts(ctx); err == nil {
+		fmt.Fprintf(&b, "\nfrida: available=%v running=%v loaded=%d", fst.Available, fst.Running, len(fst.Scripts))
+		for _, s := range fst.Scripts {
+			fmt.Fprintf(&b, "\n  - %s", s.Name)
+		}
+	}
+	return b.String(), nil
+}
+
+func (m *mcpHandler) inspectScriptsLog(ctx context.Context, prov, id string, p map[string]any) (string, error) {
+	ac, err := m.s.agentClient(ctx, prov, id)
 	if err != nil {
 		return "", err
 	}
-	if !run.OK {
-		return "", fmt.Errorf("frida error: %s", run.Error)
+	limit := min(max(intArg(p, "limit", 50), 1), 200)
+	entries, err := ac.ScriptLogs(ctx, limit)
+	if err != nil {
+		return "", err
 	}
-	return fmt.Sprintf("frida script %q loaded (check logs.logcat grep=%q for console output)", name, "frida:"+name), nil
+	var b strings.Builder
+	if ast, err := ac.Automation(ctx); err == nil {
+		fmt.Fprintf(&b, "automation running=%v paused=%v watchers=%v scripts=%d\n",
+			ast.Running, ast.Paused, ast.ActiveWatchers, len(ast.Scripts))
+	}
+	if len(entries) == 0 {
+		b.WriteString("no script logs recorded yet")
+		return b.String(), nil
+	}
+	for _, e := range entries {
+		fmt.Fprintf(&b, "%s [%s] %s: %s\n", e.At.Format("15:04:05.000"), cmp.Or(e.Level, "i"), e.Script, e.Message)
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
 }
 
 func (m *mcpHandler) inspectRecordingGet(ctx context.Context, prov, id string, p map[string]any) (string, error) {

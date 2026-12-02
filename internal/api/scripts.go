@@ -45,6 +45,7 @@ const (
 var (
 	errScriptsDisabled = errors.New("the Frida script library is turned off on this server")
 	scriptIDRe         = regexp.MustCompile(`^[0-9a-f]{20}$`)
+	scriptSlugRe       = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	paramNameRe        = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 )
 
@@ -70,18 +71,21 @@ type ScriptParam struct {
 }
 
 const (
-	KindFrida = "frida"
-	KindMITM  = "mitm"
-	KindDNS   = "dns"
+	KindFrida      = "frida"
+	KindMITM       = "mitm"
+	KindDNS        = "dns"
+	KindAutomation = "automation"
 )
 
 type storedScript struct {
 	ID          string                `json:"id"`
+	Slug        string                `json:"slug,omitempty"`
 	Scope       string                `json:"scope"`
 	Owner       string                `json:"owner"`
 	Kind        string                `json:"kind,omitempty"`
 	Name        string                `json:"name"`
 	Description string                `json:"description,omitempty"`
+	Apps        []string              `json:"apps,omitempty"`
 	Source      string                `json:"source,omitempty"`
 	Rules       []contract.MITMRule   `json:"rules,omitempty"`
 	DNS         []contract.DNSRewrite `json:"dns,omitempty"`
@@ -93,10 +97,12 @@ type storedScript struct {
 
 type Script struct {
 	ID            string                `json:"id"`
+	Slug          string                `json:"slug"`
 	Scope         string                `json:"scope" enum:"personal,global"`
-	Kind          string                `json:"kind" enum:"frida,mitm,dns" doc:"frida: JavaScript in the app; mitm: traffic rules; dns: DNS rewrites"`
+	Kind          string                `json:"kind" enum:"frida,mitm,dns,automation" doc:"frida: JavaScript in the app; mitm: traffic rules; dns: DNS rewrites; automation: JS UI/WebView actions and modal watchers"`
 	Name          string                `json:"name"`
 	Description   string                `json:"description,omitempty"`
+	Apps          []string              `json:"apps" doc:"Android package names this script applies to; empty means available for every app"`
 	Source        string                `json:"source"`
 	Rules         []contract.MITMRule   `json:"rules"`
 	DNS           []contract.DNSRewrite `json:"dns"`
@@ -114,30 +120,45 @@ type ScriptList struct {
 }
 
 type ScriptInput struct {
+	Slug        string                `json:"slug,omitempty" maxLength:"64" doc:"unique kebab-case identifier usable in API/WebDriver/MCP instead of id; auto-generated from name if empty"`
 	Scope       string                `json:"scope" enum:"personal,global"`
-	Kind        string                `json:"kind,omitempty" enum:"frida,mitm,dns" doc:"frida when empty"`
+	Kind        string                `json:"kind,omitempty" enum:"frida,mitm,dns,automation" doc:"frida when empty"`
 	Name        string                `json:"name" minLength:"1" maxLength:"100"`
 	Description string                `json:"description,omitempty" maxLength:"1000"`
-	Source      string                `json:"source,omitempty" maxLength:"262144" doc:"frida: the JavaScript"`
+	Apps        []string              `json:"apps,omitempty" maxItems:"50" doc:"Android package names this script applies to; empty means all apps"`
+	Source      string                `json:"source,omitempty" maxLength:"262144" doc:"frida or automation: the JavaScript"`
 	Rules       []contract.MITMRule   `json:"rules,omitempty" maxItems:"100" doc:"mitm: the traffic rules; {{NAME}} in their texts takes a parameter's value"`
 	DNS         []contract.DNSRewrite `json:"dns,omitempty" maxItems:"500" doc:"dns: the rewrites; {{NAME}} in their texts takes a parameter's value"`
 	Params      []ScriptParam         `json:"params,omitempty" maxItems:"50"`
 }
 
-// ScriptChoice picks a script for a launch: a saved one by id, or inline
-// code, with values for its parameters.
+// ScriptChoice picks a script for a launch: a saved one by slug or id, or
+// inline code, with values for its parameters.
 type ScriptChoice struct {
-	ID     string                `json:"id,omitempty" doc:"a saved script: the caller's own or a global one"`
-	Source string                `json:"source,omitempty" maxLength:"262144" doc:"inline Frida JavaScript instead of a saved script"`
-	Rules  []contract.MITMRule   `json:"rules,omitempty" maxItems:"100" doc:"inline traffic rules"`
-	DNS    []contract.DNSRewrite `json:"dns,omitempty" maxItems:"500" doc:"inline DNS rewrites"`
-	Name   string                `json:"name,omitempty" maxLength:"100" doc:"inline code's name, its logcat tag; inline-<n> when empty"`
-	Params map[string]any        `json:"params,omitempty" doc:"values by parameter name: params.<name> in Frida code, {{NAME}} in rules and rewrites"`
+	ID         string                `json:"id,omitempty" doc:"a saved script id or slug: the caller's own or a global one"`
+	Slug       string                `json:"slug,omitempty" doc:"a saved script's unique slug (alternative to id)"`
+	Source     string                `json:"source,omitempty" maxLength:"262144" doc:"inline Frida JavaScript instead of a saved script"`
+	Automation string                `json:"automation,omitempty" maxLength:"262144" doc:"inline JS automation/watcher script instead of a saved script"`
+	Rules      []contract.MITMRule   `json:"rules,omitempty" maxItems:"100" doc:"inline traffic rules"`
+	DNS        []contract.DNSRewrite `json:"dns,omitempty" maxItems:"500" doc:"inline DNS rewrites"`
+	Name       string                `json:"name,omitempty" maxLength:"100" doc:"inline code's name, its logcat tag; inline-<n> when empty"`
+	Params     map[string]any        `json:"params,omitempty" doc:"values by parameter name: params.<name> in JS code, {{NAME}} in rules and rewrites"`
 }
 
 func (s *Server) scriptView(ctx context.Context, who auth.Identity, st storedScript) Script {
+	slug := st.Slug
+	if slug == "" {
+		slug = slugifyScript(st.Name)
+		if slug == "" {
+			slug = st.ID
+		}
+	}
+	apps := slices.Clone(st.Apps)
+	if apps == nil {
+		apps = []string{}
+	}
 	v := Script{
-		ID: st.ID, Scope: st.Scope, Kind: cmp.Or(st.Kind, KindFrida), Name: st.Name, Description: st.Description, Source: st.Source,
+		ID: st.ID, Slug: slug, Scope: st.Scope, Kind: cmp.Or(st.Kind, KindFrida), Name: st.Name, Description: st.Description, Apps: apps, Source: st.Source,
 		Rules: st.Rules, DNS: st.DNS, Params: st.Params,
 		CreatedAt: st.CreatedAt, UpdatedAt: st.UpdatedAt, UpdatedBy: st.UpdatedBy,
 		CanEdit: st.Scope == ScopePersonal && st.Owner == who.User || st.Scope == ScopeGlobal && who.Admin,
@@ -157,11 +178,64 @@ func (s *Server) scriptView(ctx context.Context, who auth.Identity, st storedScr
 	return v
 }
 
+func slugifyScript(name string) string {
+	var b strings.Builder
+	prevDash := true
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			prevDash = false
+		case !prevDash:
+			b.WriteByte('-')
+			prevDash = true
+		}
+		if b.Len() >= 64 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func normalizeApps(in []string) ([]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(in))
+	for _, a := range in {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if len(a) > 256 || strings.ContainsAny(a, " \t\n\r") {
+			return nil, fmt.Errorf("%w: invalid app package name %q", contract.ErrInvalid, a)
+		}
+		if !seen[a] {
+			seen[a] = true
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
 func checkScriptInput(in *ScriptInput) error {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
 		return fmt.Errorf("%w: a script needs a name", contract.ErrInvalid)
 	}
+	in.Slug = strings.TrimSpace(strings.ToLower(in.Slug))
+	if in.Slug == "" {
+		in.Slug = slugifyScript(in.Name)
+	}
+	if in.Slug == "" || len(in.Slug) > 64 || !scriptSlugRe.MatchString(in.Slug) {
+		return fmt.Errorf("%w: slug must be 1..64 lowercase letters, digits and hyphens (e.g. game-url-override)", contract.ErrInvalid)
+	}
+	apps, err := normalizeApps(in.Apps)
+	if err != nil {
+		return err
+	}
+	in.Apps = apps
 	if len(in.Params) > maxScriptParams {
 		return fmt.Errorf("%w: at most %d parameters", contract.ErrInvalid, maxScriptParams)
 	}
@@ -194,6 +268,11 @@ func checkScriptInput(in *ScriptInput) error {
 	switch in.Kind {
 	case KindFrida:
 		in.Rules, in.DNS = nil, nil
+	case KindAutomation:
+		in.Rules, in.DNS = nil, nil
+		if strings.TrimSpace(in.Source) == "" {
+			return fmt.Errorf("%w: an automation script needs JS code", contract.ErrInvalid)
+		}
 	case KindMITM:
 		in.Source, in.DNS = "", nil
 		if len(in.Rules) == 0 {
@@ -212,6 +291,8 @@ func checkScriptInput(in *ScriptInput) error {
 				return fmt.Errorf("%w: a rewrite needs a name to match", contract.ErrInvalid)
 			}
 		}
+	default:
+		return fmt.Errorf("%w: unknown script kind %q", contract.ErrInvalid, in.Kind)
 	}
 	return nil
 }
@@ -306,36 +387,52 @@ func paramValue(p ScriptParam, v any) (any, error) {
 	}
 }
 
-// findScript is a saved script the caller may run: their own, or a global
-// one.
-func (s *Server) findScript(ctx context.Context, who auth.Identity, id string) (storedScript, error) {
+// findScript looks up a saved script the caller may run (personal or global)
+// by its 20-char hex ID or its unique slug.
+func (s *Server) findScript(ctx context.Context, who auth.Identity, ref string) (storedScript, error) {
 	if s.scripts == nil {
 		return storedScript{}, errScriptsDisabled
 	}
-	if !scriptIDRe.MatchString(id) {
-		return storedScript{}, fmt.Errorf("%w: script %s", contract.ErrNotFound, id)
+	ref = strings.TrimSpace(ref)
+	if scriptIDRe.MatchString(ref) {
+		st, err := readJSON[storedScript](ctx, s.scripts.store, s.scripts.key(ScopePersonal, who.User, ref))
+		if errors.Is(err, contract.ErrNotFound) {
+			st, err = readJSON[storedScript](ctx, s.scripts.store, s.scripts.key(ScopeGlobal, "", ref))
+		}
+		if err == nil {
+			return st, nil
+		}
+		if !errors.Is(err, contract.ErrNotFound) {
+			return storedScript{}, err
+		}
 	}
-	st, err := readJSON[storedScript](ctx, s.scripts.store, s.scripts.key(ScopePersonal, who.User, id))
-	if errors.Is(err, contract.ErrNotFound) {
-		st, err = readJSON[storedScript](ctx, s.scripts.store, s.scripts.key(ScopeGlobal, "", id))
+	if items, err := s.listScripts(ctx, who); err == nil {
+		for _, item := range items {
+			if strings.EqualFold(item.Slug, ref) {
+				st, rerr := readJSON[storedScript](ctx, s.scripts.store, s.scripts.key(item.Scope, who.User, item.ID))
+				if errors.Is(rerr, contract.ErrNotFound) && item.Scope == ScopeGlobal {
+					st, rerr = readJSON[storedScript](ctx, s.scripts.store, s.scripts.key(ScopeGlobal, "", item.ID))
+				}
+				return st, rerr
+			}
+		}
 	}
-	if errors.Is(err, contract.ErrNotFound) {
-		return storedScript{}, fmt.Errorf("%w: script %s", contract.ErrNotFound, id)
-	}
-	return st, err
+	return storedScript{}, fmt.Errorf("%w: script %s", contract.ErrNotFound, ref)
 }
 
-// findScriptByRef looks up a saved script by ID or exact case-insensitive name.
+// findScriptByRef looks up a saved script by ID, slug, or exact case-insensitive name.
 func (s *Server) findScriptByRef(ctx context.Context, who auth.Identity, ref string) (storedScript, error) {
 	if s.scripts == nil {
 		return storedScript{}, errScriptsDisabled
 	}
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return storedScript{}, fmt.Errorf("%w: empty script name or id", contract.ErrInvalid)
+		return storedScript{}, fmt.Errorf("%w: empty script name, slug, or id", contract.ErrInvalid)
 	}
-	if scriptIDRe.MatchString(ref) {
-		return s.findScript(ctx, who, ref)
+	if st, err := s.findScript(ctx, who, ref); err == nil {
+		return st, nil
+	} else if !errors.Is(err, contract.ErrNotFound) {
+		return storedScript{}, err
 	}
 	items, err := s.listScripts(ctx, who)
 	if err != nil {
@@ -347,6 +444,26 @@ func (s *Server) findScriptByRef(ctx context.Context, who auth.Identity, ref str
 		}
 	}
 	return storedScript{}, fmt.Errorf("%w: saved script %q not found (check scripts.list)", contract.ErrNotFound, ref)
+}
+
+func (s *Server) checkScriptSlugUnique(ctx context.Context, who auth.Identity, slug, excludeID string) error {
+	items, err := s.listScripts(ctx, who)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.ID != excludeID && strings.EqualFold(item.Slug, slug) {
+			return fmt.Errorf("%w: slug %q is already in use", contract.ErrNoCapacity, slug)
+		}
+	}
+	return nil
+}
+
+func scriptMatchesApp(apps []string, pkg string) bool {
+	if pkg == "" || len(apps) == 0 {
+		return true
+	}
+	return slices.Contains(apps, pkg)
 }
 
 func (s *Server) listScripts(ctx context.Context, who auth.Identity) ([]Script, error) {
@@ -431,22 +548,28 @@ func (s *Server) resolveScripts(ctx context.Context, who auth.Identity, choices 
 	if len(choices) > maxLaunchScripts {
 		return "", nil, false, fmt.Errorf("%w: at most %d scripts per launch", contract.ErrInvalid, maxLaunchScripts)
 	}
-	bundle := contract.LaunchScripts{Frida: []contract.UserScript{}, MITM: []contract.MITMRule{}, DNS: []contract.DNSRewrite{}}
+	bundle := contract.LaunchScripts{
+		Frida:      []contract.UserScript{},
+		MITM:       []contract.MITMRule{},
+		DNS:        []contract.DNSRewrite{},
+		Automation: []contract.AutomationScript{},
+	}
 	names := make([]string, 0, len(choices))
 	for i, c := range choices {
+		savedRef := cmp.Or(strings.TrimSpace(c.Slug), strings.TrimSpace(c.ID))
 		inline := 0
-		for _, set := range []bool{c.Source != "", len(c.Rules) > 0, len(c.DNS) > 0} {
+		for _, set := range []bool{c.Source != "", c.Automation != "", len(c.Rules) > 0, len(c.DNS) > 0} {
 			if set {
 				inline++
 			}
 		}
 		switch {
-		case c.ID != "" && inline > 0:
-			return "", nil, false, fmt.Errorf("%w: script %d: give an id or inline code, rules or rewrites, not both", contract.ErrInvalid, i+1)
+		case savedRef != "" && inline > 0:
+			return "", nil, false, fmt.Errorf("%w: script %d: give a slug/id or inline code, rules or rewrites, not both", contract.ErrInvalid, i+1)
 		case inline > 1:
-			return "", nil, false, fmt.Errorf("%w: script %d: one of source, rules or dns per entry", contract.ErrInvalid, i+1)
-		case c.ID != "":
-			st, err := s.findScript(ctx, who, c.ID)
+			return "", nil, false, fmt.Errorf("%w: script %d: one of source, automation, rules or dns per entry", contract.ErrInvalid, i+1)
+		case savedRef != "":
+			st, err := s.findScript(ctx, who, savedRef)
 			if err != nil {
 				return "", nil, false, err
 			}
@@ -457,6 +580,8 @@ func (s *Server) resolveScripts(ctx context.Context, who auth.Identity, choices 
 			switch cmp.Or(st.Kind, KindFrida) {
 			case KindFrida:
 				bundle.Frida = append(bundle.Frida, contract.UserScript{Name: st.Name, Source: st.Source, Params: params})
+			case KindAutomation:
+				bundle.Automation = append(bundle.Automation, contract.AutomationScript{Name: st.Name, Source: st.Source, Params: params})
 			case KindMITM:
 				bundle.MITM = append(bundle.MITM, fillRules(st.Rules, params, st.Name)...)
 			case KindDNS:
@@ -475,6 +600,8 @@ func (s *Server) resolveScripts(ctx context.Context, who auth.Identity, choices 
 			switch {
 			case c.Source != "":
 				bundle.Frida = append(bundle.Frida, contract.UserScript{Name: name, Source: c.Source, Params: params})
+			case c.Automation != "":
+				bundle.Automation = append(bundle.Automation, contract.AutomationScript{Name: name, Source: c.Automation, Params: params})
 			case len(c.Rules) > 0:
 				bundle.MITM = append(bundle.MITM, fillRules(c.Rules, params, name)...)
 			default:
@@ -482,7 +609,7 @@ func (s *Server) resolveScripts(ctx context.Context, who auth.Identity, choices 
 			}
 			names = append(names, name)
 		default:
-			return "", nil, false, fmt.Errorf("%w: script %d: give an id, a source, rules or dns", contract.ErrInvalid, i+1)
+			return "", nil, false, fmt.Errorf("%w: script %d: give a slug, id, source, automation, rules or dns", contract.ErrInvalid, i+1)
 		}
 	}
 	if len(bundle.MITM) > 0 {
@@ -545,6 +672,81 @@ type scriptPath struct {
 	ID string `path:"id"`
 }
 
+func (s *Server) createSavedScript(ctx context.Context, who auth.Identity, in ScriptInput) (Script, error) {
+	if s.scripts == nil {
+		return Script{}, errScriptsDisabled
+	}
+	if in.Scope == ScopeGlobal && !who.Admin {
+		return Script{}, fmt.Errorf("%w: only admins write global scripts", errForbidden)
+	}
+	if err := checkScriptInput(&in); err != nil {
+		return Script{}, err
+	}
+	if err := s.checkScriptSlugUnique(ctx, who, in.Slug, ""); err != nil {
+		return Script{}, err
+	}
+	now := s.now().UTC()
+	st := storedScript{
+		ID: newScriptID(), Slug: in.Slug, Scope: in.Scope, Owner: who.User, Kind: in.Kind, Name: in.Name, Description: in.Description,
+		Apps: in.Apps, Source: in.Source, Rules: in.Rules, DNS: in.DNS, Params: in.Params, CreatedAt: now, UpdatedAt: now, UpdatedBy: who.User,
+	}
+	if err := writeJSON(ctx, s.scripts.store, s.scripts.key(st.Scope, who.User, st.ID), st); err != nil {
+		return Script{}, err
+	}
+	s.emit(ctx, audit.Event{Action: audit.ScriptCreate, Details: map[string]string{"script": st.ID, "slug": st.Slug, "name": st.Name, "scope": st.Scope}})
+	return s.scriptView(ctx, who, st), nil
+}
+
+func (s *Server) updateSavedScript(ctx context.Context, who auth.Identity, ref string, in ScriptInput) (Script, error) {
+	if s.scripts == nil {
+		return Script{}, errScriptsDisabled
+	}
+	st, err := s.findScript(ctx, who, ref)
+	if err != nil {
+		return Script{}, err
+	}
+	if !s.scriptView(ctx, who, st).CanEdit {
+		return Script{}, fmt.Errorf("%w: only admins edit global scripts", errForbidden)
+	}
+	if strings.TrimSpace(in.Slug) == "" {
+		in.Slug = st.Slug
+	}
+	if err := checkScriptInput(&in); err != nil {
+		return Script{}, err
+	}
+	if err := s.checkScriptSlugUnique(ctx, who, in.Slug, st.ID); err != nil {
+		return Script{}, err
+	}
+	if cmp.Or(st.Kind, KindFrida) != in.Kind {
+		return Script{}, fmt.Errorf("%w: a script's kind can't change; create a new one", contract.ErrInvalid)
+	}
+	st.Slug, st.Apps, st.Name, st.Description, st.Source, st.Rules, st.DNS, st.Params = in.Slug, in.Apps, in.Name, in.Description, in.Source, in.Rules, in.DNS, in.Params
+	st.UpdatedAt, st.UpdatedBy = s.now().UTC(), who.User
+	if err := writeJSON(ctx, s.scripts.store, s.scripts.key(st.Scope, st.Owner, st.ID), st); err != nil {
+		return Script{}, err
+	}
+	s.emit(ctx, audit.Event{Action: audit.ScriptUpdate, Details: map[string]string{"script": st.ID, "slug": st.Slug, "name": st.Name, "scope": st.Scope}})
+	return s.scriptView(ctx, who, st), nil
+}
+
+func (s *Server) deleteSavedScript(ctx context.Context, who auth.Identity, ref string) (storedScript, error) {
+	if s.scripts == nil {
+		return storedScript{}, errScriptsDisabled
+	}
+	st, err := s.findScript(ctx, who, ref)
+	if err != nil {
+		return storedScript{}, err
+	}
+	if !s.scriptView(ctx, who, st).CanEdit {
+		return storedScript{}, fmt.Errorf("%w: only admins delete global scripts", errForbidden)
+	}
+	if err := s.scripts.store.Delete(ctx, s.scripts.key(st.Scope, st.Owner, st.ID)); err != nil {
+		return storedScript{}, err
+	}
+	s.emit(ctx, audit.Event{Action: audit.ScriptDelete, Details: map[string]string{"script": st.ID, "slug": st.Slug, "name": st.Name, "scope": st.Scope}})
+	return st, nil
+}
+
 func (s *Server) registerScripts(api huma.API) {
 	tags := []string{"scripts"}
 	on := func() error {
@@ -556,8 +758,11 @@ func (s *Server) registerScripts(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "listScripts", Method: http.MethodGet, Path: scriptsPath, Tags: tags,
-		Description: "The caller's personal Frida scripts and the global ones (decision #198).",
-	}, func(ctx context.Context, _ *struct{}) (*out[ScriptList], error) {
+		Description: "The caller's personal scripts and the global ones, optionally filtered by app package (decision #198).",
+	}, func(ctx context.Context, in *struct {
+		Package string `query:"package" doc:"optional Android package name; returns only scripts bound to this package or available for all apps"`
+	},
+	) (*out[ScriptList], error) {
 		if err := on(); err != nil {
 			return nil, err
 		}
@@ -565,6 +770,15 @@ func (s *Server) registerScripts(api huma.API) {
 		items, err := s.listScripts(ctx, who)
 		if err != nil {
 			return nil, httpError(err)
+		}
+		if pkg := strings.TrimSpace(in.Package); pkg != "" {
+			filtered := make([]Script, 0, len(items))
+			for _, item := range items {
+				if scriptMatchesApp(item.Apps, pkg) {
+					filtered = append(filtered, item)
+				}
+			}
+			items = filtered
 		}
 		return &out[ScriptList]{ScriptList{Items: items, CanWriteGlobal: who.Admin}}, nil
 	})
@@ -591,27 +805,16 @@ func (s *Server) registerScripts(api huma.API) {
 			return nil, err
 		}
 		who, _ := auth.FromContext(ctx)
-		if in.Body.Scope == ScopeGlobal && !who.Admin {
-			return nil, huma.Error403Forbidden("only admins write global scripts")
-		}
-		if err := checkScriptInput(&in.Body); err != nil {
+		v, err := s.createSavedScript(ctx, who, in.Body)
+		if err != nil {
 			return nil, httpError(err)
 		}
-		now := s.now().UTC()
-		st := storedScript{
-			ID: newScriptID(), Scope: in.Body.Scope, Owner: who.User, Kind: in.Body.Kind, Name: in.Body.Name, Description: in.Body.Description,
-			Source: in.Body.Source, Rules: in.Body.Rules, DNS: in.Body.DNS, Params: in.Body.Params, CreatedAt: now, UpdatedAt: now, UpdatedBy: who.User,
-		}
-		if err := writeJSON(ctx, s.scripts.store, s.scripts.key(st.Scope, who.User, st.ID), st); err != nil {
-			return nil, httpError(err)
-		}
-		s.emit(ctx, audit.Event{Action: audit.ScriptCreate, Details: map[string]string{"script": st.ID, "name": st.Name, "scope": st.Scope}})
-		return &out[Script]{s.scriptView(ctx, who, st)}, nil
+		return &out[Script]{v}, nil
 	})
 
 	huma.Register(api, huma.Operation{
 		OperationID: "updateScript", Method: http.MethodPut, Path: scriptsPath + "/{id}", Tags: tags,
-		Description: "Replaces a script's name, description, code and parameters; its scope stays. Sessions already running keep the old code.",
+		Description: "Replaces a script's slug, apps, name, description, code and parameters; its scope stays. Sessions already running keep the old code.",
 	}, func(ctx context.Context, in *struct {
 		ID   string `path:"id"`
 		Body ScriptInput
@@ -621,26 +824,11 @@ func (s *Server) registerScripts(api huma.API) {
 			return nil, err
 		}
 		who, _ := auth.FromContext(ctx)
-		st, err := s.findScript(ctx, who, in.ID)
+		v, err := s.updateSavedScript(ctx, who, in.ID, in.Body)
 		if err != nil {
 			return nil, httpError(err)
 		}
-		if !s.scriptView(ctx, who, st).CanEdit {
-			return nil, huma.Error403Forbidden("only admins edit global scripts")
-		}
-		if err := checkScriptInput(&in.Body); err != nil {
-			return nil, httpError(err)
-		}
-		if cmp.Or(st.Kind, KindFrida) != in.Body.Kind {
-			return nil, huma.Error422UnprocessableEntity("a script's kind can't change; create a new one")
-		}
-		st.Name, st.Description, st.Source, st.Rules, st.DNS, st.Params = in.Body.Name, in.Body.Description, in.Body.Source, in.Body.Rules, in.Body.DNS, in.Body.Params
-		st.UpdatedAt, st.UpdatedBy = s.now().UTC(), who.User
-		if err := writeJSON(ctx, s.scripts.store, s.scripts.key(st.Scope, st.Owner, st.ID), st); err != nil {
-			return nil, httpError(err)
-		}
-		s.emit(ctx, audit.Event{Action: audit.ScriptUpdate, Details: map[string]string{"script": st.ID, "name": st.Name, "scope": st.Scope}})
-		return &out[Script]{s.scriptView(ctx, who, st)}, nil
+		return &out[Script]{v}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -650,17 +838,9 @@ func (s *Server) registerScripts(api huma.API) {
 			return nil, err
 		}
 		who, _ := auth.FromContext(ctx)
-		st, err := s.findScript(ctx, who, in.ID)
-		if err != nil {
+		if _, err := s.deleteSavedScript(ctx, who, in.ID); err != nil {
 			return nil, httpError(err)
 		}
-		if !s.scriptView(ctx, who, st).CanEdit {
-			return nil, huma.Error403Forbidden("only admins delete global scripts")
-		}
-		if err := s.scripts.store.Delete(ctx, s.scripts.key(st.Scope, st.Owner, st.ID)); err != nil {
-			return nil, httpError(err)
-		}
-		s.emit(ctx, audit.Event{Action: audit.ScriptDelete, Details: map[string]string{"script": st.ID, "name": st.Name, "scope": st.Scope}})
 		return nil, nil
 	})
 }

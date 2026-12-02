@@ -11,11 +11,11 @@ Holtdroid exposes a Model Context Protocol (MCP) server at `/api/v1/mcp` and a m
 
 Instead of loading dozens of tool schemas into every prompt, Holtdroid MCP uses **progressive discovery** with three tools (~500 tokens total):
 
-| Tool                 | Mode      | What it does                                                                                                                                                                                                                                                                                                                        |
-| -------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `holtdroid_discover` | Read-only | Lists action groups (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`, `adb`), exact `params`, and built-in workflow playbooks (`use-android`, `debug-app`, `investigate-for-tests`).                                                                                          |
-| `holtdroid_inspect`  | Read-only | Observes builds, sessions, compact native UI trees (`e1..eN`), downscaled JPEG screenshots, ranked Appium/Selenide selectors (`ui.selectors`), WebView DOM (`w<id>`), filtered logcat/crashes, WebView console/network, MITM flows, DNS queries, device state, and recordings.                                                      |
-| `holtdroid_act`      | Mutating  | Launches/stops sessions, runs batched UI/WebView steps (`observe: "diff"`), resets WebView (`clear-webview`) or app data, executes direct `adb.run` shell commands, switches VPN/network/GPS/clipboard, configures live MITM/DNS rules, runs live Frida hooks, pins recording markers, and bridges ADB/ports/`chrome-devtools-mcp`. |
+| Tool                 | Mode      | What it does                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holtdroid_discover` | Read-only | Lists action groups (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`, `adb`), exact `params`, and built-in workflow playbooks (`use-android`, `debug-app`, `investigate-for-tests`).                                                                                                                                                                            |
+| `holtdroid_inspect`  | Read-only | Observes builds, sessions, saved script library/logs (`scripts.list`, `scripts.get`, `scripts.log`), compact native UI trees (`e1..eN`), downscaled JPEG screenshots, ranked Appium/Selenide selectors (`ui.selectors`), WebView DOM (`w<id>`), filtered logcat/crashes, WebView console/network, MITM flows, DNS queries, device state, and recordings.                                                              |
+| `holtdroid_act`      | Mutating  | Launches/stops sessions, runs batched UI/WebView steps (`observe: "diff"`), resets WebView (`clear-webview`) or app data, executes direct `adb.run` shell commands, switches VPN/network/GPS/clipboard, configures live MITM/DNS rules, creates/edits/runs live Frida & JS automation scripts (`scripts.save`, `scripts.run`, `scripts.delete`), pins recording markers, and bridges ADB/ports/`chrome-devtools-mcp`. |
 
 If an agent passes an unknown `action` or omits required fields, the server responds with an inline signature hint so it self-corrects in one step.
 
@@ -73,18 +73,24 @@ Wait-free token printing for Claude Code `headersHelper`:
 
 ## Agent Skill, Prompts & Resources
 
-- **Install the skill locally** (`SKILL.md` + debugging and test-authoring references):
+Holtdroid ships its skills directly from the portal and MCP server — no Git repository clone needed:
+
+- **Fetch or sync straight from MCP (works in pure HTTP clients too):**
+  - `holtdroid_inspect {action: "skills.list"}` lists all skill guides (`SKILL`, `interactive-and-device`, `webview-devtools`, `automation-scripts`, `debugging-recipes`, `test-authoring`), the SHA-256 bundle `version`, and HTTP/CLI links.
+  - `holtdroid_inspect {action: "skills.get", params: {name: "automation-scripts"}}` (or `name: "all"` / `format: "bundle"`) retrieves live Markdown or JSON files straight from the server.
+  - `holtdroid_act {action: "skills.sync", params: {target: "agents"}}` syncs local disk directories automatically when using the `holtdroid mcp` stdio bridge (which also checks and refreshes already-installed `~/.claude/skills/holtdroid` and `~/.agents/skills/holtdroid` folders automatically on startup).
+- **Install the skill locally via CLI** (`SKILL.md` + 5 domain references):
   ```sh
   ~/.cache/holtdroid/holtdroid skill install --portal https://android.example.com
   # or --target agents (~/.agents/skills/holtdroid)
   ```
-- **MCP Resources:** `holtdroid://skill`, `holtdroid://guides/use-android`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
-- **MCP Prompts:** `use-android`, `debug-app`, `investigate-for-tests`.
+- **MCP Resources:** `holtdroid://skill`, `holtdroid://skill/bundle`, `holtdroid://guides/use-android`, `holtdroid://guides/webview-devtools`, `holtdroid://guides/automation-scripts`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
+- **MCP Prompts:** `use-android`, `debug-webview`, `automate-session`, `debug-app`, `investigate-for-tests`.
 
 ## Core workflows
 
 1. **Interactive Android & browser use:** `builds.list` → `sessions.launch` → share/open the returned `watchUrl` → `ui.tree` / `web.targets` + `web.dom` → batched `ui.run` / `web.run` → `sessions.stop`.
-2. **Debugging & verification:** launch with `inspectHttps: true`, check `logs.crash` + `logs.logcat` (`packageOnly: true`) + `mitm.flows` + `logs.console`, inject live `mitm.set` rules (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, `location`), or live Frida hooks (`scripts.run`).
+2. **Debugging, automation & verification:** launch with `inspectHttps: true`, check `logs.crash` + `logs.logcat` (`packageOnly: true`) + `mitm.flows` + `logs.console`, inject live `mitm.set` rules (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, `location`), live Frida hooks (`scripts.run`), or live JS automation scripts & watchers (`scripts.run {kind: "automation", keep: true}` → `scripts.log` → `scripts.save`).
 3. **Investigating apps to write tests:** explore login variants with `ui.tree`, validate unique locators (`id` / `accessibility id` / `-android uiautomator` / `xpath`) using `ui.selectors`, inspect WebView transitions with `web.targets` + `web.dom`, and verify `app.control {op: "clear-webview"}` keeps native auth intact while resetting WebView cookies before emitting Appium/`selenide-appium` tests against [`/wd/hub`](/tools/webdriver/).
 
 ## Live session share links (`/watch/<token>`)

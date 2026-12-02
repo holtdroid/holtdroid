@@ -614,3 +614,141 @@ func TestMCPEnhancements(t *testing.T) {
 		t.Fatalf("web.run tap/scroll/type/key/select/gone failed (err=%v): %s", isErr, out)
 	}
 }
+
+func TestMCPScriptsCRUDAndAutomation(t *testing.T) {
+	hu := newHarnessWith(t, 2, func(c *Config) {
+		c.PublicURL = usersOrigin
+		c.Auth.Mode = auth.ModeUsers
+		c.Auth.Users.AllowedDomains = []string{"example.com"}
+		c.MCP.Enabled = true
+		c.MCP.AllowEval = true
+		c.MCP.AllowFrida = true
+		c.Scripts.Enabled = true
+		c.Scripts.Storage = storage.Config{Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: t.TempDir()}}
+	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
+	link, _, err := hu.srv.users.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada := hu.browser()
+	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
+		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
+		"name": "e2e", "scopes": []string{"mcp"}, "expiresInDays": 30,
+	})).Secret
+	srv := httptest.NewServer(hu.handler)
+	defer srv.Close()
+	cs := connectMCP(t, srv.URL, mcpTok)
+	defer func() { _ = cs.Close() }()
+
+	// 1. Save an automation script bound to com.example.helloworld with a readable slug.
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.save",
+		"params": map[string]any{
+			"slug":        "onboarding-helper",
+			"name":        "Onboarding helper",
+			"kind":        "automation",
+			"description": "Auto skip intro",
+			"apps":        []any{"com.example.helloworld"},
+			"source":      `function onStart({ log }) { log("ok") }`,
+			"params":      []any{map[string]any{"name": "USER", "type": "string", "default": "qa"}},
+		},
+	}); isErr || !strings.Contains(out, "script created: slug=onboarding-helper") {
+		t.Fatalf("scripts.save create failed (err=%v): %s", isErr, out)
+	}
+
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "scripts.list",
+		"params": map[string]any{"kind": "automation", "package": "com.example.helloworld"},
+	}); isErr || !strings.Contains(out, "slug=onboarding-helper") {
+		t.Fatalf("scripts.list package filter failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "scripts.list",
+		"params": map[string]any{"kind": "automation", "package": "com.other.unrelated"},
+	}); isErr || strings.Contains(out, "onboarding-helper") {
+		t.Fatalf("scripts.list should filter out com.other.unrelated (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "scripts.get",
+		"params": map[string]any{"slug": "onboarding-helper"},
+	}); isErr || !strings.Contains(out, "kind=automation") || !strings.Contains(out, "function onStart") {
+		t.Fatalf("scripts.get failed (err=%v): %s", isErr, out)
+	}
+
+	// 2. Launch a session and test running/updating/logging the automation script live.
+	launched, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "sessions.launch",
+		"params": map[string]any{"build": "hello.apk", "wait": true, "timeoutSec": 10},
+	})
+	if isErr {
+		t.Fatalf("launch failed: %s", launched)
+	}
+	handle, _, _ := strings.Cut(strings.TrimPrefix(launched, "session="), " ")
+	defer func() {
+		_, _ = mcpCallText(t, cs, "holtdroid_act", map[string]any{"action": "sessions.stop", "session": handle})
+	}()
+
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.run", "session": handle,
+		"params": map[string]any{"slug": "onboarding-helper", "keep": true},
+	}); isErr || !strings.Contains(out, `automation script "Onboarding helper" executed`) {
+		t.Fatalf("scripts.run automation by slug failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "scripts.log", "session": handle,
+	}); isErr || !strings.Contains(out, "Onboarding helper") {
+		t.Fatalf("scripts.log failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.run", "session": handle,
+		"params": map[string]any{"op": "pause-watchers"},
+	}); isErr || !strings.Contains(out, "paused=true") {
+		t.Fatalf("pause-watchers failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.run", "session": handle,
+		"params": map[string]any{"op": "resume-watchers"},
+	}); isErr || !strings.Contains(out, "paused=false") {
+		t.Fatalf("resume-watchers failed (err=%v): %s", isErr, out)
+	}
+
+	// 3. Save update in place by slug, then delete.
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.save",
+		"params": map[string]any{
+			"slug":   "onboarding-helper",
+			"source": `function onStart({ log }) { log("v2") }`,
+		},
+	}); isErr || !strings.Contains(out, "script updated: slug=onboarding-helper") {
+		t.Fatalf("scripts.save update failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "scripts.delete",
+		"params": map[string]any{"slug": "onboarding-helper"},
+	}); isErr || !strings.Contains(out, "deleted script slug=onboarding-helper") {
+		t.Fatalf("scripts.delete failed (err=%v): %s", isErr, out)
+	}
+
+	// 4. Skills discovery, content fetch & sync guidance over MCP.
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "skills.list",
+	}); isErr || !strings.Contains(out, "automation-scripts") || !strings.Contains(out, "webview-devtools") || !strings.Contains(out, "version=") {
+		t.Fatalf("skills.list failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "skills.get", "params": map[string]any{"name": "automation-scripts"},
+	}); isErr || !strings.Contains(out, "onStart") {
+		t.Fatalf("skills.get markdown failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_inspect", map[string]any{
+		"action": "skills.get", "params": map[string]any{"format": "bundle"},
+	}); isErr || !strings.Contains(out, `"version":`) || !strings.Contains(out, "holtdroid/SKILL.md") {
+		t.Fatalf("skills.get bundle failed (err=%v): %s", isErr, out)
+	}
+	if out, isErr := mcpCallText(t, cs, "holtdroid_act", map[string]any{
+		"action": "skills.sync", "params": map[string]any{"target": "agents"},
+	}); isErr || !strings.Contains(out, "holtdroid skill install") {
+		t.Fatalf("skills.sync failed (err=%v): %s", isErr, out)
+	}
+}

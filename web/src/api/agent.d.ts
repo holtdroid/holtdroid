@@ -714,6 +714,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scripts/automation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The JS automation scripts and modal watchers active on this session. */
+        get: operations["getAutomation"];
+        /** @description Replaces the session's automation scripts and watchers immediately. */
+        put: operations["setAutomation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scripts/automation/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Runs a JS automation script against the live device right away (and optionally keeps its lifecycle hooks & watchers active). */
+        post: operations["runAutomation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scripts/log": {
         parameters: {
             query?: never;
@@ -723,6 +758,23 @@ export interface paths {
         };
         /** @description SSE, event: log with ScriptLog: first the last 500 lines, then every line the session's scripts print or throw. */
         get: operations["watchScriptLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scripts/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Recent log lines and errors from Frida and automation scripts. */
+        get: operations["getScriptLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1007,6 +1059,20 @@ export interface components {
         AppOpen: {
             /** @description deep link or https URL to open inside the session package */
             url: string;
+        };
+        AutomationScript: {
+            name: string;
+            params?: {
+                [key: string]: unknown;
+            };
+            source: string;
+        };
+        AutomationState: {
+            activeWatchers?: string[];
+            available: boolean;
+            paused?: boolean;
+            running: boolean;
+            scripts: components["schemas"]["AutomationScript"][];
         };
         CDPRequest: {
             /** @description DOM attribute names to include in snapshot/find */
@@ -2211,6 +2277,19 @@ export interface components {
             state: "unknown" | "up" | "down";
             user: string;
         };
+        RunAutomation: {
+            /** @description keep active across restarts and maintain registered watchers */
+            keep?: boolean;
+            name: string;
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @description restart the app before running onStart */
+            restart?: boolean;
+            source: string;
+            /** @description optional override to start or pause watchers */
+            watchers?: boolean;
+        };
         RunScript: {
             /** @description also load it at every later app start of this session */
             keep?: boolean;
@@ -2236,6 +2315,9 @@ export interface components {
             message: string;
             script: string;
         };
+        ScriptLogs: {
+            lines: components["schemas"]["ScriptLog"][];
+        };
         ScriptRun: {
             /** @description the syntax or runtime error the script threw while loading */
             error?: string;
@@ -2248,6 +2330,10 @@ export interface components {
             running: boolean;
             /** @description what every app start of this session loads */
             scripts: components["schemas"]["UserScript"][];
+        };
+        SetAutomationInputBody: {
+            paused?: boolean;
+            scripts: components["schemas"]["AutomationScript"][];
         };
         SetCamera: {
             file?: string;
@@ -4132,6 +4218,101 @@ export interface operations {
             };
         };
     };
+    getAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAutomationInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    runAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAutomation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptRun"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     watchScriptLog: {
         parameters: {
             query?: never;
@@ -4159,6 +4340,37 @@ export interface operations {
                         /** @description The retry time in milliseconds. */
                         retry?: number;
                     }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getScriptLogs: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptLogs"];
                 };
             };
             /** @description Error */

@@ -1177,7 +1177,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The caller's personal Frida scripts and the global ones (decision #198). */
+        /** @description The caller's personal scripts and the global ones, optionally filtered by app package (decision #198). */
         get: operations["listScripts"];
         put?: never;
         /** @description Saves a new script: personal for the caller, or global (admins only). */
@@ -1196,7 +1196,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getScript"];
-        /** @description Replaces a script's name, description, code and parameters; its scope stays. Sessions already running keep the old code. */
+        /** @description Replaces a script's slug, apps, name, description, code and parameters; its scope stays. Sessions already running keep the old code. */
         put: operations["updateScript"];
         post?: never;
         delete: operations["deleteScript"];
@@ -3925,6 +3925,8 @@ export interface components {
             on: boolean;
         };
         Script: {
+            /** @description Android package names this script applies to; empty means available for every app */
+            apps: string[];
             canEdit: boolean;
             /** Format: date-time */
             createdAt: string;
@@ -3932,15 +3934,16 @@ export interface components {
             dns: components["schemas"]["DNSRewrite"][];
             id: string;
             /**
-             * @description frida: JavaScript in the app; mitm: traffic rules; dns: DNS rewrites
+             * @description frida: JavaScript in the app; mitm: traffic rules; dns: DNS rewrites; automation: JS UI/WebView actions and modal watchers
              * @enum {string}
              */
-            kind: "frida" | "mitm" | "dns";
+            kind: "frida" | "mitm" | "dns" | "automation";
             name: string;
             params: components["schemas"]["ScriptParam"][];
             rules: components["schemas"]["MITMRule"][];
             /** @enum {string} */
             scope: "personal" | "global";
+            slug: string;
             source: string;
             /** Format: date-time */
             updatedAt: string;
@@ -3948,22 +3951,28 @@ export interface components {
             updatedByName?: string;
         };
         ScriptChoice: {
+            /** @description inline JS automation/watcher script instead of a saved script */
+            automation?: string;
             /** @description inline DNS rewrites */
             dns?: components["schemas"]["DNSRewrite"][];
-            /** @description a saved script: the caller's own or a global one */
+            /** @description a saved script id or slug: the caller's own or a global one */
             id?: string;
             /** @description inline code's name, its logcat tag; inline-<n> when empty */
             name?: string;
-            /** @description values by parameter name: params.<name> in Frida code, {{NAME}} in rules and rewrites */
+            /** @description values by parameter name: params.<name> in JS code, {{NAME}} in rules and rewrites */
             params?: {
                 [key: string]: unknown;
             };
             /** @description inline traffic rules */
             rules?: components["schemas"]["MITMRule"][];
+            /** @description a saved script's unique slug (alternative to id) */
+            slug?: string;
             /** @description inline Frida JavaScript instead of a saved script */
             source?: string;
         };
         ScriptInput: {
+            /** @description Android package names this script applies to; empty means all apps */
+            apps?: string[];
             description?: string;
             /** @description dns: the rewrites; {{NAME}} in their texts takes a parameter's value */
             dns?: components["schemas"]["DNSRewrite"][];
@@ -3971,14 +3980,16 @@ export interface components {
              * @description frida when empty
              * @enum {string}
              */
-            kind?: "frida" | "mitm" | "dns";
+            kind?: "frida" | "mitm" | "dns" | "automation";
             name: string;
             params?: components["schemas"]["ScriptParam"][];
             /** @description mitm: the traffic rules; {{NAME}} in their texts takes a parameter's value */
             rules?: components["schemas"]["MITMRule"][];
             /** @enum {string} */
             scope: "personal" | "global";
-            /** @description frida: the JavaScript */
+            /** @description unique kebab-case identifier usable in API/WebDriver/MCP instead of id; auto-generated from name if empty */
+            slug?: string;
+            /** @description frida or automation: the JavaScript */
             source?: string;
         };
         ScriptList: {
@@ -7149,7 +7160,10 @@ export interface operations {
     };
     listScripts: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description optional Android package name; returns only scripts bound to this package or available for all apps */
+                package?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

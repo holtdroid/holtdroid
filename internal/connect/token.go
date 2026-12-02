@@ -66,6 +66,8 @@ func RefreshCredentials(ctx context.Context, portal string, insecure bool) (cont
 	return creds, cl, nil
 }
 
+const skillVersionFile = ".holtdroid-skill-version"
+
 // InstallSkill writes the embedded Holtdroid Agent Skill into dir (or fetches
 // an updated copy from portal if reachable). Returns the installed path.
 func InstallSkill(ctx context.Context, portal, dir string, insecure bool) (string, error) {
@@ -77,19 +79,9 @@ func InstallSkill(ctx context.Context, portal, dir string, insecure bool) (strin
 		dir = filepath.Join(home, ".claude", "skills", "holtdroid")
 	}
 	if portal != "" {
-		if files, err := fetchRemoteSkill(ctx, portal, insecure); err == nil && len(files) > 0 {
-			for _, f := range files {
-				rel := strings.TrimPrefix(filepath.ToSlash(f.Path), "holtdroid/")
-				if rel == "" || strings.Contains(rel, "..") {
-					continue
-				}
-				dst := filepath.Join(dir, filepath.FromSlash(rel))
-				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-					return "", err
-				}
-				if err := os.WriteFile(dst, []byte(f.Content), 0o644); err != nil {
-					return "", err
-				}
+		if files, version, err := fetchRemoteSkill(ctx, portal, insecure); err == nil && len(files) > 0 {
+			if err := writeSkillFiles(dir, version, files); err != nil {
+				return "", err
 			}
 			return dir, nil
 		}
@@ -112,32 +104,95 @@ func InstallSkill(ctx context.Context, portal, dir string, insecure bool) (strin
 	return dir, err
 }
 
+// SyncInstalledSkills refreshes any already-installed local Holtdroid skill
+// directory (~/.claude/skills/holtdroid or ~/.agents/skills/holtdroid) if
+// portal advertises a newer bundle version.
+func SyncInstalledSkills(ctx context.Context, portal string, insecure bool) (int, string, error) {
+	if portal == "" {
+		return 0, "", nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return 0, "", err
+	}
+	candidates := []string{
+		filepath.Join(home, ".claude", "skills", "holtdroid"),
+		filepath.Join(home, ".agents", "skills", "holtdroid"),
+	}
+	var existing []string
+	for _, dir := range candidates {
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			existing = append(existing, dir)
+		}
+	}
+	if len(existing) == 0 {
+		return 0, "", nil
+	}
+	files, version, err := fetchRemoteSkill(ctx, portal, insecure)
+	if err != nil || len(files) == 0 {
+		return 0, "", err
+	}
+	updated := 0
+	for _, dir := range existing {
+		cur, _ := os.ReadFile(filepath.Join(dir, skillVersionFile))
+		if version != "" && strings.TrimSpace(string(cur)) == version {
+			continue
+		}
+		if werr := writeSkillFiles(dir, version, files); werr != nil {
+			return updated, version, werr
+		}
+		updated++
+	}
+	return updated, version, nil
+}
+
+func writeSkillFiles(dir, version string, files []remoteSkillFile) error {
+	for _, f := range files {
+		rel := strings.TrimPrefix(filepath.ToSlash(f.Path), "holtdroid/")
+		if rel == "" || strings.Contains(rel, "..") {
+			continue
+		}
+		dst := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, []byte(f.Content), 0o644); err != nil {
+			return err
+		}
+	}
+	if version != "" {
+		_ = os.WriteFile(filepath.Join(dir, skillVersionFile), []byte(version+"\n"), 0o644)
+	}
+	return nil
+}
+
 type remoteSkillFile struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
 }
 
-func fetchRemoteSkill(ctx context.Context, portal string, insecure bool) ([]remoteSkillFile, error) {
+func fetchRemoteSkill(ctx context.Context, portal string, insecure bool) ([]remoteSkillFile, string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	hc := HTTPClient(insecure)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(portal, "/")+"/api/v1/mcp/skill", nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %s", resp.Status)
+		return nil, "", fmt.Errorf("status %s", resp.Status)
 	}
 	var out struct {
-		Files []remoteSkillFile `json:"files"`
+		Version string            `json:"version"`
+		Files   []remoteSkillFile `json:"files"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return out.Files, nil
+	return out.Files, out.Version, nil
 }

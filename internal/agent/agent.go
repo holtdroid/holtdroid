@@ -195,10 +195,12 @@ type Agent struct {
 	cam      *Camera
 	webdrv   *WebDriver
 	slog     scriptLog
+	auto     automationMgr
 	traffic  *traffic
 	actions  chan appRequest
 	launches chan App
 	busy     atomic.Bool
+	acting   atomic.Int32
 
 	mu       sync.Mutex
 	status   contract.StatusEvent
@@ -486,6 +488,8 @@ func (a *Agent) run(ctx context.Context) error {
 	if err := a.spawn(ctx); err != nil {
 		return err
 	}
+	a.auto.startSession(ctx, a)
+	defer a.auto.stop()
 	if a.cfg.Recording.URL != "" && !a.cfg.Resume {
 		if err := a.startRecording(a.cfg.Recording); err != nil {
 			a.log.Warn("start the recording", "err", err)
@@ -509,13 +513,15 @@ func (a *Agent) run(ctx context.Context) error {
 		case app := <-a.launches:
 			a.setApp(app)
 			a.log.Info("app started on the device", "package", a.cfg.Package)
+			a.auto.triggerStart(a)
 		case req := <-a.actions:
 			a.busy.Store(true)
 			err := a.handle(ctx, req, &apk)
 			if err != nil && req.done == nil {
 				return err
 			}
-			if a.currentApp() == nil && (req.export == nil || req.export.req.Restart) {
+			restarted := a.currentApp() == nil && (req.export == nil || req.export.req.Restart)
+			if restarted {
 				if serr := a.spawn(ctx); serr != nil {
 					if req.done != nil {
 						req.done <- serr
@@ -525,6 +531,9 @@ func (a *Agent) run(ctx context.Context) error {
 			}
 			a.busy.Store(false)
 			a.setStatus(contract.StateReady, "")
+			if restarted {
+				a.auto.triggerStart(a)
+			}
 			if req.done != nil {
 				req.done <- err
 			}

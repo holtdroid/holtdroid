@@ -11,11 +11,11 @@ Holtdroid предоставляет MCP-сервер по адресу `/api/v1
 
 Вместо загрузки десятков определений инструментов в каждый промпт Holtdroid MCP использует **ленивое раскрытие (progressive discovery)** через три ручки (~500 токенов суммарно):
 
-| Инструмент           | Режим         | Назначение                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `holtdroid_discover` | Только чтение | Отдаёт оглавление групп (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`, `adb`), точные схемы `params` и плейбуки (`use-android`, `debug-app`, `investigate-for-tests`).                                                                                                           |
-| `holtdroid_inspect`  | Только чтение | Сборки, сессии, сжатое UI-дерево (`e1..eN`), JPEG-скриншоты, оценка и ранжирование Appium/Selenide-локаторов (`ui.selectors`), DOM WebView (`w<id>`), logcat/crash, консоль/сеть WebView, MITM-потоки, DNS, состояние устройства и записи.                                                                                                |
-| `holtdroid_act`      | Изменение     | Запуск/остановка/установка, батчи шагов UI/WebView (`observe: "diff"`), управление приложением (`clear-webview`, `clear-data`, `open`), прямые `adb.run`-команды на устройстве, смена VPN/сети/GPS/буфера, живые правила MITM/DNS, живые Frida-скриптинг-хуки (`scripts.run`), маркеры записи и туннели ADB/портов/`chrome-devtools-mcp`. |
+| Инструмент           | Режим         | Назначение                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holtdroid_discover` | Только чтение | Отдаёт оглавление групп (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`, `adb`), точные схемы `params` и плейбуки (`use-android`, `debug-app`, `investigate-for-tests`).                                                                                                                                                                                           |
+| `holtdroid_inspect`  | Только чтение | Сборки, сессии, библиотека/логи скриптов (`scripts.list`, `scripts.get`, `scripts.log`), сжатое UI-дерево (`e1..eN`), JPEG-скриншоты, ранжирование Appium/Selenide-локаторов (`ui.selectors`), DOM WebView (`w<id>`), logcat/crash, консоль/сеть WebView, MITM-потоки, DNS, состояние устройства и записи.                                                                                                                |
+| `holtdroid_act`      | Изменение     | Запуск/остановка/установка, батчи шагов UI/WebView (`observe: "diff"`), управление приложением (`clear-webview`, `clear-data`, `open`), прямые `adb.run`-команды, смена VPN/сети/GPS/буфера, живые правила MITM/DNS, создание/редактирование/запуск Frida-хуков и JS-скриптов автоматизации с наблюдателями (`scripts.save`, `scripts.run`, `scripts.delete`), маркеры записи и туннели ADB/портов/`chrome-devtools-mcp`. |
 
 Если агент вызвал неизвестный `action` или перепутал ручку, сервер сам подскажет верную сигнатуру за один шаг.
 
@@ -52,18 +52,24 @@ claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://an
 
 ## Скилл, промпты и ресурсы для агентов
 
-- **Установка скилла** (`SKILL.md` + справочники по отладке и написанию автотестов):
+Holtdroid отдаёт актуальные скиллы прямо с портала и из MCP-сервера — клонировать репозиторий вручную не нужно:
+
+- **Получение и синхронизация прямо через MCP (работает и по чистому HTTP):**
+  - `holtdroid_inspect {action: "skills.list"}` — список всех гайдов (`SKILL`, `interactive-and-device`, `webview-devtools`, `automation-scripts`, `debugging-recipes`, `test-authoring`), хеш-версия бандла и команды установки.
+  - `holtdroid_inspect {action: "skills.get", params: {name: "automation-scripts"}}` (или `name: "all"` / `format: "bundle"`) — получить полный Markdown нужного гайда или JSON-бандл `{path, content}` прямо в контекст.
+  - `holtdroid_act {action: "skills.sync", params: {target: "agents"}}` — обновляет локальную папку скиллов при подключении через stdio-мост `holtdroid mcp` (кроме того, при каждом запуске мост сам в фоне сверяет хеш и обновляет уже установленные `~/.claude/skills/holtdroid` / `~/.agents/skills/holtdroid`).
+- **Установка скилла через CLI** (`SKILL.md` + 5 тематических справочников):
   ```sh
   ~/.cache/holtdroid/holtdroid skill install --portal https://android.example.com
   # для .agents/skills: --target agents
   ```
-- **MCP Resources:** `holtdroid://skill`, `holtdroid://guides/use-android`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
-- **MCP Prompts:** `use-android`, `debug-app`, `investigate-for-tests`.
+- **MCP Resources:** `holtdroid://skill`, `holtdroid://skill/bundle`, `holtdroid://guides/use-android`, `holtdroid://guides/webview-devtools`, `holtdroid://guides/automation-scripts`, `holtdroid://guides/debug-app`, `holtdroid://guides/test-authoring`.
+- **MCP Prompts:** `use-android`, `debug-webview`, `automate-session`, `debug-app`, `investigate-for-tests`.
 
 ## Основные сценарии работы агента
 
 1. **Обычное использование Android и браузера:** `builds.list` → `sessions.launch` → `ui.tree` / `web.targets` + `web.dom` → батчи `ui.run` / `web.run` → `sessions.stop`.
-2. **Отладка и QA-проверка:** запуск с `inspectHttps: true`, сбор `logs.crash`, `logs.logcat` (`packageOnly: true`), `mitm.flows` и `logs.console`; живая проверка гипотез через `mitm.set` (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, VPN `location`) и живые Frida-хуки `scripts.run`.
+2. **Отладка, автоматизация и QA-проверка:** запуск с `inspectHttps: true`, сбор `logs.crash`, `logs.logcat` (`packageOnly: true`), `mitm.flows` и `logs.console`; живая проверка гипотез через `mitm.set` (`mock`/`block`/`replace`/`delay`), `device.set` (`networkProfile: "subway"`, VPN `location`), живые Frida-хуки и отладка JS-скриптов автоматизации / наблюдателей прямо на активной сессии (`scripts.run` → `scripts.log` → `scripts.save`).
 3. **Исследование приложения под автотесты:** обход экранов входа и его вариаций через `ui.tree`, подбор уникальных локаторов через `ui.selectors`, переход в WebView (`web.targets` + `web.dom`), проверка `app.control {op: "clear-webview"}` (сброс WebView без потери нативной авторизации) и генерация тестов под [`/wd/hub`](/ru/tools/webdriver/).
 
 ## Безопасность

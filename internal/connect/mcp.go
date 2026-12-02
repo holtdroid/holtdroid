@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,10 +80,11 @@ func (t *authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type mcpBridge struct {
-	portal string
-	src    *mcpTokenSource
-	hc     *http.Client
-	log    *slog.Logger
+	portal   string
+	insecure bool
+	src      *mcpTokenSource
+	hc       *http.Client
+	log      *slog.Logger
 
 	mu      sync.Mutex
 	sshConn *ssh.Client
@@ -115,14 +118,20 @@ func ServeMCP(ctx context.Context, opts MCPOptions) error {
 	baseHC.Transport = &authTransport{src: src, base: baseHC.Transport}
 
 	bridge := &mcpBridge{
-		portal: portal,
-		src:    src,
-		hc:     baseHC,
-		log:    opts.Log,
-		ports:  map[int]net.Listener{},
-		relays: map[string]*cdpRelay{},
+		portal:   portal,
+		insecure: opts.Insecure,
+		src:      src,
+		hc:       baseHC,
+		log:      opts.Log,
+		ports:    map[int]net.Listener{},
+		relays:   map[string]*cdpRelay{},
 	}
 	defer bridge.close()
+	go func() {
+		if updated, ver, err := SyncInstalledSkills(ctx, portal, opts.Insecure); err == nil && updated > 0 {
+			opts.Log.Info("synced local holtdroid skills", "count", updated, "version", ver)
+		}
+	}()
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "holtdroid-bridge", Version: "1.0.0"}, nil)
 	remote, err := client.Connect(ctx, &mcp.StreamableClientTransport{
@@ -187,12 +196,19 @@ func ServeMCP(ctx context.Context, opts MCPOptions) error {
 
 func (b *mcpBridge) tryLocalAct(ctx context.Context, args map[string]any) (*mcp.CallToolResult, bool, error) {
 	action, _ := args["action"].(string)
-	if action != "connect.setup" {
-		return nil, false, nil
-	}
 	params, _ := args["params"].(map[string]any)
 	if params == nil {
 		params = map[string]any{}
+	}
+	if action == "skills.sync" {
+		txt, err := b.localSkillsSync(ctx, params)
+		if err != nil {
+			return nil, true, err
+		}
+		return bridgeText(txt), true, nil
+	}
+	if action != "connect.setup" {
+		return nil, false, nil
 	}
 	need, _ := params["need"].(string)
 	sess, _ := args["session"].(string)
@@ -347,6 +363,45 @@ func (b *mcpBridge) localDevTools(ctx context.Context, session string) (string, 
 
 	return fmt.Sprintf("socket=%s process=%s\nAuthenticated local relay running at %s\nAttach chrome-devtools-mcp:\n  npx -y chrome-devtools-mcp --browserUrl %s --experimentalIncludeAllPages --slim --no-usage-statistics",
 		sock, list.Items[0].Process, relay.url, relay.url), nil
+}
+
+func (b *mcpBridge) localSkillsSync(ctx context.Context, params map[string]any) (string, error) {
+	dir, _ := params["dir"].(string)
+	if dir != "" {
+		installed, err := InstallSkill(ctx, b.portal, dir, b.insecure)
+		if err != nil {
+			return "", err
+		}
+		return "synced holtdroid skills to " + installed, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	target, _ := params["target"].(string)
+	var dirs []string
+	switch target {
+	case "", "agents":
+		dirs = []string{filepath.Join(home, ".agents", "skills", "holtdroid")}
+	case "claude":
+		dirs = []string{filepath.Join(home, ".claude", "skills", "holtdroid")}
+	case "both", "all":
+		dirs = []string{
+			filepath.Join(home, ".agents", "skills", "holtdroid"),
+			filepath.Join(home, ".claude", "skills", "holtdroid"),
+		}
+	default:
+		return "", fmt.Errorf("target must be claude, agents, or both (got %q)", target)
+	}
+	var synced []string
+	for _, d := range dirs {
+		installed, err := InstallSkill(ctx, b.portal, d, b.insecure)
+		if err != nil {
+			return "", err
+		}
+		synced = append(synced, installed)
+	}
+	return fmt.Sprintf("synced holtdroid skills from %s to: %s", b.portal, strings.Join(synced, ", ")), nil
 }
 
 func (b *mcpBridge) startCDPRelay(prov, id, sock string) (*cdpRelay, error) {

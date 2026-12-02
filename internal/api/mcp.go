@@ -19,9 +19,9 @@ import (
 )
 
 const mcpServerInstructions = `Holtdroid MCP controls remote Android devices & browsers through 3 progressive-discovery tools:
-- holtdroid_discover: read tool catalog, exact parameter schemas and playbooks (use-android, debug-app, investigate-for-tests). Call first when unsure of an action name or shape.
-- holtdroid_inspect: read-only observations (builds, sessions, UI tree, scaled screenshots, Appium/Selenide selector ranking, WebView DOM, logcat/crash, console/network, MITM flows, DNS, device state, recordings, scripts).
-- holtdroid_act: mutating operations (launch/stop/install, batched UI/WebView steps with observe=diff, app.control, adb.run, device/VPN/network/GPS, MITM/DNS rules, live Frida scripts, recording markers, connect/ADB/DevTools handoff).
+- holtdroid_discover: read tool catalog, exact parameter schemas and playbooks (use-android, debug-webview, automate-session, debug-app, investigate-for-tests). Call first when unsure of an action name or shape.
+- holtdroid_inspect: read-only observations (builds, sessions, UI tree, scaled screenshots, Appium/Selenide selector ranking, WebView DOM, logcat/crash, console/network, MITM flows, DNS, device state, recordings, scripts, and skills.list / skills.get).
+- holtdroid_act: mutating operations (launch/stop/install, batched UI/WebView steps with observe=diff, app.control, adb.run, device/VPN/network/GPS, MITM/DNS rules, live Frida & JS automation scripts, recording markers, skills.sync, connect/ADB/DevTools handoff).
 
 Rules:
 1. Prefer ui.tree / web.dom text over screenshots; only take ui.shot for canvas/Flutter/games or visual layout inspection.
@@ -32,7 +32,7 @@ Rules:
 6. Live watch panel (MANDATORY): sessions.launch returns a login-free share watchUrl. Immediately after launching — BEFORE running any other device actions — open watchUrl in your built-in browser/preview panel (~420x860 window if resizable) so the user can watch and interact live. Sending the link in chat alone is not enough when a browser/preview tool is available.`
 
 type discoverInput struct {
-	Topic  string `json:"topic,omitempty" jsonschema:"group or playbook: all, builds, sessions, ui, web, logs, mitm, dns, device, scripts, recording, connect, adb, use-android, debug-app, investigate-for-tests"`
+	Topic  string `json:"topic,omitempty" jsonschema:"group or playbook: all, builds, sessions, ui, web, logs, mitm, dns, device, scripts, recording, skills, connect, adb, use-android, debug-webview, automate-session, debug-app, investigate-for-tests"`
 	Action string `json:"action,omitempty" jsonschema:"exact sub-action name from inspect or act for its schema and example"`
 }
 
@@ -73,6 +73,8 @@ func newMCPHandler(s *Server) *mcpHandler {
 	h.inspect["sessions.list"] = mcpActionEntry{global: h.inspectSessionsList}
 	h.inspect["sessions.status"] = mcpActionEntry{session: true, scoped: h.inspectSessionStatus}
 	h.inspect["scripts.list"] = mcpActionEntry{global: h.inspectScriptsList}
+	h.inspect["scripts.get"] = mcpActionEntry{global: h.inspectScriptsGet}
+	h.inspect["scripts.log"] = mcpActionEntry{session: true, scoped: h.inspectScriptsLog}
 	h.inspect["ui.tree"] = mcpActionEntry{session: true, scoped: h.inspectUITree}
 	h.inspect["ui.shot"] = mcpActionEntry{session: true, rich: h.inspectUIShot}
 	h.inspect["ui.selectors"] = mcpActionEntry{session: true, scoped: h.inspectUISelectors}
@@ -94,6 +96,8 @@ func newMCPHandler(s *Server) *mcpHandler {
 	h.inspect["connections.log"] = mcpActionEntry{session: true, scoped: h.inspectConnectionsLog}
 	h.inspect["device.state"] = mcpActionEntry{session: true, scoped: h.inspectDeviceState}
 	h.inspect["recording.get"] = mcpActionEntry{session: true, scoped: h.inspectRecordingGet}
+	h.inspect["skills.list"] = mcpActionEntry{global: h.inspectSkillsList}
+	h.inspect["skills.get"] = mcpActionEntry{global: h.inspectSkillsGet}
 
 	h.act["sessions.launch"] = mcpActionEntry{global: h.actSessionLaunch}
 	h.act["sessions.install"] = mcpActionEntry{session: true, scoped: h.actSessionInstall}
@@ -107,8 +111,11 @@ func newMCPHandler(s *Server) *mcpHandler {
 	h.act["dns.set"] = mcpActionEntry{session: true, scoped: h.actDNSSet}
 	h.act["device.set"] = mcpActionEntry{session: true, scoped: h.actDeviceSet}
 	h.act["scripts.run"] = mcpActionEntry{session: true, scoped: h.actScriptsRun}
+	h.act["scripts.save"] = mcpActionEntry{global: h.actScriptsSave}
+	h.act["scripts.delete"] = mcpActionEntry{global: h.actScriptsDelete}
 	h.act["recording.mark"] = mcpActionEntry{session: true, scoped: h.actRecordingMark}
 	h.act["adb.run"] = mcpActionEntry{session: true, scoped: h.actADBRun}
+	h.act["skills.sync"] = mcpActionEntry{global: h.actSkillsSync}
 	h.act["connect.setup"] = mcpActionEntry{global: h.actConnectSetup}
 
 	return h
@@ -140,7 +147,7 @@ func (m *mcpHandler) newServer() *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "holtdroid_act",
 		Title:       "Act on Holtdroid devices",
-		Description: "Mutate Holtdroid sessions and devices: launch/stop, batched UI/WebView steps (observe=diff), app resets (clear-webview/clear-data), VPN/network/GPS/clipboard, MITM/DNS rules, live Frida scripts, recording markers and ADB/DevTools tunnels. Call holtdroid_discover for actions & params.",
+		Description: "Mutate Holtdroid sessions and devices: launch/stop, batched UI/WebView steps (observe=diff), app resets (clear-webview/clear-data), VPN/network/GPS/clipboard, MITM/DNS rules, live Frida and automation scripts, recording markers and ADB/DevTools tunnels. Call holtdroid_discover for actions & params.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, OpenWorldHint: &falseHint},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in callInput) (*mcp.CallToolResult, any, error) {
 		return m.dispatch(ctx, "act", m.act, in), nil, nil
@@ -229,6 +236,9 @@ func (m *mcpHandler) emitAudit(ctx context.Context, tool, action, prov, id strin
 
 func (m *mcpHandler) capOutput(text, action string) string {
 	maxBytes := m.s.cfg.MCP.MaxOutputBytes
+	if action == "skills.get" {
+		maxBytes = max(maxBytes, 256<<10)
+	}
 	if maxBytes <= 0 || len(text) <= maxBytes {
 		return text
 	}

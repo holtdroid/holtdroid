@@ -11,11 +11,36 @@ import (
 
 // LaunchScripts is what a launch resolved from the script library
 // (decision #198, #202): the agent applies DNS first, then the traffic
-// rules, then loads the Frida scripts into every app start.
+// rules, then loads the Frida scripts into every app start, and runs
+// automation lifecycle hooks/watchers.
 type LaunchScripts struct {
-	Frida []UserScript `json:"frida"`
-	MITM  []MITMRule   `json:"mitm"`
-	DNS   []DNSRewrite `json:"dns"`
+	Frida      []UserScript       `json:"frida"`
+	MITM       []MITMRule         `json:"mitm"`
+	DNS        []DNSRewrite       `json:"dns"`
+	Automation []AutomationScript `json:"automation,omitempty"`
+}
+
+type AutomationScript struct {
+	Name   string         `json:"name" minLength:"1" maxLength:"100"`
+	Source string         `json:"source" maxLength:"262144"`
+	Params map[string]any `json:"params,omitempty"`
+}
+
+type AutomationState struct {
+	Available      bool               `json:"available"`
+	Running        bool               `json:"running"`
+	Paused         bool               `json:"paused,omitempty"`
+	Scripts        []AutomationScript `json:"scripts"`
+	ActiveWatchers []string           `json:"activeWatchers,omitempty"`
+}
+
+type RunAutomation struct {
+	Name     string         `json:"name" minLength:"1" maxLength:"100"`
+	Source   string         `json:"source" maxLength:"262144"`
+	Params   map[string]any `json:"params,omitempty"`
+	Keep     bool           `json:"keep,omitempty" doc:"keep active across restarts and maintain registered watchers"`
+	Restart  bool           `json:"restart,omitempty" doc:"restart the app before running onStart"`
+	Watchers *bool          `json:"watchers,omitempty" doc:"optional override to start or pause watchers"`
 }
 
 type MITMAction string
@@ -100,6 +125,10 @@ type ScriptsAgent interface {
 	Scripts(ctx context.Context) ScriptsState
 	RunScript(ctx context.Context, in RunScript) (ScriptRun, error)
 	SetScripts(ctx context.Context, in []UserScript) (ScriptsState, error)
+	Automation(ctx context.Context) AutomationState
+	SetAutomation(ctx context.Context, in []AutomationScript, paused *bool) (AutomationState, error)
+	RunAutomation(ctx context.Context, in RunAutomation) (ScriptRun, error)
+	ScriptLogs(ctx context.Context, limit int) ([]ScriptLog, error)
 	WatchScriptLog(ctx context.Context, send func(ScriptLog) error) error
 	MITMRules(ctx context.Context) MITMRules
 	SetMITMRules(ctx context.Context, in MITMRules) (MITMRules, error)
@@ -113,6 +142,25 @@ type setScriptsInput struct {
 	Body struct {
 		Scripts []UserScript `json:"scripts" maxItems:"20"`
 	}
+}
+
+type setAutomationInput struct {
+	Body struct {
+		Scripts []AutomationScript `json:"scripts" maxItems:"20"`
+		Paused  *bool              `json:"paused,omitempty"`
+	}
+}
+
+type runAutomationInput struct {
+	Body RunAutomation
+}
+
+type scriptLogsQuery struct {
+	Limit int `query:"limit" minimum:"1" maximum:"500"`
+}
+
+type ScriptLogs struct {
+	Lines []ScriptLog `json:"lines"`
 }
 
 type setMITMRulesInput struct {
@@ -147,6 +195,49 @@ func registerScripts(api huma.API, a ScriptsAgent, tags []string) {
 			return nil, toHuma(err)
 		}
 		return &body[ScriptRun]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getAutomation", Method: http.MethodGet, Path: "/v1/scripts/automation", Tags: tags,
+		Description: "The JS automation scripts and modal watchers active on this session.",
+	}, func(ctx context.Context, _ *struct{}) (*body[AutomationState], error) {
+		return &body[AutomationState]{a.Automation(ctx)}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "setAutomation", Method: http.MethodPut, Path: "/v1/scripts/automation", Tags: tags,
+		Description: "Replaces the session's automation scripts and watchers immediately.",
+	}, func(ctx context.Context, in *setAutomationInput) (*body[AutomationState], error) {
+		s, err := a.SetAutomation(ctx, in.Body.Scripts, in.Body.Paused)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[AutomationState]{s}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "runAutomation", Method: http.MethodPost, Path: "/v1/scripts/automation/run", Tags: tags,
+		Description: "Runs a JS automation script against the live device right away (and optionally keeps its lifecycle hooks & watchers active).",
+	}, func(ctx context.Context, in *runAutomationInput) (*body[ScriptRun], error) {
+		r, err := a.RunAutomation(ctx, in.Body)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[ScriptRun]{r}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "getScriptLogs", Method: http.MethodGet, Path: "/v1/scripts/logs", Tags: tags,
+		Description: "Recent log lines and errors from Frida and automation scripts.",
+	}, func(ctx context.Context, in *scriptLogsQuery) (*body[ScriptLogs], error) {
+		lines, err := a.ScriptLogs(ctx, in.Limit)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		if lines == nil {
+			lines = []ScriptLog{}
+		}
+		return &body[ScriptLogs]{ScriptLogs{Lines: lines}}, nil
 	})
 
 	sse.Register(api, huma.Operation{

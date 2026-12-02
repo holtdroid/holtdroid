@@ -14,10 +14,12 @@ import (
 // fakeScripts pretends to load scripts: one that says throw fails with that
 // line as its error, every other one logs that it loaded.
 type fakeScripts struct {
-	scripts []contract.UserScript
-	rules   []contract.MITMRule
-	log     []contract.ScriptLog
-	subs    map[chan contract.ScriptLog]struct{}
+	scripts    []contract.UserScript
+	automation []contract.AutomationScript
+	paused     bool
+	rules      []contract.MITMRule
+	log        []contract.ScriptLog
+	subs       map[chan contract.ScriptLog]struct{}
 }
 
 func (d *device) scriptLine(name, level, message string) {
@@ -58,6 +60,62 @@ func (d *device) RunScript(_ context.Context, in contract.RunScript) (contract.S
 	}
 	d.scriptLine(in.Name, "i", "loaded")
 	return contract.ScriptRun{OK: true}, nil
+}
+
+func (d *device) Automation(context.Context) contract.AutomationState {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var watchers []string
+	for _, s := range d.fs2.automation {
+		if strings.Contains(s.Source, "watch(") {
+			watchers = append(watchers, s.Name)
+		}
+	}
+	return contract.AutomationState{
+		Available:      true,
+		Running:        d.s.State == contract.StateReady && !d.appClosed,
+		Paused:         d.fs2.paused,
+		Scripts:        append([]contract.AutomationScript{}, d.fs2.automation...),
+		ActiveWatchers: watchers,
+	}
+}
+
+func (d *device) SetAutomation(ctx context.Context, in []contract.AutomationScript, paused *bool) (contract.AutomationState, error) {
+	d.mu.Lock()
+	d.fs2.automation = slices.Clone(in)
+	if paused != nil {
+		d.fs2.paused = *paused
+	}
+	d.mu.Unlock()
+	return d.Automation(ctx), nil
+}
+
+func (d *device) RunAutomation(_ context.Context, in contract.RunAutomation) (contract.ScriptRun, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if i := strings.Index(in.Source, "throw"); i >= 0 {
+		msg := strings.TrimSpace(strings.SplitN(in.Source[i:], "\n", 2)[0])
+		d.scriptLine(in.Name, "e", msg)
+		return contract.ScriptRun{Error: msg}, nil
+	}
+	if in.Keep {
+		d.fs2.automation = append(slices.DeleteFunc(d.fs2.automation, func(s contract.AutomationScript) bool { return s.Name == in.Name }),
+			contract.AutomationScript{Name: in.Name, Source: in.Source, Params: in.Params})
+	}
+	if in.Watchers != nil {
+		d.fs2.paused = !*in.Watchers
+	}
+	d.scriptLine(in.Name, "i", "automation ok")
+	return contract.ScriptRun{OK: true}, nil
+}
+
+func (d *device) ScriptLogs(_ context.Context, limit int) ([]contract.ScriptLog, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if limit <= 0 || limit > len(d.fs2.log) {
+		return slices.Clone(d.fs2.log), nil
+	}
+	return slices.Clone(d.fs2.log[len(d.fs2.log)-limit:]), nil
 }
 
 func (d *device) WatchScriptLog(ctx context.Context, send func(contract.ScriptLog) error) error {

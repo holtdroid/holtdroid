@@ -96,11 +96,14 @@ func (a *Agent) loadScripts(ctx context.Context) {
 		r, ok := a.runner()
 		if !ok {
 			a.log.Warn("this device can't load Frida scripts; starting the app without them")
-			return
+		} else {
+			r.SetScripts(bundle.Frida)
 		}
-		r.SetScripts(bundle.Frida)
 	}
-	a.log.Info("session scripts", "frida", len(bundle.Frida), "mitm", len(bundle.MITM), "dns", len(bundle.DNS))
+	if len(bundle.Automation) > 0 {
+		a.auto.set(bundle.Automation, nil)
+	}
+	a.log.Info("session scripts", "frida", len(bundle.Frida), "mitm", len(bundle.MITM), "dns", len(bundle.DNS), "automation", len(bundle.Automation))
 }
 
 var errNoScripts = fmt.Errorf("%w: this device doesn't run the app under Frida, so it can't load scripts", contract.ErrInvalid)
@@ -189,6 +192,29 @@ func (a *Agent) WatchScriptLog(ctx context.Context, send func(contract.ScriptLog
 			}
 		}
 	}
+}
+
+func (a *Agent) Automation(context.Context) contract.AutomationState {
+	return a.auto.state(a.currentApp() != nil)
+}
+
+func (a *Agent) SetAutomation(ctx context.Context, in []contract.AutomationScript, paused *bool) (contract.AutomationState, error) {
+	a.auto.set(in, paused)
+	a.auto.compileAll(ctx, a)
+	return a.Automation(ctx), nil
+}
+
+func (a *Agent) RunAutomation(ctx context.Context, in contract.RunAutomation) (contract.ScriptRun, error) {
+	return a.auto.runNow(ctx, a, in)
+}
+
+func (a *Agent) ScriptLogs(_ context.Context, limit int) ([]contract.ScriptLog, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if limit <= 0 || limit > len(a.slog.lines) {
+		return slices.Clone(a.slog.lines), nil
+	}
+	return slices.Clone(a.slog.lines[len(a.slog.lines)-limit:]), nil
 }
 
 func (a *Agent) MITMRules(context.Context) contract.MITMRules {

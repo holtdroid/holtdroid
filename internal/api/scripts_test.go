@@ -48,6 +48,16 @@ func TestScripts(t *testing.T) {
 	if rec := h.do(http.MethodPut, scriptsPath+"/"+global.ID, "bob", "", map[string]any{"scope": "global", "name": "Log", "source": "2"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("a user edits a global script: %d", rec.Code)
 	}
+	if mine.Slug != "game-url" || global.Slug != "log" {
+		t.Fatalf("auto slugs = %q / %q", mine.Slug, global.Slug)
+	}
+	bySlug := decode[Script](t, h.do(http.MethodGet, scriptsPath+"/game-url", "bob", "", nil))
+	if bySlug.ID != mine.ID {
+		t.Fatalf("lookup by slug got id=%s, want %s", bySlug.ID, mine.ID)
+	}
+	if rec := h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{"scope": "personal", "slug": "game-url", "name": "Duplicate", "source": "1"}); rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate slug: %d %s", rec.Code, rec.Body)
+	}
 
 	launch := func(user string, scripts []map[string]any) *httptest.ResponseRecorder {
 		return h.do(http.MethodPost, "/api/v1/sessions", user, "", map[string]any{
@@ -183,5 +193,67 @@ func TestTrafficAndDNSScripts(t *testing.T) {
 	}
 	if rec := h.do(http.MethodPost, "/s/fake/"+v.ID+"/v1/scripts/run", "carol", "", map[string]any{"name": "x", "source": "1"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("someone else's script run: %d", rec.Code)
+	}
+}
+
+func TestScriptAppsFilterSlugAndAutomationLaunch(t *testing.T) {
+	h := newHarness(t, 4)
+	auto := decode[Script](t, h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{
+		"scope":  "personal",
+		"kind":   "automation",
+		"slug":   "auto-login",
+		"name":   "Auto Login",
+		"apps":   []string{"com.example.helloworld"},
+		"source": "function onStart({ ui, params }) { ui.tap({ text: params.BTN }) }",
+		"params": []map[string]any{{"name": "BTN", "type": "string", "required": true}},
+	}))
+	otherOnly := decode[Script](t, h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{
+		"scope": "personal", "kind": "automation", "slug": "other-only", "name": "Other App",
+		"apps": []string{"com.other.app"}, "source": "function onStart() {}",
+	}))
+	allApps := decode[Script](t, h.do(http.MethodPost, scriptsPath, "bob", "", map[string]any{
+		"scope": "personal", "kind": "automation", "slug": "global-watch", "name": "Global Watch",
+		"source": "watch('perm', {scope:'system', text:'Allow'}, ({ui}) => ui.tap({text:'Allow'}))",
+	}))
+	if auto.Kind != KindAutomation || len(auto.Apps) != 1 || otherOnly.Slug != "other-only" || len(allApps.Apps) != 0 {
+		t.Fatalf("created unexpected scripts: %+v / %+v / %+v", auto, otherOnly, allApps)
+	}
+
+	filtered := decode[ScriptList](t, h.do(http.MethodGet, scriptsPath+"?package=com.example.helloworld", "bob", "", nil))
+	if len(filtered.Items) != 2 {
+		t.Fatalf("filtered list got %d items (%+v), want 2 (auto + global-watch)", len(filtered.Items), filtered.Items)
+	}
+
+	rec := h.do(http.MethodPost, "/api/v1/sessions", "bob", "", map[string]any{
+		"source": "local", "artifactId": encodeID("hello.apk"), "provider": "fake",
+		"scripts": []map[string]any{
+			{"slug": "auto-login", "params": map[string]any{"BTN": "Sign in"}},
+			{"slug": "global-watch"},
+		},
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("launch by slug: %d %s", rec.Code, rec.Body)
+	}
+	v := decode[SessionView](t, rec)
+	_, id, _ := strings.Cut(h.provider.ScriptsURL(v.ID), internalScriptURL)
+	got := httptest.NewRecorder()
+	h.internal.ServeHTTP(got, httptest.NewRequest(http.MethodGet, internalScriptURL+id, nil))
+	var bundle contract.LaunchScripts
+	if err := json.Unmarshal(got.Body.Bytes(), &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.Frida) != 0 || len(bundle.Automation) != 2 || bundle.Automation[0].Name != "Auto Login" || bundle.Automation[0].Params["BTN"] != "Sign in" {
+		t.Fatalf("automation bundle = %+v", bundle)
+	}
+
+	updated := decode[Script](t, h.do(http.MethodPut, scriptsPath+"/auto-login", "bob", "", map[string]any{
+		"scope": "personal", "kind": "automation", "name": "Renamed Auto Login",
+		"apps": []string{"com.example.helloworld", "com.example.two"}, "source": auto.Source, "params": auto.Params,
+	}))
+	if updated.Slug != "auto-login" || len(updated.Apps) != 2 {
+		t.Fatalf("update preserving slug failed: %+v", updated)
+	}
+	if rec := h.do(http.MethodDelete, scriptsPath+"/auto-login", "bob", "", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete by slug: %d", rec.Code)
 	}
 }
