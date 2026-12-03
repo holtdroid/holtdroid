@@ -7289,3 +7289,58 @@ retention, disk guards and export stay with Molo's P2 and can replace the
 copy behind the same contract. `provider/docker/live_test.go` (build tag
 `dockerlive`, `HOLTDROID_DOCKER_HOST`) checks owners, modes, symlinks and the
 marker against a real Docker Engine.
+
+### #234 — A device's refresh rate stays a boot argument; an idle device turns its screen off
+
+**Context.** Molo wants devices nobody watches to draw at about 1 Hz and
+go back to 30 or 60 Hz when a viewer or an agent shows up, without a
+reboot. The rate is `androidboot.redroid_fps` (#227). A spike on Android 15
+(holtdroid-redroid `:15`, Lima `vz` aarch64, guest rendering, 720×1600,
+`--cpus 4`, a WebView page spinning a CSS animation and counting
+`requestAnimationFrame`) checked every runtime knob:
+
+- `ro.boot.redroid_fps` is read-only (`setprop` fails, even as root) and
+  read once by redroid's closed-source `hwcomposer.redroid.so`, which
+  exposes a single display mode at that rate. Restarting the composer
+  restarts SurfaceFlinger and the whole framework.
+- `settings put system peak_refresh_rate` / `min_refresh_rate` reach
+  SurfaceFlinger's policy (render range 0–1 Hz in `dumpsys`) but the render
+  rate stays at the mode's rate: frame rate override is off in the image.
+- SurfaceFlinger's backdoor `service call SurfaceFlinger 1035 i32 0 i64 0
+  i32 <min> i32 <max>` (floats as their bit patterns) does lower the render
+  rate at runtime, back up within 15 ms, but only to divisors of the mode's
+  rate of at least 20 Hz (`RefreshRateSelector::kMinSupportedFrameRate`):
+  a 60 Hz device goes to 30 or 20 Hz, a 30 Hz device can't go lower, and
+  anything below 20 Hz leaves the full rate.
+- Turning the display off (`input keyevent KEYCODE_SLEEP`, the agent's
+  `screen-off` action) stops apps from drawing: the activity is stopped,
+  SurfaceFlinger's power mode is off. `KEYCODE_WAKEUP` brings the activity
+  back in about 30 ms. `screencap` returns a black frame while it is off.
+
+Container CPU with the animation (idle home screen: 0.3–0.7 % at any rate):
+
+| State | CPU |
+|---|---|
+| boot 60 Hz | 145–175 % |
+| boot 60 Hz, backdoor 20 Hz | 61 % |
+| boot 30 Hz | 85–95 % |
+| boot 5 Hz | 17 % |
+| boot 1 Hz | 2.5–6 % (no ANR) |
+| screen off | 0.3 % |
+
+**Decision.** The agent gets no runtime refresh rate: `refreshRate` stays
+a launch and device-spec field that becomes a boot argument. The 20 Hz
+floor through a debug backdoor saves a third at best and isn't worth a
+contract field. An unwatched device that should cost nothing turns its
+screen off with the existing `POST /v1/device/actions/screen-off` and wakes
+it with `unlock` (or a viewer) before anything that reads pixels.
+`redroid.refreshRates` already accepts 1–240 Hz for devices that should
+always draw slowly.
+
+**Consequences.** Molo's §12a takes the screen-off path for idle devices
+instead of `PATCH /v1/device {refreshRate}`, and its `eco` mode is a boot
+rate (5 Hz costs about a fifth of 30 Hz on a busy page). Apps on a
+screen-off device are stopped, not slowed: background work and timers go
+on, animations and rendering don't, and screenshots need a wake first.
+Revisit if holtdroid-redroid ever ships its own composer with several
+display modes or a writable rate.
