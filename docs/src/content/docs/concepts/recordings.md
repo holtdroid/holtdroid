@@ -248,7 +248,9 @@ a `CONNECT` line with its host and times.
   **Timing** splits the request's time into **Queued, stalled**, **DNS**,
   **Connect** (TLS included), **Send**, **Waiting (TTFB)** and **Download**,
   so you can tell a slow server from a slow network or a queue in the app. Bodies are kept up to
-  1 MB; images, media and fonts are recorded without theirs.
+  1 MB (from the traffic proxy, the first 256 KiB of a response and 64 KiB of
+  a request by default); images, media and fonts, and from the proxy any
+  binary response, are recorded without theirs.
 - **Console** has `console.*` calls, uncaught exceptions with their stack and
   the WebView's own messages (failed loads, violations, deprecations), with
   level filters and search. Click a message to open the objects it logged

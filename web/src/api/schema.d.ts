@@ -2438,6 +2438,11 @@ export interface components {
             rules?: string[];
             /**
              * Format: int64
+             * @description the traffic proxy's sequence number, in the order flows finished (decision #235)
+             */
+            seq?: number;
+            /**
+             * Format: int64
              * @description bytes on the wire
              */
             size?: number;
@@ -2458,6 +2463,11 @@ export interface components {
              * @description the device clock when it was sent, milliseconds since the epoch
              */
             wall?: number;
+            /**
+             * Format: int64
+             * @description the traffic proxy's clock when it finished, milliseconds since the epoch
+             */
+            wallEnd?: number;
         };
         DevToolsSocket: {
             /** Format: int64 */

@@ -93,6 +93,10 @@ deployment"):
   off HTTPS showed as tunnels named from the DNS log; Routes kept the
   proxy's upstream through the location; the recording held 80 proxy
   requests with bodies and no CDP duplicates.
+  Since decision #235 the ring is bounded by body bytes (32 MiB, bodies cut
+  at 256/64 KiB, `vpn.mitmLimits`) and `GET /v1/mitm/flows` answers
+  numbered, filtered windows with a `wait` long-poll; not yet checked on the
+  live deployment.
 - The DNS tab (decision #133): the agent answers redroid sessions' DNS
   behind the sidecar with a live log, rewrites, a TTL limit and cache
   clearing; saved sets live in the api's database. The sidecar config was

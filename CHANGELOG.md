@@ -75,3 +75,14 @@ Everything under `internal/` may change at any time.
   all three empty is a device-mode session; `CreateSession.DeviceMode` and
   `CreateSession.Validate`.
 - New package `agentproxy`, the api's proxy to the agent.
+- Traffic proxy windows (decision #235), a minor-level change:
+  `contract.MITMAgent.MITMFlows` and `AgentClient.MITMFlows` take a
+  `contract.MITMQuery` (filters `since`, `sinceTime`, `host`, `path`,
+  `contains`, `method`, `status`, `contentType`, `limit` and the long-poll
+  `wait`); pass `contract.MITMQuery{}` for the old answer. `MITMFlows`
+  gains `Last` and `More`, `DevToolsRequest` gains `Seq` and `WallEnd`,
+  and `MITMQuery.Matcher` and `contract.MaxMITMWait` are new.
+  `vpn.Config.MITMLimits` bounds the agent's ring, which now holds 32 MiB
+  of bodies and cuts each at 256 KiB (response) and 64 KiB (request)
+  instead of dropping bodies over 1 MiB; binary response bodies keep only
+  their size.

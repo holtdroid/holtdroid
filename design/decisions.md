@@ -7348,3 +7348,47 @@ A recording of a screen-off device records black frames, and with
 `recordings.mode: always` the agent's screen poll keeps running.
 Revisit if holtdroid-redroid ever ships its own composer with several
 display modes or a writable rate.
+
+### #235 — The traffic proxy's ring is bounded by bytes and read as a numbered window
+
+(#234 is left to a parallel branch.)
+
+**Context.** Molo wants the traffic proxy (#199) on for long stretches and
+its agents' scripts to match API responses of a time window, such as since
+a script started, instead of parsing the screen (Molo
+`docs/agent-platform.md` §12b). The ring kept 2000 flows and up to 64 MiB
+of bodies of up to 1 MiB each, binary ones as base64, and
+`GET /v1/mitm/flows` returned all of it with no way to ask for what is new.
+
+**Decision.**
+
+- Bodies are cut, not dropped: 256 KiB of a response and 64 KiB of a
+  request by default (`bodyTruncated`, `postDataTruncated`). Images,
+  media, fonts and any body that isn't valid UTF-8 keep only their size
+  (`bodySkipped: type`). The ring holds 2000 flows and 32 MiB of bodies by
+  default and evicts the oldest; a flow whose bodies alone exceed the
+  budget is kept without them. The caps are `vpn.mitmLimits` (`flows`,
+  `bodies`, `responseBody`, `requestBody`, bytes), handed to the agent as
+  `HOLTDROID_MITM__*`.
+- The agent numbers each finished flow (`seq`, monotonic per agent run, in
+  the order flows finish) and stamps `wallEnd`. Both are new fields of
+  `DevToolsRequest`, so the live stream and recordings carry them too.
+- `GET /v1/mitm/flows` takes `contract.MITMQuery`: `since`, `sinceTime`,
+  `host`, `path`, `contains`, `method`, `status` (code or class),
+  `contentType`, `limit`, and answers `{flows, last, more}`. With a window
+  (`since`/`sinceTime`) the oldest matches come first and `more`/`last`
+  page forward; without one, `limit` keeps the newest, so a call with no
+  parameters answers as before.
+- Waiting for a matching flow is a long-poll on the same endpoint
+  (`wait`, up to 60 s), not the SSE stream: one request with the same
+  filters, no client-side matching, no event replay to skip, and it works
+  through the api's proxy and the plain Go client (whose timeout grows
+  with `wait`). The agent wakes waiters on every flow it keeps.
+
+**Consequences.** `contract.MITMAgent.MITMFlows` and
+`AgentClient.MITMFlows` take a `MITMQuery`, a breaking change of a public
+package (CHANGELOG). Binary request bodies are still kept as base64 within
+the request cap; binary response bodies are no longer in the HAR or in
+recordings. A `seq` restarts from 1 when the agent restarts, together with
+the ring, so a client that sees `last` go backwards starts over. Per-app
+deny lists, capture windows and masking stay in Molo.

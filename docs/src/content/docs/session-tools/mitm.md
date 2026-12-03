@@ -113,13 +113,45 @@ traffic**: the player's Network, WebSockets and Cache tabs show them. In
 sessions with the proxy the agent stops recording the WebViews' requests and
 sockets through DevTools, so nothing is there twice; their console stays.
 
+## From scripts and agents
+
+The agent numbers every finished request: `seq` grows by one in the order
+requests finish, and `wallEnd` is when it finished. `GET
+/s/{provider}/{id}/v1/mitm/flows` takes filters, so a script or an AI agent
+reads the requests of a time window instead of the screen:
+
+| Parameter     | Keeps requests                                                 |
+| ------------- | -------------------------------------------------------------- |
+| `since`       | with a larger `seq`                                            |
+| `sinceTime`   | that finished at or after this time (milliseconds since 1970)  |
+| `host`        | to this host or a subdomain of it                              |
+| `path`        | whose path starts with this                                    |
+| `contains`    | whose URL contains this, ignoring case                         |
+| `method`      | with this method                                               |
+| `status`      | with this status (`200`) or class (`4xx`)                      |
+| `contentType` | whose response type contains this (`json`)                     |
+| `limit`       | at most this many                                              |
+| `wait`        | waits up to this many milliseconds (60000 at most) for a match |
+
+The answer is `{flows, last, more}`, without bodies; fetch one request's
+bodies with `GET …/v1/mitm/flows/{id}`. With `since` or `sinceTime` the
+oldest matches come first: when `more` is true, ask again with
+`since=last`. Without them `limit` keeps the newest. To check the API call an
+action makes, note `last` before it, then ask with `since=<last>`, the
+filters and `wait`: the answer comes as soon as a matching request finishes,
+or empty once the wait runs out. Automation scripts get the same through
+`mitm.flows({...})`, and MCP through `mitm.flows`.
+
 ## Limits
 
 - Only TCP to ports 80 and 443 goes through the proxy. Other ports and UDP
   show in [Routes](/session-tools/routes/) only.
-- The agent keeps the last 2000 requests and up to 64 MB of bodies for the
-  list, the details and the HAR. A body over 1 MB, and bodies of images,
-  media and fonts, aren't kept.
+- The agent keeps the last 2000 requests and up to 32 MiB of bodies for the
+  list, the details and the HAR, and drops the oldest first. It keeps the
+  first 256 KiB of a response body and 64 KiB of a request body. Bodies of
+  images, media, fonts and other binary content aren't kept, only their
+  size. Operators change these numbers with
+  [`vpn.mitmLimits`](/configuration/emulator/#vpn).
 - HTTPS to a bare IP address without a server name gets a certificate that
   apps reject.
 

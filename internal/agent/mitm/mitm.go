@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 	"unsafe"
 
@@ -30,10 +31,11 @@ import (
 )
 
 const (
-	BodyLimit   = 1 << 20
-	TextFrame   = 128 << 10
-	BinaryFrame = 16 << 10
-	streamAbove = 4 << 20
+	ResponseBody = 256 << 10
+	RequestBody  = 64 << 10
+	TextFrame    = 128 << 10
+	BinaryFrame  = 16 << 10
+	streamAbove  = 4 << 20
 )
 
 // Sink receives what the proxy sees, with times from its Clock.
@@ -52,6 +54,10 @@ type Config struct {
 	Plain []string
 	// Insecure skips verifying servers' certificates, for tests only.
 	Insecure bool
+	// ResponseBody and RequestBody cut the bodies a flow keeps; 0 means
+	// the package defaults.
+	ResponseBody int
+	RequestBody  int
 }
 
 type Proxy struct {
@@ -79,6 +85,12 @@ type Proxy struct {
 // resolved to an address, for HTTPS that isn't decrypted.
 func New(cfg Config, ca *CA, sink Sink, names func(netip.Addr) string) (*Proxy, error) {
 	logrus.SetOutput(io.Discard)
+	if cfg.ResponseBody <= 0 {
+		cfg.ResponseBody = ResponseBody
+	}
+	if cfg.RequestBody <= 0 {
+		cfg.RequestBody = RequestBody
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Proxy{cfg: cfg, ca: ca, sink: sink, names: names, ctx: ctx, cancel: cancel}
 	wsClient, err := newWSClient(cfg, p.getClientCertificate)
@@ -249,7 +261,7 @@ func (a *addon) Request(f *proxy.Flow) {
 		if err != nil {
 			body = f.Request.Body
 		}
-		fl.req.PostData, fl.req.PostDataTruncated = text(body, 256<<10)
+		fl.req.PostData, fl.req.PostDataTruncated = text(body, a.p.cfg.RequestBody)
 	}
 	fl.mu.Unlock()
 	fl.used(a.p.requestBody(f)...)
@@ -311,7 +323,7 @@ func (a *addon) finish(f *proxy.Flow, fl *flow) {
 	r := fl.req
 	streamed := fl.streamed
 	fl.mu.Unlock()
-	r.End = now
+	r.End, r.WallEnd = now, time.Now().UnixMilli()
 	if res := f.Response; res != nil && r.Error == "" {
 		r.Status = res.StatusCode
 		r.StatusText = http.StatusText(res.StatusCode)
@@ -334,16 +346,11 @@ func (a *addon) finish(f *proxy.Flow, fl *flow) {
 				body = res.Body
 			}
 			switch {
-			case r.ResourceType == "Image" || r.ResourceType == "Media" || r.ResourceType == "Font":
+			case len(body) == 0:
+			case r.ResourceType == "Image" || r.ResourceType == "Media" || r.ResourceType == "Font" || !utf8.Valid(body):
 				r.BodySkipped = "type"
-			case len(body) > BodyLimit:
-				r.BodySkipped = "size"
-			case len(body) > 0:
-				if utf8.Valid(body) {
-					r.Body = string(body)
-				} else {
-					r.Body, r.BodyBase64 = base64.StdEncoding.EncodeToString(body), true
-				}
+			default:
+				r.Body, r.BodyTruncated = text(body, a.p.cfg.ResponseBody)
 			}
 		}
 	} else if r.Error == "" {
@@ -386,7 +393,7 @@ func (a *addon) tunnel(f *proxy.Flow) {
 	go func() {
 		<-f.Done()
 		a.flows.Delete(f.Id)
-		r.End = a.p.sink.Clock()
+		r.End, r.WallEnd = a.p.sink.Clock(), time.Now().UnixMilli()
 		if msg := failed.Load(); msg != nil {
 			r.Error = *msg
 		} else {

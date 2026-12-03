@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/contract"
@@ -905,38 +906,58 @@ func (m *mcpHandler) inspectMITMFlows(ctx context.Context, prov, id string, p ma
 	if err != nil {
 		return "", err
 	}
-	flows, err := ac.MITMFlows(ctx)
-	if err != nil {
-		return "", err
-	}
 	host := strings.ToLower(strArg(p, "host"))
 	pathFilter := strings.ToLower(strArg(p, "path"))
 	failedOnly := boolArg(p, "failedOnly", false)
 	limit := min(max(intArg(p, "limit", 40), 1), 200)
-
-	var matched []contract.DevToolsRequest
-	for _, f := range flows.Flows {
+	keep := func(f contract.DevToolsRequest) bool {
 		if failedOnly && f.Error == "" && f.Status < 400 {
-			continue
+			return false
 		}
-		if host != "" && !strings.Contains(strings.ToLower(f.URL), host) {
-			continue
-		}
-		if pathFilter != "" && !strings.Contains(strings.ToLower(f.URL), pathFilter) {
-			continue
-		}
-		matched = append(matched, f)
+		u := strings.ToLower(f.URL)
+		return (host == "" || strings.Contains(u, host)) && (pathFilter == "" || strings.Contains(u, pathFilter))
+	}
+	flows, matched, err := waitMITMFlows(ctx, contract.MITMQuery{
+		Since: int64(intArg(p, "since", 0)), SinceTime: int64(intArg(p, "sinceTime", 0)),
+		Method: strArg(p, "method"), Status: strArg(p, "status"), ContentType: strArg(p, "contentType"),
+		Wait: min(max(intArg(p, "waitMs", 0), 0), contract.MaxMITMWait),
+	}, keep, ac.MITMFlows)
+	if err != nil {
+		return "", err
 	}
 	if len(matched) > limit {
 		matched = matched[len(matched)-limit:]
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "mitm available=%v inspectHttps=%v caInstalled=%v totalFlows=%d shown=%d\n",
-		st.Available, st.InspectHTTPS, st.CAInstalled, len(flows.Flows), len(matched))
+	fmt.Fprintf(&b, "mitm available=%v inspectHttps=%v caInstalled=%v totalFlows=%d shown=%d last=%d\n",
+		st.Available, st.InspectHTTPS, st.CAInstalled, len(flows.Flows), len(matched), flows.Last)
 	for _, f := range matched {
-		fmt.Fprintf(&b, "%s  %s %s -> %d (%s, %dB) %s\n", f.ID, f.Method, trimRunes(f.URL, 120), f.Status, f.MimeType, f.Size, f.Error)
+		fmt.Fprintf(&b, "#%d %s  %s %s -> %d (%s, %dB) %s\n", f.Seq, f.ID, f.Method, trimRunes(f.URL, 120), f.Status, f.MimeType, f.Size, f.Error)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+func waitMITMFlows(ctx context.Context, q contract.MITMQuery, keep func(contract.DevToolsRequest) bool,
+	fetch func(context.Context, contract.MITMQuery) (contract.MITMFlows, error),
+) (contract.MITMFlows, []contract.DevToolsRequest, error) {
+	deadline := time.Now().Add(time.Duration(q.Wait) * time.Millisecond)
+	for {
+		flows, err := fetch(ctx, q)
+		if err != nil {
+			return flows, nil, err
+		}
+		var matched []contract.DevToolsRequest
+		for _, f := range flows.Flows {
+			if keep(f) {
+				matched = append(matched, f)
+			}
+		}
+		left := time.Until(deadline).Milliseconds()
+		if len(matched) > 0 || q.Wait == 0 || left <= 0 {
+			return flows, matched, nil
+		}
+		q.Since, q.Wait = max(q.Since, flows.Last), int(left)
+	}
 }
 
 func (m *mcpHandler) inspectMITMFlow(ctx context.Context, prov, id string, p map[string]any) (string, error) {

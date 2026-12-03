@@ -219,6 +219,15 @@ func AgentEnv(opts Options, id, slot string, req contract.CreateSession, dev Dev
 			if opts.VPN.MITMCertTTL > 0 {
 				env = append(env, EnvVar{Name: "HOLTDROID_MITM__CERTTTL", Value: opts.VPN.MITMCertTTL.String()})
 			}
+			l := opts.VPN.MITMLimits
+			for _, v := range []struct {
+				name string
+				n    int
+			}{{"FLOWS", l.Flows}, {"BODIES", l.Bodies}, {"RESPONSEBODY", l.ResponseBody}, {"REQUESTBODY", l.RequestBody}} {
+				if v.n > 0 {
+					env = append(env, EnvVar{Name: "HOLTDROID_MITM__" + v.name, Value: strconv.Itoa(v.n)})
+				}
+			}
 		}
 		env = append(env, GeoEnv(opts.VPN)...)
 		if r, err := json.Marshal(req.Route); req.Route != nil && err == nil {

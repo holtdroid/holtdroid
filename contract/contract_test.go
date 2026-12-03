@@ -3,6 +3,7 @@ package contract_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -155,5 +156,29 @@ func TestAgentMCPRoundTrip(t *testing.T) {
 	adbRes, err := ac.ADBRun(ctx, contract.ADBRunRequest{Cmd: "getprop ro.product.cpu.abi"})
 	if err != nil || adbRes.ExitCode != 0 || !strings.Contains(adbRes.Output, "x86_64") {
 		t.Fatalf("adb = %+v, %v", adbRes, err)
+	}
+
+	if _, err := ac.SetMITM(ctx, contract.SetMITM{InspectHTTPS: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ac.MITMFlows(ctx, contract.MITMQuery{Status: "6xx"}); err == nil {
+		t.Fatal("status 6xx accepted")
+	}
+	liveCtx, stopLive := context.WithCancel(ctx)
+	defer stopLive()
+	go func() {
+		req, _ := http.NewRequestWithContext(liveCtx, http.MethodGet, s.AgentURL+"/v1/mitm/live", nil)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			_, _ = io.Copy(io.Discard, res.Body)
+			_ = res.Body.Close()
+		}
+	}()
+	flows, err := ac.MITMFlows(ctx, contract.MITMQuery{Host: "api.example.com", Path: "/v1/cart", Method: "GET", Status: "2xx", ContentType: "json", Wait: 10000})
+	if err != nil || len(flows.Flows) != 1 || flows.Flows[0].Seq == 0 || flows.Flows[0].Body != "" || flows.Last < flows.Flows[0].Seq {
+		t.Fatalf("flows = %+v, %v", flows, err)
+	}
+	none, err := ac.MITMFlows(ctx, contract.MITMQuery{Since: flows.Last, Host: "nowhere.example", Wait: 1})
+	if err != nil || len(none.Flows) != 0 || none.Last < flows.Last {
+		t.Fatalf("none = %+v, %v", none, err)
 	}
 }

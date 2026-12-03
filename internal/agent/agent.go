@@ -1001,11 +1001,20 @@ func (a *Agent) MITMCA(context.Context) ([]byte, error) {
 	return a.traffic.proxy.CA().PEM(), nil
 }
 
-func (a *Agent) MITMFlows(context.Context) (contract.MITMFlows, error) {
+func (a *Agent) MITMFlows(ctx context.Context, q contract.MITMQuery) (contract.MITMFlows, error) {
 	if a.traffic == nil {
-		return contract.MITMFlows{Flows: []contract.DevToolsRequest{}}, nil
+		out, err := mitm.Select(nil, 0, q)
+		if err == nil && q.Wait > 0 {
+			timer := time.NewTimer(time.Duration(min(q.Wait, contract.MaxMITMWait)) * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+			}
+		}
+		return out, err
 	}
-	return a.traffic.list(), nil
+	return a.traffic.list(ctx, q)
 }
 
 func (a *Agent) MITMFlow(_ context.Context, id string) (contract.DevToolsRequest, error) {

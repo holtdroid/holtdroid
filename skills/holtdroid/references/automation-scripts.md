@@ -18,7 +18,7 @@ Automation scripts execute inside the session agent (`goja`) and work on **every
 - `web`: `targets()`, `find(query, opts?)`, `text(opts?)`, `exists(sel)`, `click(target)`, `tap(target)`, `fill(target, val)`, `select(target, val)`, `key(name)`, `type(text)`, `navigate(url)`, `wait(opts)`, `eval(js)`
 - `app`: `restart()`, `clearWebView()`, `open(uri)`, `info()`
 - `device`: `back()`, `home()`, `press(name)`, `sleep(ms)`, `location(id)`, `networkProfile(name)`, `clipboard(text?)`
-- `mitm`: `flows(limit?)`, `setRules(rules)`, `clear()`
+- `mitm`: `flows({url?, host?, path?, method?, status?, contentType?, since?, sinceTime?, limit?, wait?})`: the proxy's finished flows without bodies, each with `seq` and `wallEnd`; `since: <seq>` plus `wait: <ms>` waits for the first matching flow after an action
 - `params`: values typed per script definition (`params.EMAIL`)
 - `log(...args)` & `sleep(ms)`: streamed directly to the live **Scripts -> Automation** log and `scripts.log`.
 

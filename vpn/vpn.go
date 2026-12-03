@@ -58,8 +58,19 @@ type Config struct {
 	// proxy and blocks QUIC (decision #199).
 	MITM        bool
 	MITMCertTTL time.Duration
+	MITMLimits  MITMLimits
 	Default     string
 	Locations   []Location
+}
+
+// MITMLimits bound each session's ring of finished flows (decision #235):
+// Flows and Bodies by count and by body bytes, ResponseBody and
+// RequestBody each flow's bodies, in bytes. Zero keeps the agent's default.
+type MITMLimits struct {
+	Flows        int
+	Bodies       int
+	ResponseBody int
+	RequestBody  int
 }
 
 // Location is one egress choice. Outbound is a sing-box outbound or endpoint
@@ -168,6 +179,9 @@ func (c Config) Validate() error {
 	}
 	if c.MITMCertTTL < 0 {
 		errs = append(errs, errors.New("vpn.mitmCertTTL must not be negative"))
+	}
+	if l := c.MITMLimits; l.Flows < 0 || l.Bodies < 0 || l.ResponseBody < 0 || l.RequestBody < 0 {
+		errs = append(errs, errors.New("vpn.mitmLimits must not be negative"))
 	}
 	return errors.Join(errs...)
 }
