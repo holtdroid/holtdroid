@@ -444,7 +444,7 @@ export const ticker = [
 export const stats: { parts: (string | number)[]; label: string }[] = [
   { parts: [11, "–", 16], label: "Android versions, one image each" },
   { parts: ["0"], label: "bytes changed in your APK" },
-  { parts: ["~", 35, " s"], label: "to a freshly booted device" },
-  { parts: [30, " fps"], label: "screen by default, 60 Hz on request" },
-  { parts: [30, " min"], label: "idle before a device is reclaimed, by default" },
+  { parts: ["~", 10, " s"], label: "to a freshly booted device" },
+  { parts: [1], label: "browser tab for the screen, DevTools, traffic and logs" },
+  { parts: [3], label: "MCP tools that hand AI agents the whole device" },
 ]
