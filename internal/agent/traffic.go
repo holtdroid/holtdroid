@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -22,12 +23,19 @@ type MITMConfig struct {
 	Listen  string
 	Inspect bool
 	CertTTL time.Duration
+	// Flows and Bodies bound the ring of finished flows by count and by
+	// the bytes of their bodies; ResponseBody and RequestBody cut each
+	// flow's bodies. 0 means the defaults.
+	Flows        int
+	Bodies       int
+	ResponseBody int
+	RequestBody  int
 }
 
 const (
-	trafficFlows     = 2000
-	trafficBodyBytes = 64 << 20
-	trafficNames     = 20000
+	trafficFlows  = 2000
+	trafficBodies = 32 << 20
+	trafficNames  = 20000
 )
 
 // traffic feeds the proxy's flows into the DevTools watch as the target
@@ -40,9 +48,14 @@ type traffic struct {
 	version string
 	log     *slog.Logger
 
+	maxFlows  int
+	maxBodies int
+
 	mu        sync.Mutex
 	flows     []contract.DevToolsRequest
 	bodies    int
+	seq       int64
+	kept      chan struct{}
 	installed bool
 	caErr     string
 	names     map[netip.Addr]string
@@ -53,11 +66,17 @@ func newTraffic(cfg MITMConfig, watch *devtoolsWatch, dev Device, version string
 	if err != nil {
 		return nil, err
 	}
-	t := &traffic{watch: watch, dev: dev, version: version, log: log, names: map[netip.Addr]string{}}
+	t := &traffic{
+		watch: watch, dev: dev, version: version, log: log, names: map[netip.Addr]string{},
+		maxFlows: cmp.Or(max(cfg.Flows, 0), trafficFlows), maxBodies: cmp.Or(max(cfg.Bodies, 0), trafficBodies),
+		kept: make(chan struct{}),
+	}
 	t.page = newCDPPage(contract.MITMTarget, watch)
 	t.page.kind = "proxy"
 	t.page.page = contract.DevToolsPage{Type: "proxy", Title: "Device traffic"}
-	t.proxy, err = mitm.New(mitm.Config{Listen: cfg.Listen, Upstream: "http://" + vpn.MITMUpstream}, ca, t, t.name)
+	t.proxy, err = mitm.New(mitm.Config{
+		Listen: cfg.Listen, Upstream: "http://" + vpn.MITMUpstream, ResponseBody: cfg.ResponseBody, RequestBody: cfg.RequestBody,
+	}, ca, t, t.name)
 	if err != nil {
 		return nil, err
 	}
@@ -86,23 +105,41 @@ func (t *traffic) Finished(r contract.DevToolsRequest) {
 	t.page.mu.Lock()
 	delete(t.page.requests, r.ID)
 	t.page.mu.Unlock()
-	t.keep(r)
+	r = t.keep(r)
 	t.page.emit(contract.DevToolsEntry{T: r.End, Type: contract.DevToolsRequestEntry, Request: &r})
 }
 
-func (t *traffic) keep(r contract.DevToolsRequest) {
+func bodyBytes(r contract.DevToolsRequest) int { return len(r.Body) + len(r.PostData) }
+
+// keep numbers a finished flow and adds it to the ring, evicting the
+// oldest beyond the count or the body budget.
+func (t *traffic) keep(r contract.DevToolsRequest) contract.DevToolsRequest {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.flows = append(t.flows, r)
-	t.bodies += len(r.Body) + len(r.PostData)
+	t.seq++
+	r.Seq = t.seq
+	stored := r
+	if bodyBytes(stored) > t.maxBodies {
+		if stored.Body != "" {
+			stored.Body, stored.BodyBase64, stored.BodyTruncated, stored.BodySkipped = "", false, false, "size"
+		}
+		if len(stored.PostData) > t.maxBodies {
+			stored.PostData, stored.PostDataTruncated = "", true
+		}
+	}
+	t.flows = append(t.flows, stored)
+	t.bodies += bodyBytes(stored)
 	drop := 0
-	for len(t.flows)-drop > trafficFlows || (t.bodies > trafficBodyBytes && drop < len(t.flows)-1) {
-		t.bodies -= len(t.flows[drop].Body) + len(t.flows[drop].PostData)
+	for len(t.flows)-drop > t.maxFlows || t.bodies > t.maxBodies {
+		t.bodies -= bodyBytes(t.flows[drop])
 		drop++
 	}
 	if drop > 0 {
-		t.flows = append(t.flows[:0:0], t.flows[drop:]...)
+		t.flows = slices.Delete(t.flows, 0, drop)
 	}
+	close(t.kept)
+	t.kept = make(chan struct{})
+	return r
 }
 
 func (t *traffic) Socket(s contract.DevToolsSocket) {
@@ -235,15 +272,31 @@ for p in $z $(ps -A -o PID=,PPID= | while read pid ppid; do for q in $z; do [ "$
 done`
 }
 
-func (t *traffic) list() contract.MITMFlows {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	out := make([]contract.DevToolsRequest, len(t.flows))
-	for i, f := range t.flows {
-		f.Body, f.PostData = "", ""
-		out[i] = f
+// list answers a flows query; with Wait it blocks until a flow matches,
+// the wait runs out or ctx ends.
+func (t *traffic) list(ctx context.Context, q contract.MITMQuery) (contract.MITMFlows, error) {
+	var timeout <-chan time.Time
+	if q.Wait > 0 {
+		timer := time.NewTimer(time.Duration(min(q.Wait, contract.MaxMITMWait)) * time.Millisecond)
+		defer timer.Stop()
+		timeout = timer.C
 	}
-	return contract.MITMFlows{Flows: out}
+	for {
+		t.mu.Lock()
+		out, err := mitm.Select(t.flows, t.seq, q)
+		changed := t.kept
+		t.mu.Unlock()
+		if err != nil || len(out.Flows) > 0 || timeout == nil {
+			return out, err
+		}
+		select {
+		case <-changed:
+		case <-timeout:
+			return out, nil
+		case <-ctx.Done():
+			return out, nil
+		}
+	}
 }
 
 func (t *traffic) flow(id string) (contract.DevToolsRequest, error) {

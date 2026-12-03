@@ -795,23 +795,20 @@ func (e *automationEnv) buildDeviceAPI() map[string]any {
 func (e *automationEnv) buildMITMAPI() map[string]any {
 	return map[string]any{
 		"flows": func(args ...map[string]any) []contract.DevToolsRequest {
-			flows, err := e.a.MITMFlows(e.ctx)
-			if err != nil {
-				e.fail(err)
-			}
 			var filter map[string]any
 			if len(args) > 0 {
 				filter = args[0]
 			}
-			urlSub := strings.ToLower(strFromMap(filter, "url"))
-			out := make([]contract.DevToolsRequest, 0, len(flows.Flows))
-			for _, f := range flows.Flows {
-				if urlSub != "" && !strings.Contains(strings.ToLower(f.URL), urlSub) {
-					continue
-				}
-				out = append(out, f)
+			flows, err := e.a.MITMFlows(e.ctx, contract.MITMQuery{
+				Since: int64(toInt(filter["since"])), SinceTime: int64(toInt(filter["sinceTime"])),
+				Host: strFromMap(filter, "host"), Path: strFromMap(filter, "path"), Contains: strFromMap(filter, "url"),
+				Method: strFromMap(filter, "method"), Status: statusFromMap(filter), ContentType: strFromMap(filter, "contentType"),
+				Limit: max(toInt(filter["limit"]), 0), Wait: min(max(toInt(filter["wait"]), 0), contract.MaxMITMWait),
+			})
+			if err != nil {
+				e.fail(err)
 			}
-			return out
+			return flows.Flows
 		},
 	}
 }
@@ -967,6 +964,13 @@ func applyJSWebTarget(raw any, req *contract.CDPRequest) {
 			req.X, req.Y = &x, &y
 		}
 	}
+}
+
+func statusFromMap(m map[string]any) string {
+	if n := toInt(m["status"]); n > 0 {
+		return strconv.Itoa(n)
+	}
+	return strFromMap(m, "status")
 }
 
 func strFromMap(m map[string]any, k string) string {

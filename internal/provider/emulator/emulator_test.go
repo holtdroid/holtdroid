@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -453,7 +454,10 @@ func TestNoVPN(t *testing.T) {
 }
 
 func TestMITMCertTTL(t *testing.T) {
-	p := newProvider(t, cluster(), func(c *Config) { c.VPN.MITMCertTTL = 720 * time.Hour })
+	p := newProvider(t, cluster(), func(c *Config) {
+		c.VPN.MITMCertTTL = 720 * time.Hour
+		c.VPN.MITMLimits = vpn.MITMLimits{Bodies: 8 << 20, ResponseBody: 128 << 10}
+	})
 	s, err := p.Create(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -462,17 +466,24 @@ func TestMITMCertTTL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := map[string]string{}
 	for _, c := range pod.Spec.Containers {
 		if c.Name != containerAgent {
 			continue
 		}
 		for _, e := range c.Env {
-			if e.Name == "HOLTDROID_MITM__CERTTTL" && e.Value == "720h0m0s" {
-				return
+			if strings.HasPrefix(e.Name, "HOLTDROID_MITM__") {
+				got[e.Name] = e.Value
 			}
 		}
 	}
-	t.Fatal("HOLTDROID_MITM__CERTTTL not set on agent container")
+	want := map[string]string{
+		"HOLTDROID_MITM__LISTEN": vpn.MITMListen, "HOLTDROID_MITM__CERTTTL": "720h0m0s",
+		"HOLTDROID_MITM__BODIES": "8388608", "HOLTDROID_MITM__RESPONSEBODY": "131072",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("agent MITM env = %v, want %v", got, want)
+	}
 }
 
 func TestAgentStatus(t *testing.T) {

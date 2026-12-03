@@ -17,17 +17,25 @@ type fakeMITM struct {
 	inspect   bool
 	installed bool
 	n         int
+	seq       int64
+	kept      chan struct{}
 	flows     []contract.DevToolsRequest
 }
 
 const fakeFlows = 200
 
-func (m *fakeMITM) add(r contract.DevToolsRequest) {
+func (m *fakeMITM) add(r *contract.DevToolsRequest) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.flows = append(m.flows, r)
+	m.seq++
+	r.Seq, r.WallEnd = m.seq, r.Wall+(r.End-r.Start)
+	m.flows = append(m.flows, *r)
 	if len(m.flows) > fakeFlows {
 		m.flows = slices.Clone(m.flows[len(m.flows)-fakeFlows:])
+	}
+	if m.kept != nil {
+		close(m.kept)
+		m.kept = nil
 	}
 }
 
@@ -67,8 +75,8 @@ func (m *fakeMITM) next(now time.Time, clock int64) []contract.DevToolsRequest {
 		asset.Cached = ""
 		out = append(out, asset)
 	}
-	for _, r := range out {
-		m.add(r)
+	for i := range out {
+		m.add(&out[i])
 	}
 	return out
 }
@@ -95,15 +103,27 @@ func (d *device) MITMCA(context.Context) ([]byte, error) {
 	return ca.PEM(), nil
 }
 
-func (d *device) MITMFlows(context.Context) (contract.MITMFlows, error) {
-	d.mitm.mu.Lock()
-	defer d.mitm.mu.Unlock()
-	out := make([]contract.DevToolsRequest, len(d.mitm.flows))
-	for i, f := range d.mitm.flows {
-		f.Body, f.PostData = "", ""
-		out[i] = f
+func (d *device) MITMFlows(ctx context.Context, q contract.MITMQuery) (contract.MITMFlows, error) {
+	timeout := time.After(time.Duration(min(q.Wait, contract.MaxMITMWait)) * time.Millisecond)
+	for {
+		d.mitm.mu.Lock()
+		out, err := mitm.Select(d.mitm.flows, d.mitm.seq, q)
+		if d.mitm.kept == nil {
+			d.mitm.kept = make(chan struct{})
+		}
+		kept := d.mitm.kept
+		d.mitm.mu.Unlock()
+		if err != nil || len(out.Flows) > 0 || q.Wait <= 0 {
+			return out, err
+		}
+		select {
+		case <-kept:
+		case <-timeout:
+			return out, nil
+		case <-ctx.Done():
+			return out, nil
+		}
 	}
-	return contract.MITMFlows{Flows: out}, nil
 }
 
 func (d *device) MITMFlow(_ context.Context, id string) (contract.DevToolsRequest, error) {

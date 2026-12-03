@@ -560,7 +560,10 @@ Holtdroid.switchContext(sessionId, "NATIVE_APP");
 
 If a test also needs to verify native API calls made before opening the WebView,
 start the session with `"inspectHttps": true` in `holtdroid:options` and query
-`GET /s/{provider}/{id}/v1/mitm/flows`.
+`GET /s/{provider}/{id}/v1/mitm/flows`. It filters by `host`, `path`,
+`method`, `status` (`200` or `4xx`) and `contentType`; note the response's
+`last` before an action and pass it as `since` with `wait=5000` to wait for
+the request the action makes.
 
 ## Moving from BrowserStack, Moon or Selenoid
 

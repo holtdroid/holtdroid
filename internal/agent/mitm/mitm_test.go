@@ -89,13 +89,19 @@ func freePort(t *testing.T) string {
 
 func start(t *testing.T, plain ...string) (*Proxy, *sink, *http.Client) {
 	t.Helper()
+	return startWith(t, Config{Plain: plain})
+}
+
+func startWith(t *testing.T, cfg Config) (*Proxy, *sink, *http.Client) {
+	t.Helper()
 	ca, err := NewCA("Holtdroid test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := &sink{}
 	addr := freePort(t)
-	p, err := New(Config{Listen: addr, Plain: plain, Insecure: true}, ca, s, func(a netip.Addr) string {
+	cfg.Listen, cfg.Insecure = addr, true
+	p, err := New(cfg, ca, s, func(a netip.Addr) string {
 		if a == netip.MustParseAddr("127.0.0.1") {
 			return "example.test"
 		}
@@ -214,6 +220,46 @@ func TestReadsPlainHTTPWithoutInspection(t *testing.T) {
 	r := s.waitFinished(t, func(r contract.DevToolsRequest) bool { return r.Method == http.MethodGet })
 	if r.Body != "<p>hello</p>" || r.MimeType != "text/html" || !strings.HasSuffix(r.URL, "/page") {
 		t.Fatalf("flow = %+v", r)
+	}
+}
+
+func TestCapsBodies(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bin":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write([]byte{0xff, 0xfe, 0x00, 0x01})
+		case "/png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("not really a png"))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(strings.Repeat("é", 100)))
+		}
+	}))
+	defer srv.Close()
+	_, s, client := startWith(t, Config{Plain: []string{port(srv.URL)}, ResponseBody: 51, RequestBody: 10})
+
+	for _, path := range []string{"/json", "/bin", "/png"} {
+		res, err := client.Post(srv.URL+path, "text/plain", strings.NewReader(strings.Repeat("a", 100)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(res.Body)
+		_ = res.Body.Close()
+	}
+	j := s.waitFinished(t, func(r contract.DevToolsRequest) bool { return strings.HasSuffix(r.URL, "/json") })
+	if j.Body != strings.Repeat("é", 25) || !j.BodyTruncated || j.Size != 200 || j.PostData != strings.Repeat("a", 10) || !j.PostDataTruncated {
+		t.Fatalf("json flow = %+v", j)
+	}
+	if j.WallEnd < j.Wall || j.WallEnd == 0 {
+		t.Fatalf("wall times = %d..%d", j.Wall, j.WallEnd)
+	}
+	for _, path := range []string{"/bin", "/png"} {
+		r := s.waitFinished(t, func(r contract.DevToolsRequest) bool { return strings.HasSuffix(r.URL, path) })
+		if r.Body != "" || r.BodySkipped != "type" || r.Size == 0 {
+			t.Fatalf("%s flow = %+v", path, r)
+		}
 	}
 }
 

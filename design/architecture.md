@@ -706,7 +706,9 @@ it doesn't offer with `ErrInvalid`.
   `DevToolsEntry` lines of the target `mitm` in the agent's
   `devtoolsWatch`, so the live views, the `/v1/mitm/*` API and recordings
   read them like CDP lines; while the proxy runs, CDP stops writing
-  request, socket and frame lines.
+  request, socket and frame lines. The agent also keeps finished flows in a ring
+  bounded by count and body bytes (`vpn.mitmLimits`), numbers them (`seq`)
+  and answers filtered, long-polled windows of it (decision #235).
 - The clash API listens on `127.0.0.1:9090`. `PUT /network/location` on
   the agent maps to `PUT /proxies/select {"name": "<location>"}`.
   Capabilities carry the offered locations and `defaultLocation`

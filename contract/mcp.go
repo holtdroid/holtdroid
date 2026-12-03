@@ -460,9 +460,17 @@ func (a *AgentClient) SetMITM(ctx context.Context, in SetMITM) (MITMState, error
 	return s, err
 }
 
-func (a *AgentClient) MITMFlows(ctx context.Context) (MITMFlows, error) {
+func (a *AgentClient) MITMFlows(ctx context.Context, q MITMQuery) (MITMFlows, error) {
 	var f MITMFlows
-	err := a.c.do(ctx, http.MethodGet, "/v1/mitm/flows", nil, &f)
+	p := "/v1/mitm/flows"
+	if v := q.values(); len(v) > 0 {
+		p += "?" + v.Encode()
+	}
+	c := a.c
+	if q.Wait > 0 {
+		c = c.withTimeout(time.Duration(min(q.Wait, MaxMITMWait))*time.Millisecond + 30*time.Second)
+	}
+	err := c.do(ctx, http.MethodGet, p, nil, &f)
 	return f, err
 }
 

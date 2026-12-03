@@ -905,7 +905,11 @@ func (m *mcpHandler) inspectMITMFlows(ctx context.Context, prov, id string, p ma
 	if err != nil {
 		return "", err
 	}
-	flows, err := ac.MITMFlows(ctx)
+	flows, err := ac.MITMFlows(ctx, contract.MITMQuery{
+		Since: int64(intArg(p, "since", 0)), SinceTime: int64(intArg(p, "sinceTime", 0)),
+		Method: strArg(p, "method"), Status: strArg(p, "status"), ContentType: strArg(p, "contentType"),
+		Wait: min(max(intArg(p, "waitMs", 0), 0), contract.MaxMITMWait),
+	})
 	if err != nil {
 		return "", err
 	}
@@ -931,10 +935,10 @@ func (m *mcpHandler) inspectMITMFlows(ctx context.Context, prov, id string, p ma
 		matched = matched[len(matched)-limit:]
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "mitm available=%v inspectHttps=%v caInstalled=%v totalFlows=%d shown=%d\n",
-		st.Available, st.InspectHTTPS, st.CAInstalled, len(flows.Flows), len(matched))
+	fmt.Fprintf(&b, "mitm available=%v inspectHttps=%v caInstalled=%v totalFlows=%d shown=%d last=%d\n",
+		st.Available, st.InspectHTTPS, st.CAInstalled, len(flows.Flows), len(matched), flows.Last)
 	for _, f := range matched {
-		fmt.Fprintf(&b, "%s  %s %s -> %d (%s, %dB) %s\n", f.ID, f.Method, trimRunes(f.URL, 120), f.Status, f.MimeType, f.Size, f.Error)
+		fmt.Fprintf(&b, "#%d %s  %s %s -> %d (%s, %dB) %s\n", f.Seq, f.ID, f.Method, trimRunes(f.URL, 120), f.Status, f.MimeType, f.Size, f.Error)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }

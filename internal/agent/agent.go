@@ -1001,11 +1001,11 @@ func (a *Agent) MITMCA(context.Context) ([]byte, error) {
 	return a.traffic.proxy.CA().PEM(), nil
 }
 
-func (a *Agent) MITMFlows(context.Context) (contract.MITMFlows, error) {
+func (a *Agent) MITMFlows(ctx context.Context, q contract.MITMQuery) (contract.MITMFlows, error) {
 	if a.traffic == nil {
-		return contract.MITMFlows{Flows: []contract.DevToolsRequest{}}, nil
+		return mitm.Select(nil, 0, q)
 	}
-	return a.traffic.list(), nil
+	return a.traffic.list(ctx, q)
 }
 
 func (a *Agent) MITMFlow(_ context.Context, id string) (contract.DevToolsRequest, error) {

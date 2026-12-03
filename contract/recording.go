@@ -211,6 +211,8 @@ type DevToolsRequest struct {
 	Response          int64             `json:"response,omitempty" doc:"recording time its response headers came"`
 	End               int64             `json:"end,omitempty" doc:"recording time it finished or failed; none if it was still loading when the recording ended"`
 	Wall              int64             `json:"wall,omitempty" doc:"the device clock when it was sent, milliseconds since the epoch"`
+	WallEnd           int64             `json:"wallEnd,omitempty" doc:"the traffic proxy's clock when it finished, milliseconds since the epoch"`
+	Seq               int64             `json:"seq,omitempty" doc:"the traffic proxy's sequence number, in the order flows finished (decision #235)"`
 	Method            string            `json:"method"`
 	URL               string            `json:"url"`
 	ResourceType      string            `json:"resourceType,omitempty" doc:"Document, XHR, Fetch, Script, Image, …"`

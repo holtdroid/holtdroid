@@ -212,8 +212,8 @@ var mcpCatalog = []mcpActionSpec{
 	},
 	{
 		Name: "mitm.flows", Tool: "inspect", Group: "mitm", NeedsSession: true,
-		Summary: "List HTTP(S) traffic flows captured by the session's MITM proxy.",
-		Params:  "{host?, path?, failedOnly?:bool, limit?=40}",
+		Summary: "List HTTP(S) traffic flows captured by the session's MITM proxy. Each line starts with the flow's seq; pass since=<last> to see only newer flows, and waitMs to wait for one.",
+		Params:  "{host?, path?, failedOnly?:bool, limit?=40, since?:seq, sinceTime?:epochMs, method?, status?:\"200\"|\"4xx\", contentType?, waitMs?<=60000}",
 		Example: `{"action":"mitm.flows","session":"emulator/abc123","params":{"failedOnly":true}}`,
 	},
 	{

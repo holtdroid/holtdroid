@@ -177,6 +177,7 @@ dialog (remembered in `localStorage`) or live in the MITM tab.
 - [x] Tests: CA, decrypt and pass-through over `httptest` TLS servers, plain HTTP, WebSocket frames, the agent's flow store and HAR, sing-box config goldens
 - [x] Docs page "MITM" (Session tools)
 - [x] Verified on the live deployment: decryption on Android 15 and 11, tunnels without the CA, recordings
+- [x] Ring bounded by bytes (`vpn.mitmLimits`, per-flow body caps, binary bodies as sizes), numbered flows and `GET /v1/mitm/flows` filters with a `wait` long-poll for scripts and agents (decision #235)
 - [ ] Verified on Android 12–14 and 16, with an app that pins, and QUIC fallback in Chrome
 - [ ] Replay, rewrite rules and breakpoints
 - [ ] Audit event and metrics for the decryption switch (it goes straight to the agent today)

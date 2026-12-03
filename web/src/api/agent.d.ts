@@ -550,7 +550,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The newest finished flows (the last 2000), without bodies. */
+        /** @description Finished flows from the proxy's ring, without bodies, filtered by the query. Each flow has a seq in the order flows finished; poll or page with since=last. wait long-polls for the first match. */
         get: operations["getMITMFlows"];
         put?: never;
         post?: never;
@@ -567,7 +567,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description One finished flow with its bodies, each cut at 1 MiB; none for images, media and fonts. */
+        /** @description One finished flow with its bodies, cut at the agent's per-flow caps (256 KiB response, 64 KiB request by default); none for images, media, fonts and other binary content. */
         get: operations["getMITMFlow"];
         put?: never;
         post?: never;
@@ -1421,6 +1421,11 @@ export interface components {
             rules?: string[];
             /**
              * Format: int64
+             * @description the traffic proxy's sequence number, in the order flows finished (decision #235)
+             */
+            seq?: number;
+            /**
+             * Format: int64
              * @description bytes on the wire
              */
             size?: number;
@@ -1441,6 +1446,11 @@ export interface components {
              * @description the device clock when it was sent, milliseconds since the epoch
              */
             wall?: number;
+            /**
+             * Format: int64
+             * @description the traffic proxy's clock when it finished, milliseconds since the epoch
+             */
+            wallEnd?: number;
         };
         DevToolsSocket: {
             /** Format: int64 */
@@ -1939,8 +1949,15 @@ export interface components {
             lines: string[];
         };
         MITMFlows: {
-            /** @description the newest finished flows, oldest first, without bodies */
+            /** @description the matching finished flows, oldest first, without bodies */
             flows: components["schemas"]["DevToolsRequest"][];
+            /**
+             * Format: int64
+             * @description pass as since to continue: the seq of the last flow returned while more matches remain, otherwise the newest seq the proxy has handed out
+             */
+            last: number;
+            /** @description limit cut the matches after since short; ask again with since=last */
+            more?: boolean;
         };
         MITMMatch: {
             /** @description a host name, *.example.com for every name under it, or empty for any */
@@ -3786,7 +3803,28 @@ export interface operations {
     };
     getMITMFlows: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description only flows with a larger seq */
+                since?: number;
+                /** @description only flows that finished at or after this wall time, milliseconds since the epoch */
+                sinceTime?: number;
+                /** @description the URL's host or a subdomain of it */
+                host?: string;
+                /** @description the URL's path starts with this */
+                path?: string;
+                /** @description the URL contains this, ignoring case */
+                contains?: string;
+                /** @description the request method, ignoring case */
+                method?: string;
+                /** @description a status code or a class such as 4xx */
+                status?: string;
+                /** @description the response's media type contains this, e.g. json */
+                contentType?: string;
+                /** @description at most this many flows; 0 for all */
+                limit?: number;
+                /** @description milliseconds to wait for a first match when none has finished yet; combine with since to wait for a flow after an action */
+                wait?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
