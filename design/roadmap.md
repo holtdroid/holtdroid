@@ -131,7 +131,7 @@ Design: decision #51, architecture.md "ADB in the browser".
 
 ## Phase 4.6 — Database
 
-Design: decisions.md #22. No backward compatibility before the first release.
+Design: decisions.md #22. Compatibility: best effort, not a contract (#211).
 
 - [x] `internal/db`: `database.type` config (`memory` default), `modernc.org/sqlite` in-memory, goose migrations embedded and run at startup, `sqlc` config + generated queries, `make sqlc` and a drift check in `make check` and CI
 - [x] Wire it into the api and `holtdroid dev`; first table `session_events` (created/stopped/reaped, actor, artifact, reason), write-only for now; tests through `internal/api/api_test.go`

@@ -6508,3 +6508,26 @@ IDs; teams can organize app-specific scripts cleanly without cross-app clutter;
 sessions can combine multiple scripts across all four kinds; and both portal users
 and MCP agents can iterate live on JS onboarding/popup automations without
 needing root or Frida.
+
+### #211 — Backward compatibility after v1.0.0 is best effort, not a contract (supersedes the "no backward compatibility before the first release" rule)
+
+**Context.** Until `v1.0.0` (2026-12-01) the rule was simple: before the
+first release config keys, APIs, contracts and stored data change freely,
+only pushed migrations stay untouched (#102). The release is out and the
+project has outside users, but it is still in active development and the
+contracts in [contracts.md](contracts.md) keep moving.
+
+**Decision.** Compatibility is best effort. Holtdroid doesn't promise a
+stable contract yet: config keys, HTTP APIs, Provider/Agent contracts, the
+database schema and stored data may change between releases. Changes still
+try not to break existing deployments: database changes are append-only
+goose migrations that carry existing data over, stored data is upgraded
+rather than dropped, and the docs change in the same commit as the code.
+Long-lived deprecation shims are still avoided: once a replacement and the
+way to upgrade exist, the old field goes.
+
+**Consequences.** An upgrade usually just works, but operators read the
+docs for renamed keys; integrations against the HTTP APIs or the contracts
+may need updates between releases. A real stability promise (versioned
+contracts, a deprecation window) is a later decision, once they settle.
+

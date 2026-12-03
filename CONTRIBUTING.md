@@ -75,8 +75,12 @@ Docker Compose (`deploy/docker/compose.yaml`) is the quickest way; see
   scene in `docs/src/guides/portal`.
 - **Generated code** is committed: `make openapi` after changing an API,
   `make sqlc` after changing `internal/db` queries or migrations.
-- **Migrations are append-only:** never edit one that has been pushed;
-  change the schema with a new one.
+- **Compatibility is best effort.** Holtdroid is in active development and
+  doesn't promise a stable contract yet, but we try not to break existing
+  deployments: migrations are append-only (never edit one that has been
+  pushed) and carry existing data over, and the docs change with the code.
+  No long-lived deprecation shims: drop the old field once there is a way
+  to upgrade.
 - **Docs:** code and docs change together. User-facing behaviour goes into
   `docs/`, internal design into `design/`; tick the roadmap item you
   finished.

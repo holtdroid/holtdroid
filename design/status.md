@@ -414,8 +414,8 @@ Collected from the design conversation; each is reflected in the docs listed.
   a second sign-in. (decision #103)
 - **Database**: `memory` (default, SQLite in-memory) or `sqlite` (a file,
   Litestream to S3, one api replica); PostgreSQL later; goose + sqlc.
-  Migrations are **append-only**; otherwise no backward compatibility before
-  the first release. (decisions #22, #102)
+  Migrations are **append-only** and carry existing data over; compatibility
+  beyond that is best effort, not a contract. (decisions #22, #102, #211)
 - Sign-in: **anonymous random animal names**, **shared password**, **OIDC**;
   avatars from the IdP or **DiceBear voxel-art**. (decisions #17, #20)
 - **Computers**: one `curl … | sh` command per computer with a JWT-style

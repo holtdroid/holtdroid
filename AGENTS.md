@@ -159,14 +159,17 @@ Directories that do not exist yet are planned — create them exactly there.
   The api never talks to Kubernetes, Slack or ADB directly — that is the
   job of the provider, the agent and independent sync jobs that write into
   sources (folders or S3, decisions.md #27).
-- **Before the first release (`v*` tag) there is no backward compatibility.**
-  Config keys, HTTP APIs, contracts, the database schema and stored data may
-  change freely: drop old fields instead of deprecating them. Still keep the
-  docs in sync with the code.
+- **Backward compatibility is best effort, not a contract** (decision #211).
+  Holtdroid is in active development: config keys, HTTP APIs, contracts, the
+  database schema and stored data may still change between releases. Try not
+  to break existing deployments anyway: upgrade stored data with migrations
+  instead of dropping it, and keep the docs in sync with the code. Don't
+  add long-lived deprecation shims; once the replacement and the way to
+  upgrade exist, drop the old field.
 - **Goose migrations are append-only** (decision #102): never edit one that
   has been pushed, since deployments with `database.type: sqlite` already
-  applied it. Change the schema with a new migration; it may drop and
-  recreate tables without compat shims before the first release.
+  applied it. Change the schema with a new migration that carries existing
+  data over.
 - The api's database is in-memory SQLite by default and a replicated SQLite
   file when configured (decisions #22, #102). Every feature must still work
   with `memory`, where the data is gone after a restart; data whose loss

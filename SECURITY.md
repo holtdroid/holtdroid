@@ -13,8 +13,8 @@ the advisory is published with credit to you unless you prefer otherwise.
 
 ## Supported versions
 
-Holtdroid is pre-release. Fixes land on `main` and in the next release only;
-older commits and releases are not patched.
+Only the latest release is supported. Fixes land on `main` and ship in the
+next release; older releases are not patched.
 
 ## Scope
 
@@ -27,9 +27,11 @@ builds.
 
 Out of scope:
 
-- What the threat model already accepts: session Pods are privileged, an
-  APK runs as an untrusted app in a rooted emulator, and ADB through the
-  ssh-gateway is a root shell on the device. See the docs'
+- What the threat model already accepts: root inside a session shares the
+  host's kernel and can reach the node, an APK runs as an untrusted app on
+  a rooted device, and ADB through the ssh-gateway is a root shell on the
+  device. That is why session nodes are dedicated and everyone who can open
+  a session is trusted with them. See the docs'
   [Security](https://holtdroid.dev/operations/security/) page.
 - Deployments that don't follow it, such as exposing the api around a
   forward-auth proxy in `header` mode.
