@@ -6882,3 +6882,77 @@ cost instead: a 936p, 30 fps default and one encoder per stream settings.
 The project is a month old with one author, and its prebuilt binaries
 would run in a privileged session (session root is node root), so adopting
 it needs the maintainer's OK.
+
+_Superseded by #223: the spike ran and the answer is no-go for now._
+
+### #223 — No hardware video encoder: the spike says no-go for now
+
+**Context.** The spike #222 asked for, run on 2026-12-03 on k3s-1 (6 cores,
+UHD 630, iHD 25.2.3) in a scratch namespace: redroid 16 with
+[redroid-hwenc](https://github.com/fogelmanjg/redroid-hwenc)'s AIDL Codec2
+HAL as `c2.hardware.encoder.h264`, its VA-API daemon (ffmpeg backend) in a
+sidecar, scrcpy 3.3.3 at 4 Mbps with Chromium running WebGL Aquarium or a
+light full-screen 2D canvas animation. CPU is read per process and per Pod
+cgroup over 20 s; "backlog" is how far the stream falls behind capture over
+30 s.
+
+| One session, Aquarium | `media.swcodec` | hwenc (HAL + daemon) |
+|---|---|---|
+| 936p, 30 fps: encoder | 0.98 cores | 0.22 cores |
+| 936p, 30 fps: Pod / node busy | 1.73 / 2.41 cores | 1.24 / 2.04 cores |
+| 936p, 30 fps: delivered | 30 fps, 2.0 Mbps | 30 fps, 4.0 Mbps |
+| 1080p, 60 fps: encoder | 1.92 cores | 0.39 cores |
+| 1080p, 60 fps: Pod / node busy | 2.63 / 3.22 cores | 1.35 / 2.31 cores |
+| 1080p, 60 fps: delivered | 55 fps, 230 ms backlog | 60 fps, no backlog |
+
+| Three sessions at once | software | hwenc |
+|---|---|---|
+| Aquarium, 936p, 30 fps | 17–18 fps, 0.7–1.2 s backlog, node 86% | 21 fps, 0.65 s backlog, node 71% |
+| 2D animation, 936p, 30 fps | 21 fps, 0.65 s backlog, node 85% | 28 fps, 0.5 s backlog, node 70% |
+| 2D animation, 1080p, 60 fps | 18 fps, node 83% | 17.5 fps, node 67% |
+
+The GPU render engine (i915 `rcs0`) is what runs out with hwenc: 77% busy
+for three Aquariums alone, 100% once three hw streams run; the video engine
+stays at 23–30%. iHD does the daemon's RGBA→NV12 conversion on the render
+engine, the ffmpeg backend copies every frame to RAM and back, and the HAL
+sends one frame per synchronous request, so each stream's frame rate drops
+as soon as the GPU is shared. Even the light animation (render engine 39%
+without streams) took it to 99%.
+
+What the upstream code needed before its output was usable on this host:
+
+- **Wrong buffer layout, silently.** The daemon assumes Y-tiled buffers on
+  Intel, but redroid's gralloc allocates linear ones (stride 3776 for 936
+  px). Every frame decoded without an error and showed scrambled tiles.
+  `REDROID_VAAPI_LEGACY_PRIME=1` (the linear import) gave a correct picture.
+- **No rate control.** The ffmpeg backend is fixed QP 26 and ignores the
+  requested bitrate: 24 Mbps at 936p/30 and 50 Mbps at 1080p/60 instead of
+  4. A local patch with `rc_mode=VBR` held 2.0 and 4.0 Mbps exactly; at
+  2 Mbps the picture looked like the software encoder's.
+- **All intra unless told.** Without `REDROID_FORGE_ENCODE_IDR_PERIOD` the
+  ffmpeg backend codes every frame as an IDR (86 Mbps); with it, valid P
+  frames (0 decode errors, Constrained Baseline).
+- **Every packet flagged as a key frame.** scrcpy saw `BUFFER_FLAG_KEY_FRAME`
+  on all hw packets, so #221's late joiners and resumed viewers would start
+  on P frames.
+- **It takes over by default.** Registered in `media_codecs.xml`, the HAL
+  beat `c2.android.avc.encoder` for scrcpy's default encoder (and so for
+  apps); the software encoder had to be named.
+
+Not checked: whether a declared but disabled HAL blocks Codec2 clients, and
+Android 15 (the spike ran on 16).
+
+**Decision.** Holtdroid keeps the software encoder. hwenc saves about 0.75
+cores per 936p stream and makes 1080p/60 practical for one session, but it
+doesn't raise the slot limit: with three busy sessions the shared render
+engine caps every stream below 30 fps, and its CPU headroom only buys a few
+fps. Adopting it would also mean carrying patches to a one-author project
+(rate control, the import path, key-frame flags) and running its daemon
+privileged on the node. This supersedes #222.
+
+**Consequences.** Streams stay on the CPU with #220's 936p/30 default and
+#221's shared servers. Worth another look if redroid-hwenc (or a fork)
+gains a zero-copy path that converts on the video engine, asynchronous
+frames, VBR and correct key-frame flags. Then the spike is worth repeating
+with three sessions, since that is where it failed here. The spike's
+scripts and raw numbers were kept outside the repository.
