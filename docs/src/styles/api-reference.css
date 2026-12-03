@@ -118,16 +118,24 @@
   flex-direction: row;
   flex-wrap: wrap;
   gap: 6px;
+  align-items: center;
   border-bottom: 0;
 }
 
 .ar-stats > .ar-stats-methods dd {
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
   margin: 0;
+  padding: 0 8px;
+  font: 600 11px/1 var(--hd-mono);
+  letter-spacing: 0.04em;
 }
 
 .ar-stats-methods b {
-  margin-left: 4px;
-  font-weight: 600;
+  font-weight: 500;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Segmented controls, as on the Chromium page */
