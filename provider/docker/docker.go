@@ -207,7 +207,9 @@ type Provider struct {
 	mu      sync.Mutex
 	state   persistedState
 	pending map[string]*pendingSession
-	devMu   sync.Mutex
+
+	devMu    sync.Mutex
+	devLocks map[string]*deviceLock
 }
 
 type Option func(*Provider)
@@ -273,6 +275,7 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		agCPU:       agCPU,
 		state:       st,
 		pending:     map[string]*pendingSession{},
+		devLocks:    map[string]*deviceLock{},
 	}
 	for _, opt := range opts {
 		opt(p)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -196,8 +197,11 @@ func (p *Provider) PutDevice(ctx context.Context, id string, spec contract.Devic
 	if _, err := p.launchOf(spec); err != nil {
 		return contract.Device{}, err
 	}
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return contract.Device{}, err
+	}
+	defer p.unlockDevice(id, l)
 	recs, err := p.deviceRecords(ctx, id)
 	if err != nil {
 		return contract.Device{}, err
@@ -268,8 +272,11 @@ func (p *Provider) getDevice(ctx context.Context, id string) (contract.Device, e
 }
 
 func (p *Provider) StartDevice(ctx context.Context, id string) (contract.Device, error) {
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return contract.Device{}, err
+	}
+	defer p.unlockDevice(id, l)
 	r, err := p.deviceRecord(ctx, id)
 	if err != nil {
 		return contract.Device{}, err
@@ -314,8 +321,11 @@ func (p *Provider) StartDevice(ctx context.Context, id string) (contract.Device,
 }
 
 func (p *Provider) StopDevice(ctx context.Context, id string) (contract.Device, error) {
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return contract.Device{}, err
+	}
+	defer p.unlockDevice(id, l)
 	return p.stopDevice(ctx, id)
 }
 
@@ -337,8 +347,11 @@ func (p *Provider) stopDevice(ctx context.Context, id string) (contract.Device, 
 }
 
 func (p *Provider) DeleteDevice(ctx context.Context, id string) error {
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return err
+	}
+	defer p.unlockDevice(id, l)
 	if err := p.copyInFlight(ctx, id); err != nil {
 		return err
 	}
@@ -366,7 +379,63 @@ func (p *Provider) DeleteDevice(ctx context.Context, id string) error {
 	return nil
 }
 
-// stoppedDevice returns the device if it has no run; p.devMu is held.
+type deviceLock struct {
+	mu      sync.Mutex
+	refs    int
+	copying bool
+}
+
+func (p *Provider) lockDevice(id string) (*deviceLock, error) {
+	p.devMu.Lock()
+	l := p.devLocks[id]
+	if l == nil {
+		l = &deviceLock{}
+		p.devLocks[id] = l
+	}
+	if l.copying {
+		p.devMu.Unlock()
+		return nil, errCopying(id)
+	}
+	l.refs++
+	p.devMu.Unlock()
+	l.mu.Lock()
+	p.devMu.Lock()
+	copying := l.copying
+	p.devMu.Unlock()
+	if copying {
+		p.unlockDevice(id, l)
+		return nil, errCopying(id)
+	}
+	return l, nil
+}
+
+func (p *Provider) unlockDevice(id string, l *deviceLock) {
+	l.mu.Unlock()
+	p.devMu.Lock()
+	defer p.devMu.Unlock()
+	if l.refs--; l.refs == 0 {
+		delete(p.devLocks, id)
+	}
+}
+
+func (p *Provider) copyUnlocked(l *deviceLock, copyFn func() error) error {
+	p.devMu.Lock()
+	l.copying = true
+	p.devMu.Unlock()
+	l.mu.Unlock()
+	err := copyFn()
+	l.mu.Lock()
+	p.devMu.Lock()
+	l.copying = false
+	p.devMu.Unlock()
+	return err
+}
+
+func errCopying(id string) error {
+	return fmt.Errorf("%w: device %s has a snapshot copy in progress", contract.ErrBusy, id)
+}
+
+// stoppedDevice returns the device if it has no run; the device is locked.
 func (p *Provider) stoppedDevice(ctx context.Context, id string) (deviceRecord, error) {
 	r, err := p.deviceRecord(ctx, id)
 	if err != nil {
@@ -383,7 +452,7 @@ func (p *Provider) stoppedDevice(ctx context.Context, id string) (deviceRecord, 
 }
 
 // copyInFlight refuses a device whose helper outlived a provider restart and
-// removes helpers that have finished; p.devMu is held.
+// removes helpers that have finished; the device is locked.
 func (p *Provider) copyInFlight(ctx context.Context, id string) error {
 	helpers, err := p.engine.ListContainers(ctx, map[string]string{labelManagedBy: managedByValue, labelRole: roleSnapshotHelper, labelSnapshotOf: id})
 	if err != nil {
@@ -391,7 +460,7 @@ func (p *Provider) copyInFlight(ctx context.Context, id string) error {
 	}
 	for _, h := range helpers {
 		if h.State == "running" {
-			return fmt.Errorf("%w: device %s has a snapshot copy in progress", contract.ErrBusy, id)
+			return errCopying(id)
 		}
 		if err := p.engine.RemoveContainer(ctx, h.ID, true, false); err != nil {
 			return fmt.Errorf("remove snapshot helper: %w", err)
@@ -401,8 +470,11 @@ func (p *Provider) copyInFlight(ctx context.Context, id string) error {
 }
 
 func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.CreateSnapshot) (contract.Snapshot, error) {
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return contract.Snapshot{}, err
+	}
+	defer p.unlockDevice(id, l)
 	if _, err := p.stoppedDevice(ctx, id); err != nil {
 		return contract.Snapshot{}, err
 	}
@@ -419,7 +491,7 @@ func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.C
 		return contract.Snapshot{}, fmt.Errorf("create snapshot volume: %w", err)
 	}
 	script := "cp -a /from/. /to/ && sync && touch /to/" + snapshotMarker
-	if err := p.runHelper(ctx, id, script, deviceVolume(id), vol); err != nil {
+	if err := p.copyUnlocked(l, func() error { return p.runHelper(ctx, id, script, deviceVolume(id), vol) }); err != nil {
 		if rmErr := p.engine.RemoveVolume(context.WithoutCancel(ctx), vol, true); rmErr != nil {
 			p.log.Warn("remove failed snapshot volume", "volume", vol, "err", rmErr)
 		}
@@ -429,8 +501,11 @@ func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.C
 }
 
 func (p *Provider) RestoreSnapshot(ctx context.Context, id, snapshot string) (contract.Device, error) {
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return contract.Device{}, err
+	}
+	defer p.unlockDevice(id, l)
 	r, err := p.stoppedDevice(ctx, id)
 	if err != nil {
 		return contract.Device{}, err
@@ -439,15 +514,18 @@ func (p *Provider) RestoreSnapshot(ctx context.Context, id, snapshot string) (co
 		return contract.Device{}, fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, snapshot, id)
 	}
 	script := "test -f /from/" + snapshotMarker + " && find /to -mindepth 1 -delete && cp -a /from/. /to/ && rm -f /to/" + snapshotMarker + " && sync"
-	if err := p.runHelper(ctx, id, script, snapshotVolume(id, snapshot), deviceVolume(id)); err != nil {
+	if err := p.copyUnlocked(l, func() error { return p.runHelper(ctx, id, script, snapshotVolume(id, snapshot), deviceVolume(id)) }); err != nil {
 		return contract.Device{}, fmt.Errorf("restore device %s from snapshot %s: %w", id, snapshot, err)
 	}
 	return p.device(ctx, r, ""), nil
 }
 
 func (p *Provider) DeleteSnapshot(ctx context.Context, id, snapshot string) error {
-	p.devMu.Lock()
-	defer p.devMu.Unlock()
+	l, err := p.lockDevice(id)
+	if err != nil {
+		return err
+	}
+	defer p.unlockDevice(id, l)
 	r, err := p.deviceRecord(ctx, id)
 	if err != nil {
 		return err

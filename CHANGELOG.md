@@ -66,7 +66,9 @@ Everything under `internal/` may change at any time.
   `contract.ErrBusy`. `docker.Engine` gains `WaitContainer`, so custom
   engines must add it; `docker.ContainerCreate` gains `User` and
   `Entrypoint`. `ProviderClient.CreateSnapshot` and `RestoreSnapshot` no
-  longer time out.
+  longer time out. While a copy runs, `provider/docker` answers
+  `contract.ErrBusy` for every operation on that device and keeps serving
+  the others.
 - `contract.Version`, `Capabilities.ContractVersion` and
   `StatusEvent.ContractVersion`; `contract.ErrUnsupported` maps to 501.
 - `CreateSession.ArtifactURL`, `ArtifactRef` and `Package` are optional:

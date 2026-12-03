@@ -7268,6 +7268,13 @@ provider stateless.
   provider restart) start, snapshot, restore and both deletes of that
   device answer 423; a finished leftover helper is removed on the next of
   those calls.
+- Device operations lock **only their own device**: a mutex per device id,
+  not one for the provider. A copy releases its device's mutex while the
+  helper runs and marks the device as copying, so every operation on that
+  device answers 423 at once, while starts, stops, edits and copies of other
+  devices go on (a copy takes minutes; Molo's client gives up after 30 s).
+  Slots are still reserved under the provider's session lock, so concurrent
+  starts of different devices never share one.
 - `DELETE /v1/devices/{id}/snapshots/{snapshot}` joins the contract;
   deleting a device deletes its snapshots. Docker snapshots report no size:
   volume labels are fixed at creation, and `system df` walks every volume.

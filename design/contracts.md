@@ -248,6 +248,8 @@ marker `.holtdroid-snapshot`; a restore refuses a snapshot without the
 marker, empties the device volume and copies back. The helper is labelled
 `holtdroid.snapshot-of={device}`; while one still runs after a provider
 restart, start, snapshot, restore and deletes of that device answer 423.
+During a copy every operation on that device answers 423 right away; other
+devices are not blocked (locks are per device).
 Docker snapshots report no size.
 
 ```go

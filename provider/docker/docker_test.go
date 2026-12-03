@@ -56,6 +56,8 @@ type fakeDocker struct {
 	volumeData map[string]string
 	complete   map[string]bool
 	helperExit int64
+	helperGate chan struct{} // closed to let a waiting snapshot helper finish
+	helperWait chan string   // receives the device of a helper that started waiting
 	pullHook   func(ctx context.Context, ref string) error
 	failStart  string // role whose StartContainer fails
 	missingGPU bool   // fail StartContainer when /dev/dri/renderD128 is requested
@@ -260,6 +262,18 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.mu.Unlock()
 			http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
 			return
+		}
+		if gate, wait := f.helperGate, f.helperWait; gate != nil && c.spec.Labels["holtdroid.role"] == "snapshot-helper" {
+			f.mu.Unlock()
+			if wait != nil {
+				wait <- c.spec.Labels["holtdroid.snapshot-of"]
+			}
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
+			f.mu.Lock()
 		}
 		code := f.runHelper(c)
 		c.state, c.status = "exited", "Exited"

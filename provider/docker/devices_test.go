@@ -1,6 +1,7 @@
 package docker_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -246,5 +248,75 @@ func TestDockerDeviceSpecValidation(t *testing.T) {
 				t.Fatalf("err = %v, ok %v", err, tc.ok)
 			}
 		})
+	}
+}
+
+func TestDockerSnapshotCopyLocksOnlyItsDevice(t *testing.T) {
+	fd := newFakeDocker()
+	agentHC := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		rec := httptest.NewRecorder()
+		_ = json.NewEncoder(rec).Encode(contract.StatusEvent{State: contract.StateReady})
+		return rec.Result(), nil
+	})}
+	p := newTestProvider(t, fd, nil, docker.WithHTTPClient(agentHC))
+	ctx := t.Context()
+	for _, id := range []string{"pixel", "tablet"} {
+		if _, err := p.PutDevice(ctx, id, contract.DeviceSpec{Owner: "owner"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gate, waiting := make(chan struct{}), make(chan string, 1)
+	fd.mu.Lock()
+	fd.helperGate, fd.helperWait = gate, waiting
+	fd.mu.Unlock()
+	snapped := make(chan error, 1)
+	go func() {
+		_, err := p.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{})
+		snapped <- err
+	}()
+	select {
+	case dev := <-waiting:
+		if dev != "pixel" {
+			t.Fatalf("helper copies %q, want pixel", dev)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the snapshot helper never started")
+	}
+
+	quick, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if d, err := p.StartDevice(quick, "tablet"); err != nil || d.RunID == "" {
+		t.Fatalf("start another device during a copy = %+v, %v", d, err)
+	}
+	if d, err := p.StopDevice(quick, "tablet"); err != nil || d.State != contract.DeviceStopped {
+		t.Fatalf("stop another device during a copy = %+v, %v", d, err)
+	}
+	if _, err := p.PutDevice(quick, "phone", contract.DeviceSpec{Owner: "owner"}); err != nil {
+		t.Fatalf("create a device during a copy = %v", err)
+	}
+	for name, call := range map[string]func() error{
+		"start":    func() error { _, err := p.StartDevice(quick, "pixel"); return err },
+		"stop":     func() error { _, err := p.StopDevice(quick, "pixel"); return err },
+		"put":      func() error { _, err := p.PutDevice(quick, "pixel", contract.DeviceSpec{Owner: "owner"}); return err },
+		"snapshot": func() error { _, err := p.CreateSnapshot(quick, "pixel", contract.CreateSnapshot{}); return err },
+		"delete":   func() error { return p.DeleteDevice(quick, "pixel") },
+	} {
+		if err := call(); !errors.Is(err, contract.ErrBusy) {
+			t.Fatalf("%s of the copying device = %v, want ErrBusy", name, err)
+		}
+	}
+	select {
+	case err := <-snapped:
+		t.Fatalf("the snapshot finished before the helper was released: %v", err)
+	default:
+	}
+
+	close(gate)
+	if err := <-snapped; err != nil {
+		t.Fatalf("snapshot = %v", err)
+	}
+	if _, err := p.StartDevice(ctx, "pixel"); err != nil {
+		t.Fatalf("start after the copy = %v", err)
 	}
 }
