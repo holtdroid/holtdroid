@@ -7333,7 +7333,9 @@ a launch and device-spec field that becomes a boot argument. The 20 Hz
 floor through a debug backdoor saves a third at best and isn't worth a
 contract field. An unwatched device that should cost nothing turns its
 screen off with the existing `POST /v1/device/actions/screen-off` and wakes
-it with `unlock` (or a viewer) before anything that reads pixels.
+it with `unlock` before anything that reads pixels. Whether a viewer
+that starts a new scrcpy server wakes it (scrcpy's default `power_on`)
+wasn't checked, so callers don't rely on it.
 `redroid.refreshRates` already accepts 1–240 Hz for devices that should
 always draw slowly.
 
@@ -7342,5 +7344,7 @@ instead of `PATCH /v1/device {refreshRate}`, and its `eco` mode is a boot
 rate (5 Hz costs about a fifth of 30 Hz on a busy page). Apps on a
 screen-off device are stopped, not slowed: background work and timers go
 on, animations and rendering don't, and screenshots need a wake first.
+A recording of a screen-off device records black frames, and with
+`recordings.mode: always` the agent's screen poll keeps running.
 Revisit if holtdroid-redroid ever ships its own composer with several
 display modes or a writable rate.

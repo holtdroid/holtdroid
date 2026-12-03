@@ -276,10 +276,10 @@ decision #227). The stream never runs faster than the device draws, so a
 device at 60 Hz.
 
 The rate is set when a device boots and doesn't change while it runs:
-Android can't go below 20 Hz without a restart (decision #234). To make an
+Holtdroid has no way to change it without a restart (decision #234). To make an
 unwatched device cheap, turn its screen off instead (the device's
 `screen-off` action): apps stop drawing, and the `unlock` action wakes it in
-about 30 ms. Screenshots of a device with its screen off are black. A device
+about 30 ms. Screenshots and recordings of a device with its screen off are black. A device
 that should always draw slowly can be started at as little as 1 Hz by
 listing that rate in `redroid.refreshRates`.
 
