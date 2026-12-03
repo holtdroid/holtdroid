@@ -41,8 +41,8 @@ screenshot of a log.
 </Steps>
 
 <Aside type="note">
-  The proxy keeps the last 2000 requests and up to 64 MB of bodies, and doesn't keep a body over 1 MB. Events sent over
-  a socket show in the **WebSockets** view instead of **Requests**.
+  The proxy keeps the last 2000 requests and up to 32 MiB of bodies, the first 256 KiB of each response and 64 KiB of
+  each request by default. Events sent over a socket show in the **WebSockets** view instead of **Requests**.
 </Aside>
 
 ## Events from a WebView

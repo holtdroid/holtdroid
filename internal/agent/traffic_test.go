@@ -155,6 +155,10 @@ func TestTrafficBudgetSmallerThanAFlow(t *testing.T) {
 	if len(tr.flows) != 2 || tr.bodies != 10 {
 		t.Fatalf("kept %d flows, %d bytes", len(tr.flows), tr.bodies)
 	}
+	tr.keep(contract.DevToolsRequest{ID: "upload", Body: "ok", PostData: strings.Repeat("y", 11)})
+	if f := tr.flows[len(tr.flows)-1]; f.Body != "ok" || f.PostData != "" || !f.PostDataTruncated || tr.bodies > 10 {
+		t.Fatalf("kept %+v, %d bytes", f, tr.bodies)
+	}
 }
 
 func TestTrafficQuery(t *testing.T) {
@@ -254,5 +258,13 @@ func TestInstallCAScript(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Fatalf("script lacks %q:\n%s", want, s)
 		}
+	}
+}
+
+func TestMITMFlowsWaitsWithoutTheProxy(t *testing.T) {
+	start := time.Now()
+	out, err := (&Agent{}).MITMFlows(context.Background(), contract.MITMQuery{Wait: 50})
+	if err != nil || len(out.Flows) != 0 || time.Since(start) < 50*time.Millisecond {
+		t.Fatalf("got %+v, %v after %s", out, err, time.Since(start))
 	}
 }

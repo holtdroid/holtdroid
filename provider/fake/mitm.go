@@ -104,7 +104,12 @@ func (d *device) MITMCA(context.Context) ([]byte, error) {
 }
 
 func (d *device) MITMFlows(ctx context.Context, q contract.MITMQuery) (contract.MITMFlows, error) {
-	timeout := time.After(time.Duration(min(q.Wait, contract.MaxMITMWait)) * time.Millisecond)
+	var timeout <-chan time.Time
+	if q.Wait > 0 {
+		timer := time.NewTimer(time.Duration(min(q.Wait, contract.MaxMITMWait)) * time.Millisecond)
+		defer timer.Stop()
+		timeout = timer.C
+	}
 	for {
 		d.mitm.mu.Lock()
 		out, err := mitm.Select(d.mitm.flows, d.mitm.seq, q)
@@ -113,7 +118,7 @@ func (d *device) MITMFlows(ctx context.Context, q contract.MITMQuery) (contract.
 		}
 		kept := d.mitm.kept
 		d.mitm.mu.Unlock()
-		if err != nil || len(out.Flows) > 0 || q.Wait <= 0 {
+		if err != nil || len(out.Flows) > 0 || timeout == nil {
 			return out, err
 		}
 		select {

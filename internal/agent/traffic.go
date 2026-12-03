@@ -119,13 +119,11 @@ func (t *traffic) keep(r contract.DevToolsRequest) contract.DevToolsRequest {
 	t.seq++
 	r.Seq = t.seq
 	stored := r
+	if len(stored.PostData) > t.maxBodies {
+		stored.PostData, stored.PostDataTruncated = "", true
+	}
 	if bodyBytes(stored) > t.maxBodies {
-		if stored.Body != "" {
-			stored.Body, stored.BodyBase64, stored.BodyTruncated, stored.BodySkipped = "", false, false, "size"
-		}
-		if len(stored.PostData) > t.maxBodies {
-			stored.PostData, stored.PostDataTruncated = "", true
-		}
+		stored.Body, stored.BodyBase64, stored.BodyTruncated, stored.BodySkipped = "", false, false, "size"
 	}
 	t.flows = append(t.flows, stored)
 	t.bodies += bodyBytes(stored)

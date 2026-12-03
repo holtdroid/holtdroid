@@ -1003,7 +1003,16 @@ func (a *Agent) MITMCA(context.Context) ([]byte, error) {
 
 func (a *Agent) MITMFlows(ctx context.Context, q contract.MITMQuery) (contract.MITMFlows, error) {
 	if a.traffic == nil {
-		return mitm.Select(nil, 0, q)
+		out, err := mitm.Select(nil, 0, q)
+		if err == nil && q.Wait > 0 {
+			timer := time.NewTimer(time.Duration(min(q.Wait, contract.MaxMITMWait)) * time.Millisecond)
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+			}
+		}
+		return out, err
 	}
 	return a.traffic.list(ctx, q)
 }

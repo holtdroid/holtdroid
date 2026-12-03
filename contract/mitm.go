@@ -58,7 +58,7 @@ type MITMQuery struct {
 	Path        string `query:"path" doc:"the URL's path starts with this"`
 	Contains    string `query:"contains" doc:"the URL contains this, ignoring case"`
 	Method      string `query:"method" doc:"the request method, ignoring case"`
-	Status      string `query:"status" pattern:"^([1-5][0-9][0-9]|[1-5]xx)?$" doc:"a status code or a class such as 4xx"`
+	Status      string `query:"status" pattern:"^([1-5][0-9][0-9]|[1-5][xX][xX])?$" doc:"a status code or a class such as 4xx"`
 	ContentType string `query:"contentType" doc:"the response's media type contains this, e.g. json"`
 	Limit       int    `query:"limit" minimum:"0" doc:"at most this many flows; 0 for all"`
 	Wait        int    `query:"wait" minimum:"0" maximum:"60000" doc:"milliseconds to wait for a first match when none has finished yet; combine with since to wait for a flow after an action"`
