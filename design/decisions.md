@@ -7001,3 +7001,24 @@ parts of #162 and #194.
 
 **Consequences.** One page per guide, which `scenarios.test.tsx` checks.
 Shared links to translated pages keep working through the redirects.
+
+### #226 — The docs render their own API reference
+
+**Context.** The portal's `/api/docs` is huma's stock reference page. It looks
+nothing like the portal or the docs, needs a running portal, and covers only
+the portal API, not the device agent's.
+
+**Decision.** The docs site renders `/api/` (portal) and `/api/agent/` (device
+agent) at build time from `web/openapi.json` and `web/openapi-agent.json`,
+which `make openapi` generates (the docs workflow runs it before the build) (`docs/src/lib/openapi.ts`). They are standalone
+pages with the landing page's tokens and the bottom dock, like the Chromium
+builds page: endpoints grouped by the first path segment, a filter, schemas
+linked by name, curl examples, and notes where the portal's proxy or token
+scopes stop a call. No third-party renderer; a small script only filters,
+opens linked entries and copies examples. The documents themselves are published next to them as
+`openapi.json`.
+
+**Consequences.** The site is rebuilt from `main` (and on changes under
+`internal/`), so the reference describes `main`, not necessarily the portal
+you call; the REST API page says so. Operations without a summary get a title made from
+their `operationId`. `/api/docs` on a portal stays as it is.

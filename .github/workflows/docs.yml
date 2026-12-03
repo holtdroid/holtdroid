@@ -3,7 +3,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, .github/workflows/docs.yml]
+    paths: [docs/**, internal/**, .github/workflows/docs.yml]
   schedule:
     - cron: "15 5 * * *"
   workflow_dispatch:
@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v3
       - run: bun install --frozen-lockfile
+      - run: make openapi
       - run: bun run --cwd docs build
         env:
           CHROMIUM_RELEASES_FETCH: "1"

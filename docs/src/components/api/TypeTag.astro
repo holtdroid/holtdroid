@@ -1,0 +1,21 @@
+---
+import { innerRef, schemaAnchor, typeLabel, type Schema } from "../../lib/openapi"
+
+interface Props {
+  schema: Schema | undefined
+}
+
+const { schema } = Astro.props
+const label = typeLabel(schema)
+const ref = innerRef(schema)
+---
+
+{
+  ref ? (
+    <a class="ar-type ar-type-ref" href={`#${schemaAnchor(ref)}`}>
+      {label}
+    </a>
+  ) : (
+    <span class="ar-type">{label}</span>
+  )
+}

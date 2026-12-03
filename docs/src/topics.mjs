@@ -39,7 +39,15 @@ export const topics = [
       section("APK sources", "sources"),
       section("Automation", "tools"),
       section("Operations", "operations"),
-      section("Reference", "reference"),
+      {
+        label: "Reference",
+        collapsed: true,
+        items: [
+          { autogenerate: { directory: "reference" } },
+          { label: "Portal API reference", link: "/api/" },
+          { label: "Device agent API reference", link: "/api/agent/" },
+        ],
+      },
       section("Compare", "compare"),
       section("Extending", "extending"),
     ],

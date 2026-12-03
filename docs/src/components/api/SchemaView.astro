@@ -1,0 +1,73 @@
+---
+import { constraints, enumValues, isExpandable, resolve, type Schema } from "../../lib/openapi"
+import TypeTag from "./TypeTag.astro"
+
+interface Props {
+  schema: Schema
+  schemas: Record<string, Schema>
+  depth?: number
+}
+
+const { schema, schemas, depth = 0 } = Astro.props
+const unwrapped = schema.type === "array" && schema.items ? schema.items : schema
+const target = (depth === 0 ? resolve(unwrapped, schemas) : unwrapped) ?? {}
+const required = new Set(target.required ?? [])
+const fields = Object.entries(target.properties ?? {})
+const variants = target.oneOf ?? target.anyOf ?? []
+const scalarEnum = enumValues(target)
+const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v))
+---
+
+{
+  fields.length > 0 ? (
+    <ul class="ar-fields" data-depth={depth}>
+      {fields.map(([name, prop]) => {
+        const values = enumValues(prop)
+        return (
+          <li class="ar-field">
+            <div class="ar-field-head">
+              <code class="ar-name">{name}</code>
+              <TypeTag schema={prop} />
+              {required.has(name) && <span class="ar-req">required</span>}
+              {prop.deprecated && <span class="ar-chip ar-chip-wa">deprecated</span>}
+              {constraints(prop).map((c) => (
+                <span class="ar-chip">{c}</span>
+              ))}
+            </div>
+            {prop.description && <p class="ar-desc">{prop.description}</p>}
+            {values.length > 0 && (
+              <div class="ar-enum">
+                {values.map((v) => (
+                  <code>{show(v)}</code>
+                ))}
+              </div>
+            )}
+            {isExpandable(prop) && depth < 6 && <Astro.self schema={prop} schemas={schemas} depth={depth + 1} />}
+          </li>
+        )
+      })}
+    </ul>
+  ) : variants.length > 0 ? (
+    <ul class="ar-variants">
+      {variants.map((v, i) => (
+        <li class="ar-variant">
+          <div class="ar-variant-head">
+            <span class="ar-variant-n">{i === 0 ? "one of" : "or"}</span>
+            <TypeTag schema={v} />
+          </div>
+          {!v.$ref && <Astro.self schema={v} schemas={schemas} depth={depth + 1} />}
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <div class="ar-scalar">
+      <TypeTag schema={unwrapped.$ref ? target : schema} />
+      {constraints(target).map((c) => (
+        <span class="ar-chip">{c}</span>
+      ))}
+      {scalarEnum.map((v) => (
+        <code class="ar-enum-v">{show(v)}</code>
+      ))}
+    </div>
+  )
+}

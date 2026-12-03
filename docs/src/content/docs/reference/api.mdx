@@ -5,10 +5,25 @@ sidebar:
   order: 3
 ---
 
-import { Aside, Steps } from "@astrojs/starlight/components"
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
 
 Everything the portal's UI does goes through a JSON API under `/api/v1`.
 Scripts, CI jobs and bots use the same API.
+
+## Endpoint reference
+
+Every endpoint with its parameters, request and response fields and a curl
+example, generated from the OpenAPI documents of the `main` branch (a portal's
+own `/api/openapi.json` describes exactly what it runs):
+
+<CardGrid>
+  <LinkCard title="Portal API" href="/api/" description="Builds, sessions, recordings, sign-in and administration." />
+  <LinkCard
+    title="Device agent API"
+    href="/api/agent/"
+    description="Input, apps, DevTools, MITM, DNS and scripts of one running device, at /s/{provider}/{session}."
+  />
+</CardGrid>
 
 ## The OpenAPI document
 

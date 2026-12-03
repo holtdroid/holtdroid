@@ -324,6 +324,7 @@ Lay design mockups over the screen and find where the app differs (decision #106
 - [x] Docs deployed to GitHub Pages
 - [x] WebView test browser with presets, unlocked DevTools and adb control ([holtdroid/holtdroid-webview](https://github.com/holtdroid/holtdroid-webview), decision #62), documented under Tools
 - [x] Interactive guides for testers and developers in English, Russian and Ukrainian: a player over scenes drawn with the portal's components (decision #162)
+- [x] API reference pages for the portal and the device agent in the docs, rendered from the OpenAPI documents (decision #226)
 - [x] Docs overhaul (decision #225): English only, Get started with platform tabs and six months of Chromium in `compose.yaml`, Requirements and sizing, Use cases, Reference (CLI, client, REST API), CI recipes, Operations (exposing, upgrading, backup, disk usage, uninstall), FAQ and glossary
 
 ## Phase 6 — First deployment

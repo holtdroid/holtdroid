@@ -1,0 +1,567 @@
+---
+import "@fontsource-variable/inter"
+import "@fontsource-variable/jetbrains-mono"
+import "../../styles/tokens.css"
+import "../../styles/dock.css"
+import "../../styles/landing.css"
+import "../../styles/api-reference.css"
+import logo from "../../assets/logo.svg"
+import { specs, type ApiKind } from "../../lib/api-specs"
+import {
+  constraints,
+  enumValues,
+  firstSentence,
+  isExpandable,
+  METHODS,
+  pathParts,
+  resolve,
+  shellVar,
+  typeLabel,
+} from "../../lib/openapi"
+import { localized as url } from "../../topics.mjs"
+import Dock from "../dock/Dock.astro"
+import DockIcon from "../dock/DockIcon.astro"
+import Footer from "../landing/Footer.astro"
+import SchemaView from "./SchemaView.astro"
+import TypeTag from "./TypeTag.astro"
+
+interface Props {
+  kind: ApiKind
+}
+
+const spec = specs[Astro.props.kind]
+const { model } = spec
+const schemas = spec.doc.components?.schemas ?? {}
+const pageUrl = new URL(url(spec.path), Astro.site).href
+const title = `${spec.heading} reference · Holtdroid`
+const description = `${spec.lead} ${model.count} endpoints, generated from the OpenAPI ${model.openapi} document.`
+const tabs = (["portal", "agent"] as const).map((k) => specs[k])
+const search = (...parts: string[]) => parts.join(" ").toLowerCase()
+const fieldCount = (name: string) => Object.keys(schemas[name]?.properties ?? {}).length
+const vars = [
+  ["H", "https://holtdroid.example.com"],
+  ["HOLTDROID_TOKEN", "hd_…"],
+  ...(spec.kind === "agent" ? [["P", "the provider"], ["ID", "the session id"]] : []),
+]
+const pathVars = [
+  ...new Set(model.groups.flatMap((g) => g.ops.flatMap((o) => o.params.filter((p) => p.in === "path").map((p) => p.name)))),
+].map((name) => `{${name}} → $${shellVar(name)}`)
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script is:inline>
+      ;(() => {
+        let theme = null
+        try {
+          theme = localStorage.getItem("starlight-theme")
+        } catch {}
+        document.documentElement.dataset.theme =
+          theme === "light" || theme === "dark"
+            ? theme
+            : matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark"
+      })()
+    </script>
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href={url("/favicon.svg")} type="image/svg+xml" />
+    <link rel="canonical" href={pageUrl} />
+    <link rel="sitemap" href={url("/sitemap-index.xml")} />
+    <meta name="theme-color" content="#f2f2f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0b" media="(prefers-color-scheme: dark)" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Holtdroid" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={pageUrl} />
+  </head>
+  <body class="l-page ar-page">
+    <main id="top">
+      <section class="l-wrap ar-hero-wrap">
+        <div class="ar-hero-glow" aria-hidden="true"></div>
+        <div class="ar-hero">
+          <div class="ar-hero-copy">
+            <a class="l-brand ar-brand" href={url("/")}>
+              <img src={logo.src} alt="" width="28" height="28" />
+              <span class="l-brand-name">holtdroid</span>
+              <span class="l-brand-sep" aria-hidden="true"></span>
+              <span class="l-brand-text">api reference</span>
+            </a>
+            <nav class="ar-seg ar-switch" aria-label="API">
+              {
+                tabs.map((t) => (
+                  <a href={url(t.path)} aria-current={t.kind === spec.kind ? "page" : undefined}>
+                    {t.label}
+                  </a>
+                ))
+              }
+            </nav>
+            <h1 class="ar-title">{spec.heading}</h1>
+            <p class="ar-lead">{spec.lead}</p>
+            <div class="ar-actions">
+              <a class="hd-btn hd-btn-p" href={url("/reference/api/")}>
+                Authentication and recipes
+                <DockIcon name="arrow" />
+              </a>
+              <a class="hd-btn" href={url(`${spec.path}openapi.json`)} download>
+                <DockIcon name="copy" />
+                openapi.json
+              </a>
+            </div>
+          </div>
+          <dl class="l-card ar-stats">
+            <div>
+              <dt>Endpoints</dt>
+              <dd>{model.count}</dd>
+            </div>
+            <div>
+              <dt>Schemas</dt>
+              <dd>{model.schemas.length}</dd>
+            </div>
+            <div>
+              <dt>OpenAPI</dt>
+              <dd>{model.openapi}</dd>
+            </div>
+            <div>
+              <dt>Base path</dt>
+              <dd class="ar-stat-path">{spec.base}</dd>
+            </div>
+            <div class="ar-stats-methods">
+              <dt class="l-sr">Methods</dt>
+              {
+                METHODS.filter((m) => model.methods[m] > 0).map((m) => (
+                  <dd class={`ar-m ar-m-${m}`}>
+                    {m.toUpperCase()} <b>{model.methods[m]}</b>
+                  </dd>
+                ))
+              }
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="l-wrap ar-body">
+        <aside class="ar-nav" aria-label="Endpoints">
+          <div class="ar-nav-in">
+            <p class="l-eyebrow ar-nav-title">Groups</p>
+            <ul>
+              {
+                model.groups.map((g) => (
+                  <li data-nav={g.id}>
+                    <a href={`#group-${g.id}`}>
+                      <span>{g.title}</span>
+                      <span class="ar-nav-n">{g.ops.length}</span>
+                    </a>
+                  </li>
+                ))
+              }
+              <li data-nav="schemas">
+                <a href="#schemas">
+                  <span>Schemas</span>
+                  <span class="ar-nav-n">{model.schemas.length}</span>
+                </a>
+              </li>
+            </ul>
+          </div>
+        </aside>
+
+        <div class="ar-main">
+          <div class="ar-toolbar">
+            <label class="ar-search-wrap">
+              <DockIcon name="search" />
+              <input
+                class="ar-search"
+                type="search"
+                id="ar-q"
+                placeholder="Filter by path, name or text"
+                aria-label="Filter endpoints"
+                autocomplete="off"
+              />
+              <kbd class="hd-kbd" aria-hidden="true">/</kbd>
+            </label>
+            <div class="ar-seg" role="group" aria-label="Method" id="ar-method">
+              <button type="button" data-v="" aria-pressed="true">all</button>
+              {
+                METHODS.filter((m) => model.methods[m] > 0).map((m) => (
+                  <button type="button" data-v={m} aria-pressed="false">
+                    {m}
+                  </button>
+                ))
+              }
+            </div>
+            <select class="ar-jump" id="ar-jump" aria-label="Jump to a group">
+              <option value="">Jump to…</option>
+              {
+                model.groups.map((g) => (
+                  <option value={`group-${g.id}`} data-nav-opt={g.id}>
+                    {g.title} ({g.ops.length})
+                  </option>
+                ))
+              }
+              <option value="schemas" data-nav-opt="schemas">
+                Schemas ({model.schemas.length})
+              </option>
+            </select>
+            <span class="ar-count" id="ar-count" aria-live="polite">{model.count} endpoints</span>
+            <button class="hd-btn hd-btn-s" type="button" id="ar-toggle">Expand all</button>
+          </div>
+
+          <p class="ar-vars">
+            Examples use
+            {
+              vars.map(([k, v]) => (
+                <span>
+                  <code>${k}</code> {v}
+                </span>
+              ))
+            }
+            {pathVars.length > 0 && <span class="ar-mu">· path parameters: {pathVars.join(", ")}</span>}
+            <a href={url("/reference/api/#authenticate")}>How to get a token</a>
+          </p>
+
+          {
+            model.groups.map((g) => (
+              <section class="ar-group" id={`group-${g.id}`} data-group={g.id} aria-labelledby={`group-${g.id}-h`}>
+                <h2 class="ar-group-h" id={`group-${g.id}-h`}>
+                  {g.title}
+                  <span class="ar-group-n">{g.ops.length}</span>
+                </h2>
+                <div class="l-card ar-ops">
+                  {g.ops.map((op) => (
+                    <details
+                      class="ar-op"
+                      id={op.anchor}
+                      data-method={op.method}
+                      data-search={search(op.method, op.path, op.title, op.id, op.description)}
+                    >
+                      <summary class="ar-op-sum">
+                        <span class={`ar-m ar-m-${op.method}`}>{op.method.toUpperCase()}</span>
+                        <code class="ar-path">
+                          {pathParts(op.path).map((p) => (p.param ? <span class="ar-path-p">{p.text}</span> : p.text))}
+                        </code>
+                        <span class="ar-op-title">{op.title}</span>
+                        {op.stream && <span class="ar-chip ar-chip-in">stream</span>}
+                        {op.deprecated && <span class="ar-chip ar-chip-wa">deprecated</span>}
+                        {op.notes.some((n) => n.blocked) && <span class="ar-chip ar-chip-er">not proxied</span>}
+                        <DockIcon name="down" class="ar-chev" />
+                      </summary>
+                      <div class="ar-op-body">
+                        <div class="ar-op-doc">
+                          <div class="ar-op-meta">
+                            <code class="ar-op-id">{op.id}</code>
+                            <a class="ar-anchor" href={`#${op.anchor}`} aria-label={`Link to ${op.title}`}>
+                              #
+                            </a>
+                          </div>
+                          {op.description && <p class="ar-op-desc">{op.description}</p>}
+                          {op.notes.map((n) => (
+                            <p class:list={["ar-note", { "ar-note-er": n.blocked }]}>
+                              {n.text}
+                              {n.link && (
+                                <a href={url(n.link.href)}>
+                                  {n.link.label}
+                                  <DockIcon name="arrow" />
+                                </a>
+                              )}
+                            </p>
+                          ))}
+
+                          {op.params.length > 0 && (
+                            <div class="ar-block">
+                              <h3 class="ar-block-h">Parameters</h3>
+                              <ul class="ar-fields">
+                                {op.params.map((p) => (
+                                  <li class="ar-field">
+                                    <div class="ar-field-head">
+                                      <code class="ar-name">{p.name}</code>
+                                      <TypeTag schema={p.schema} />
+                                      <span class="ar-chip">{p.in}</span>
+                                      {p.required && <span class="ar-req">required</span>}
+                                      {constraints(p.schema).map((c) => (
+                                        <span class="ar-chip">{c}</span>
+                                      ))}
+                                    </div>
+                                    {(p.description || p.schema.description) && (
+                                      <p class="ar-desc">{p.description || p.schema.description}</p>
+                                    )}
+                                    {enumValues(p.schema).length > 0 && (
+                                      <div class="ar-enum">
+                                        {enumValues(p.schema).map((v) => (
+                                          <code>{String(v)}</code>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
+                          {op.body && (
+                            <div class="ar-block">
+                              <h3 class="ar-block-h">
+                                Request body
+                                <span class="ar-ct">{op.body.contentType}</span>
+                                <TypeTag schema={op.body.schema} />
+                                {op.body.required && <span class="ar-req">required</span>}
+                              </h3>
+                              <SchemaView schema={op.body.schema} schemas={schemas} />
+                            </div>
+                          )}
+
+                          <div class="ar-block">
+                            <h3 class="ar-block-h">Responses</h3>
+                            <ul class="ar-replies">
+                              {op.replies.map((r) => {
+                                const resolved = resolve(r.schema, schemas)
+                                const expand =
+                                  !r.error &&
+                                  r.schema &&
+                                  (isExpandable(resolved) || isExpandable(resolve(r.schema.items, schemas)))
+                                return (
+                                  <li class="ar-reply">
+                                    <div class="ar-reply-head">
+                                      <span class:list={["ar-status", r.error ? "ar-status-er" : "ar-status-ok"]}>
+                                        {r.status}
+                                      </span>
+                                      <span>{r.description}</span>
+                                      {r.contentTypes.map((c) => (
+                                        <span class="ar-ct">{c}</span>
+                                      ))}
+                                      {r.schema && typeLabel(r.schema) !== "any" && <TypeTag schema={r.schema} />}
+                                      {r.schema &&
+                                        !r.schema.$ref &&
+                                        constraints(r.schema).map((c) => <span class="ar-chip">{c}</span>)}
+                                    </div>
+                                    {r.headers.length > 0 && (
+                                      <ul class="ar-headers">
+                                        {r.headers.map((h) => (
+                                          <li>
+                                            <code class="ar-name">{h.name}</code>
+                                            <TypeTag schema={h.schema} />
+                                            {h.description && <span class="ar-desc">{h.description}</span>}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                    {expand && r.schema && (
+                                      <details class="ar-sub">
+                                        <summary>Fields</summary>
+                                        <SchemaView schema={r.schema} schemas={schemas} />
+                                      </details>
+                                    )}
+                                  </li>
+                                )
+                              })}
+                            </ul>
+                          </div>
+                        </div>
+
+                        <div class="ar-op-side">
+                          <div class="l-code ar-code">
+                            <div class="l-code-head">
+                              <span class="l-mono">curl</span>
+                              <button class="hd-btn hd-btn-s" type="button" data-ar-copy data-label="Copy">
+                                Copy
+                              </button>
+                            </div>
+                            <pre>{op.curl}</pre>
+                          </div>
+                        </div>
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </section>
+            ))
+          }
+
+          <section class="ar-group" id="schemas" data-group="schemas" aria-labelledby="schemas-h">
+            <h2 class="ar-group-h" id="schemas-h">
+              Schemas
+              <span class="ar-group-n">{model.schemas.length}</span>
+            </h2>
+            <div class="l-card ar-ops">
+              {
+                model.schemas.map((s) => (
+                  <details class="ar-op ar-schema" id={s.anchor} data-search={search(s.name, s.schema.description ?? "")}>
+                    <summary class="ar-op-sum">
+                      <code class="ar-schema-name">{s.name}</code>
+                      <span class="ar-op-title">
+                        {s.schema.description
+                          ? firstSentence(s.schema.description)
+                          : fieldCount(s.name) > 0
+                            ? `${fieldCount(s.name)} fields`
+                            : typeLabel(s.schema)}
+                      </span>
+                      <DockIcon name="down" class="ar-chev" />
+                    </summary>
+                    <div class="ar-schema-body">
+                      {s.schema.description && <p class="ar-op-desc">{s.schema.description}</p>}
+                      <SchemaView schema={s.schema} schemas={schemas} depth={1} />
+                      {s.usedBy.length > 0 && (
+                        <p class="ar-used">
+                          <span class="ar-mu">Used by</span>
+                          {s.usedBy.map((op) => (
+                            <a href={`#${op.anchor}`}>
+                              <span class={`ar-m ar-m-xs ar-m-${op.method}`}>{op.method.toUpperCase()}</span>
+                              {op.path}
+                            </a>
+                          ))}
+                        </p>
+                      )}
+                    </div>
+                  </details>
+                ))
+              }
+            </div>
+          </section>
+
+          <p class="ar-empty" id="ar-empty" hidden>Nothing matches the filter.</p>
+        </div>
+      </section>
+    </main>
+
+    <Footer />
+    <Dock active="docs" />
+
+    <script>
+      const page = document.body
+      const q = document.getElementById("ar-q") as HTMLInputElement
+      const methodSeg = document.getElementById("ar-method") as HTMLElement
+      const count = document.getElementById("ar-count") as HTMLElement
+      const empty = document.getElementById("ar-empty") as HTMLElement
+      const toggle = document.getElementById("ar-toggle") as HTMLButtonElement
+      const jump = document.getElementById("ar-jump") as HTMLSelectElement
+      const toolbar = document.querySelector<HTMLElement>(".ar-toolbar")
+      const groups = [...document.querySelectorAll<HTMLElement>(".ar-group")]
+      const ops = [...document.querySelectorAll<HTMLDetailsElement>(".ar-op")]
+      let method = ""
+      let expanded = false
+
+      function apply() {
+        const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean)
+        let shown = 0
+        for (const group of groups) {
+          let visible = 0
+          for (const op of group.querySelectorAll<HTMLDetailsElement>(".ar-op")) {
+            const isSchema = op.classList.contains("ar-schema")
+            const text = op.dataset.search ?? ""
+            const ok =
+              terms.every((t) => text.includes(t)) && (isSchema ? !method : !method || op.dataset.method === method)
+            op.hidden = !ok
+            if (ok) {
+              visible++
+              if (!isSchema) shown++
+            }
+          }
+          group.hidden = visible === 0
+          const id = group.dataset.group
+          const nav = document.querySelector<HTMLElement>(`[data-nav="${id}"]`)
+          if (nav) nav.hidden = visible === 0
+          const opt = jump.querySelector<HTMLOptionElement>(`[data-nav-opt="${id}"]`)
+          if (opt) opt.hidden = visible === 0
+        }
+        count.textContent = `${shown} endpoint${shown === 1 ? "" : "s"}`
+        empty.hidden = groups.some((g) => !g.hidden)
+      }
+
+      q.addEventListener("input", apply)
+      methodSeg.addEventListener("click", (ev) => {
+        const b = (ev.target as Element).closest("button")
+        if (!b) return
+        for (const x of methodSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b))
+        method = b.dataset.v ?? ""
+        apply()
+      })
+
+      toggle.addEventListener("click", () => {
+        expanded = !expanded
+        toggle.textContent = expanded ? "Collapse all" : "Expand all"
+        for (const op of ops) if (!op.classList.contains("ar-schema")) op.open = expanded
+      })
+
+      jump.addEventListener("change", () => {
+        if (jump.value) location.hash = jump.value
+        jump.value = ""
+      })
+
+      addEventListener("keydown", (ev) => {
+        if (ev.key !== "/" || ev.metaKey || ev.ctrlKey || ev.altKey) return
+        const t = ev.target as HTMLElement | null
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+        ev.preventDefault()
+        q.focus()
+      })
+
+      if (toolbar) {
+        new ResizeObserver(() => {
+          const sticky = getComputedStyle(toolbar).position === "sticky"
+          page.style.setProperty("--ar-tb", `${sticky ? toolbar.offsetHeight : 0}px`)
+        }).observe(toolbar)
+      }
+
+      function reveal() {
+        const id = decodeURIComponent(location.hash.slice(1))
+        if (!id) return
+        const el = document.getElementById(id)
+        if (!el) return
+        if (el.closest("[hidden]")) {
+          q.value = ""
+          method = ""
+          for (const x of methodSeg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(!x.dataset.v))
+          apply()
+        }
+        for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true
+        requestAnimationFrame(() => el.scrollIntoView({ block: "start" }))
+      }
+      addEventListener("hashchange", reveal)
+      reveal()
+
+      const timers = new WeakMap<HTMLButtonElement, number>()
+      document.addEventListener("click", async (ev) => {
+        const b = (ev.target as Element).closest<HTMLButtonElement>("[data-ar-copy]")
+        if (!b) return
+        const pre = b.closest(".l-code")?.querySelector("pre")
+        if (!pre) return
+        try {
+          await navigator.clipboard.writeText(pre.textContent ?? "")
+          b.textContent = "Copied"
+        } catch {
+          getSelection()?.selectAllChildren(pre)
+          b.textContent = "Selected"
+        }
+        clearTimeout(timers.get(b))
+        timers.set(
+          b,
+          window.setTimeout(() => {
+            b.textContent = b.dataset.label ?? "Copy"
+          }, 1400),
+        )
+      })
+
+      const navLinks = new Map(
+        [...document.querySelectorAll<HTMLElement>("[data-nav]")].map((li) => [li.dataset.nav, li.querySelector("a")]),
+      )
+      const spy = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (!e.isIntersecting) continue
+            const id = (e.target as HTMLElement).dataset.group
+            for (const [key, a] of navLinks) {
+              if (key === id) a?.setAttribute("aria-current", "true")
+              else a?.removeAttribute("aria-current")
+            }
+          }
+        },
+        { rootMargin: "-20% 0px -70% 0px" },
+      )
+      for (const g of groups) spy.observe(g)
+    </script>
+  </body>
+</html>

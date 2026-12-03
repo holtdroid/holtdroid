@@ -89,7 +89,7 @@ export default defineConfig({
 						"- Builds come from sources: folders or S3 buckets that sync jobs fill from Slack, S3, GitHub releases, Chromium and browser release archives, plus uploads. Prebuilt Chromium & Android WebView APKs (milestones 83+) are catalogued at https://holtdroid.dev/chromium-builds/.",
 						"- Not a cloud service: there is no hosted instance to sign up for; you install it on your own machine or cluster. No iOS.",
 						"- Sign-in: none, anonymous, a shared password, OIDC, a forward-auth header, or users with passkeys.",
-						"- Source code: https://github.com/holtdroid/holtdroid. The portal's HTTP API is described by OpenAPI at `/api/docs` on every installation.",
+						"- Source code: https://github.com/holtdroid/holtdroid. The portal's HTTP API is described by OpenAPI at `/api/docs` on every installation and rendered at https://holtdroid.dev/api/ (portal) and https://holtdroid.dev/api/agent/ (device agent).",
 						"",
 						"Pages of the documentation, each with what it covers:",
 						"",
