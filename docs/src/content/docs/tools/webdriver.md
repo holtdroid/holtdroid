@@ -562,6 +562,75 @@ If a test also needs to verify native API calls made before opening the WebView,
 start the session with `"inspectHttps": true` in `holtdroid:options` and query
 `GET /s/{provider}/{id}/v1/mitm/flows`.
 
+## Moving from BrowserStack, Moon or Selenoid
+
+Suites written for BrowserStack App Automate / Automate, Moon or Selenoid
+run on Holtdroid's Android devices with their capabilities as they are:
+change the hub URL and the credentials, keep the rest. Holtdroid reads the
+vendor options below and ignores the ones it has no use for (`local`,
+`projectName`, `appiumVersion`, `enableVNC`, `screenResolution`, …).
+`holtdroid:options` wins wherever both set the same thing.
+
+```java
+// was: https://USER:KEY@hub-cloud.browserstack.com/wd/hub
+var hub = new URL("https://ci:" + System.getenv("HOLTDROID_TOKEN") + "@android.example.com/wd/hub");
+```
+
+The access token is the password of HTTP Basic, as BrowserStack's key is.
+Credentials in `bstack:options.userName` / `accessKey` aren't read: put
+them in the hub URL or the client config. The BrowserStack SDK
+(`browserstack.yml`) always sends tests to BrowserStack, so take it out and
+create the driver with `RemoteWebDriver` or `AndroidDriver` yourself.
+
+| Capability                                                    | On Holtdroid                                                                                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `bstack:options.buildName`, `sessionName`                     | `name` (`build · session`): the audit log and the recording's first marker                                                       |
+| `bstack:options.video`                                        | `record`                                                                                                                         |
+| `bstack:options.geoLocation` (`DE`)                           | `location`, when a provider has a VPN location with that ID (`de`); otherwise the default one                                    |
+| `bstack:options.gpsLocation` (`52.52,13.40`)                  | `device.geo`                                                                                                                     |
+| `bstack:options.timezone` (`New_York` or `America/New_York`)  | `device.timeZone`                                                                                                                |
+| `bstack:options.deviceOrientation: landscape`                 | `device.rotation: 1`                                                                                                             |
+| `bstack:options.networkLogs`                                  | `inspectHttps`: the session's [MITM](/session-tools/mitm/) proxy decrypts HTTPS                                                  |
+| `bstack:options.osVersion`, `appium:platformVersion` (`14.0`) | `android` (`14`), when a provider runs it                                                                                        |
+| `bstack:options.deviceName`, `appium:deviceName`              | `screen`: the real device's screen whose model the name contains (`Samsung Galaxy S23` → Galaxy S23); a generic screen otherwise |
+| `appium:app` (`bs://…`, a `custom_id` or `user/custom_id`)    | the upload with that id, `target: native`                                                                                        |
+| `moon:options` / `selenoid:options`: `name`, `enableVideo`    | `name`, `record`                                                                                                                 |
+| `moon:options` / `selenoid:options`: `timeZone`               | `device.timeZone`                                                                                                                |
+| `moon:options` / `selenoid:options`: `hosts` (`name:IPv4`)    | `dns` rewrites                                                                                                                   |
+| `platformName` other than `Android`                           | `session not created`: Holtdroid runs Android only                                                                               |
+
+### Uploading the app
+
+BrowserStack's upload API is at `/wd/app-automate/` with the same token, so
+CI scripts only change the host:
+
+```sh
+# was: https://api-cloud.browserstack.com/app-automate/upload
+curl -u "ci:$HOLTDROID_TOKEN" -F "file=@app-release.apk" -F "custom_id=ShopApp" \
+  https://android.example.com/wd/app-automate/upload
+# {"app_url":"bs://…","custom_id":"ShopApp","shareable_id":"ci/ShopApp"}
+```
+
+- `appium:app` takes the `app_url`, the `custom_id` (the newest upload with
+  it) or the `shareable_id`.
+- `GET /wd/app-automate/recent_apps` lists your uploads, newest first;
+  `/recent_apps/{custom_id}` only those with the id.
+- Uploads are private to the uploader and temporary, like other
+  [uploads](/sources/overview/#uploads). `url` instead of `file` isn't supported.
+
+### Test status and annotations
+
+`executeScript` with `browserstack_executor:` works for the commands a test
+sends about itself:
+
+| Action              | On Holtdroid                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `setSessionStatus`  | a `pass` or `fail` marker on the recording with the `reason`                                                               |
+| `annotate`          | a `note` marker with the `data`                                                                                            |
+| `getSessionDetails` | a JSON string with `hashed_id`, `browser_url` (the session in the portal) and, when recorded, `video_url` and `public_url` |
+
+Other actions answer `unsupported operation`.
+
 ## Errors
 
 | What you see                                            | Why                                                                                                       |

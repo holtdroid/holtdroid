@@ -560,6 +560,77 @@ Holtdroid.switchContext(sessionId, "NATIVE_APP");
 открытия WebView, включите `"inspectHttps": true` в `holtdroid:options` и читайте
 `GET /s/{provider}/{id}/v1/mitm/flows`.
 
+## Переход с BrowserStack, Moon или Selenoid
+
+Наборы тестов, написанные под BrowserStack App Automate / Automate, Moon
+или Selenoid, запускаются на Android-устройствах Holtdroid с теми же
+capabilities: меняются только адрес hub и учётные данные. Holtdroid читает
+перечисленные ниже опции вендоров и молча пропускает те, что ему не нужны
+(`local`, `projectName`, `appiumVersion`, `enableVNC`, `screenResolution`, …).
+Если одно и то же задано и там, и в `holtdroid:options`, побеждает
+`holtdroid:options`.
+
+```java
+// было: https://USER:KEY@hub-cloud.browserstack.com/wd/hub
+var hub = new URL("https://ci:" + System.getenv("HOLTDROID_TOKEN") + "@android.example.com/wd/hub");
+```
+
+Токен доступа — это пароль HTTP Basic, как ключ у BrowserStack. Учётные
+данные в `bstack:options.userName` / `accessKey` не читаются: передайте их
+в адресе hub или в настройках клиента. BrowserStack SDK
+(`browserstack.yml`) всегда отправляет тесты в BrowserStack, поэтому его
+нужно убрать и создавать драйвер через `RemoteWebDriver` или
+`AndroidDriver`.
+
+| Capability                                                    | В Holtdroid                                                                                                                 |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `bstack:options.buildName`, `sessionName`                     | `name` (`build · session`): журнал аудита и первый маркер записи                                                            |
+| `bstack:options.video`                                        | `record`                                                                                                                    |
+| `bstack:options.geoLocation` (`DE`)                           | `location`, если у провайдера есть VPN-локация с таким ID (`de`); иначе локация по умолчанию                                |
+| `bstack:options.gpsLocation` (`52.52,13.40`)                  | `device.geo`                                                                                                                |
+| `bstack:options.timezone` (`New_York` или `America/New_York`) | `device.timeZone`                                                                                                           |
+| `bstack:options.deviceOrientation: landscape`                 | `device.rotation: 1`                                                                                                        |
+| `bstack:options.networkLogs`                                  | `inspectHttps`: [MITM](/session-tools/mitm/)-прокси сессии расшифровывает HTTPS                                             |
+| `bstack:options.osVersion`, `appium:platformVersion` (`14.0`) | `android` (`14`), если провайдер его запускает                                                                              |
+| `bstack:options.deviceName`, `appium:deviceName`              | `screen`: экран реального устройства, модель которого есть в имени (`Samsung Galaxy S23` → Galaxy S23); иначе обычный экран |
+| `appium:app` (`bs://…`, `custom_id` или `user/custom_id`)     | загрузка с этим id, `target: native`                                                                                        |
+| `moon:options` / `selenoid:options`: `name`, `enableVideo`    | `name`, `record`                                                                                                            |
+| `moon:options` / `selenoid:options`: `timeZone`               | `device.timeZone`                                                                                                           |
+| `moon:options` / `selenoid:options`: `hosts` (`name:IPv4`)    | правила подмены `dns`                                                                                                       |
+| `platformName` не `Android`                                   | `session not created`: Holtdroid запускает только Android                                                                   |
+
+### Загрузка приложения
+
+API загрузки BrowserStack доступен по `/wd/app-automate/` с тем же токеном,
+так что в CI-скриптах меняется только хост:
+
+```sh
+# было: https://api-cloud.browserstack.com/app-automate/upload
+curl -u "ci:$HOLTDROID_TOKEN" -F "file=@app-release.apk" -F "custom_id=ShopApp" \
+  https://android.example.com/wd/app-automate/upload
+# {"app_url":"bs://…","custom_id":"ShopApp","shareable_id":"ci/ShopApp"}
+```
+
+- `appium:app` принимает `app_url`, `custom_id` (берётся самая свежая
+  загрузка с ним) или `shareable_id`.
+- `GET /wd/app-automate/recent_apps` — ваши загрузки, новые первыми;
+  `/recent_apps/{custom_id}` — только с этим id.
+- Загрузки приватны для загрузившего и временные, как остальные
+  [загрузки](/sources/overview/#uploads). `url` вместо `file` не поддерживается.
+
+### Статус теста и аннотации
+
+`executeScript` с `browserstack_executor:` работает для команд, которыми тест
+сообщает о себе:
+
+| Action              | В Holtdroid                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `setSessionStatus`  | маркер `pass` или `fail` на записи с `reason`                                                               |
+| `annotate`          | маркер `note` с `data`                                                                                      |
+| `getSessionDetails` | JSON-строка с `hashed_id`, `browser_url` (сессия в портале) и, если идёт запись, `video_url` и `public_url` |
+
+Остальные action отвечают `unsupported operation`.
+
 ## Ошибки
 
 | Что видно                                               | Почему                                                                                     |

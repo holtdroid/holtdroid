@@ -557,6 +557,76 @@ Holtdroid.switchContext(sessionId, "NATIVE_APP");
 відкриття WebView, увімкніть `"inspectHttps": true` в `holtdroid:options` та читайте
 `GET /s/{provider}/{id}/v1/mitm/flows`.
 
+## Перехід із BrowserStack, Moon або Selenoid
+
+Набори тестів, написані під BrowserStack App Automate / Automate, Moon або
+Selenoid, запускаються на Android-пристроях Holtdroid з тими самими
+capabilities: змінюються лише адреса hub і облікові дані. Holtdroid читає
+наведені нижче опції вендорів і мовчки пропускає ті, що йому не потрібні
+(`local`, `projectName`, `appiumVersion`, `enableVNC`, `screenResolution`, …).
+Якщо те саме задано і там, і в `holtdroid:options`, перемагає
+`holtdroid:options`.
+
+```java
+// було: https://USER:KEY@hub-cloud.browserstack.com/wd/hub
+var hub = new URL("https://ci:" + System.getenv("HOLTDROID_TOKEN") + "@android.example.com/wd/hub");
+```
+
+Токен доступу — це пароль HTTP Basic, як ключ у BrowserStack. Облікові дані
+в `bstack:options.userName` / `accessKey` не читаються: передайте їх в
+адресі hub або в налаштуваннях клієнта. BrowserStack SDK
+(`browserstack.yml`) завжди надсилає тести в BrowserStack, тож його треба
+прибрати й створювати драйвер через `RemoteWebDriver` або `AndroidDriver`.
+
+| Capability                                                    | У Holtdroid                                                                                                            |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `bstack:options.buildName`, `sessionName`                     | `name` (`build · session`): журнал аудиту і перший маркер запису                                                       |
+| `bstack:options.video`                                        | `record`                                                                                                               |
+| `bstack:options.geoLocation` (`DE`)                           | `location`, якщо в провайдера є VPN-локація з таким ID (`de`); інакше локація за замовчуванням                         |
+| `bstack:options.gpsLocation` (`52.52,13.40`)                  | `device.geo`                                                                                                           |
+| `bstack:options.timezone` (`New_York` або `America/New_York`) | `device.timeZone`                                                                                                      |
+| `bstack:options.deviceOrientation: landscape`                 | `device.rotation: 1`                                                                                                   |
+| `bstack:options.networkLogs`                                  | `inspectHttps`: [MITM](/session-tools/mitm/)-проксі сесії розшифровує HTTPS                                            |
+| `bstack:options.osVersion`, `appium:platformVersion` (`14.0`) | `android` (`14`), якщо провайдер його запускає                                                                         |
+| `bstack:options.deviceName`, `appium:deviceName`              | `screen`: екран реального пристрою, модель якого є в назві (`Samsung Galaxy S23` → Galaxy S23); інакше звичайний екран |
+| `appium:app` (`bs://…`, `custom_id` або `user/custom_id`)     | завантаження з цим id, `target: native`                                                                                |
+| `moon:options` / `selenoid:options`: `name`, `enableVideo`    | `name`, `record`                                                                                                       |
+| `moon:options` / `selenoid:options`: `timeZone`               | `device.timeZone`                                                                                                      |
+| `moon:options` / `selenoid:options`: `hosts` (`name:IPv4`)    | правила підміни `dns`                                                                                                  |
+| `platformName` не `Android`                                   | `session not created`: Holtdroid запускає лише Android                                                                 |
+
+### Завантаження застосунку
+
+API завантаження BrowserStack доступний за `/wd/app-automate/` з тим самим
+токеном, тож у CI-скриптах змінюється лише хост:
+
+```sh
+# було: https://api-cloud.browserstack.com/app-automate/upload
+curl -u "ci:$HOLTDROID_TOKEN" -F "file=@app-release.apk" -F "custom_id=ShopApp" \
+  https://android.example.com/wd/app-automate/upload
+# {"app_url":"bs://…","custom_id":"ShopApp","shareable_id":"ci/ShopApp"}
+```
+
+- `appium:app` приймає `app_url`, `custom_id` (береться найсвіжіше
+  завантаження з ним) або `shareable_id`.
+- `GET /wd/app-automate/recent_apps` — ваші завантаження, нові першими;
+  `/recent_apps/{custom_id}` — лише з цим id.
+- Завантаження приватні для того, хто завантажив, і тимчасові, як інші
+  [завантаження](/sources/overview/#uploads). `url` замість `file` не підтримується.
+
+### Статус тесту й анотації
+
+`executeScript` з `browserstack_executor:` працює для команд, якими тест
+повідомляє про себе:
+
+| Action              | У Holtdroid                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `setSessionStatus`  | маркер `pass` або `fail` на записі з `reason`                                                           |
+| `annotate`          | маркер `note` з `data`                                                                                  |
+| `getSessionDetails` | JSON-рядок з `hashed_id`, `browser_url` (сесія в порталі) і, якщо йде запис, `video_url` і `public_url` |
+
+Інші action відповідають `unsupported operation`.
+
 ## Помилки
 
 | Що видно                                                | Чому                                                                                         |

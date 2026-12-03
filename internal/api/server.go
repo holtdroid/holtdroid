@@ -410,6 +410,9 @@ func (s *Server) Handler() http.Handler {
 				writeWDError(w, wdErr(http.StatusNotFound, "unknown command", "the WebDriver gateway is off (webdriver.enabled)"))
 				return
 			}
+			if p == appAutomatePrefix+"/upload" {
+				r.Body = http.MaxBytesReader(w, r.Body, int64(s.cfg.Uploads.MaxSize)+1<<20)
+			}
 			protected.ServeHTTP(w, r)
 		default:
 			mux.ServeHTTP(w, r)

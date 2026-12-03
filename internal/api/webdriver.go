@@ -95,6 +95,7 @@ func (s *Server) registerWebDriver(mux *http.ServeMux) {
 		writeWD(w, http.StatusOK, map[string]any{"ready": true, "message": "Holtdroid WebDriver gateway"})
 	})
 	mux.HandleFunc("POST "+wdPrefix+"/session", s.newWebDriverSession)
+	s.registerAppAutomate(mux)
 	mux.HandleFunc(wdPrefix+"/session/{sid}", s.webDriverCommand)
 	mux.HandleFunc(wdPrefix+"/session/{sid}/{rest...}", s.webDriverCommand)
 	mux.HandleFunc(wdPrefix+"/", func(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +196,11 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		writeWDError(w, err)
 		return
 	}
-	var opts wdOptions
+	opts, hints, err := vendorOptions(caps)
+	if err != nil {
+		writeWDError(w, err)
+		return
+	}
 	if o, ok := caps["holtdroid:options"]; ok {
 		b, _ := json.Marshal(o)
 		if err := json.Unmarshal(b, &opts); err != nil {
@@ -204,6 +209,18 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	delete(caps, "holtdroid:options")
+	for _, k := range vendorCaps {
+		delete(caps, k)
+	}
+	if hints.app != "" && opts.Source == "" && opts.Artifact == "" {
+		if opts.Source, opts.Artifact, err = s.vendorApp(r.Context(), hints.app); err != nil {
+			writeWDError(w, err)
+			return
+		}
+		if opts.Target == "" {
+			opts.Target = string(contract.WebDriverNative)
+		}
+	}
 	target := resolveWebDriverTarget(opts, caps)
 	if !slices.Contains([]contract.WebDriverTarget{contract.WebDriverChrome, contract.WebDriverWebView, contract.WebDriverApp, contract.WebDriverNative}, target) {
 		writeWDError(w, wdErr(http.StatusBadRequest, "invalid argument", "holtdroid:options.target %q: chrome, webview, app or native", target))
@@ -214,7 +231,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 			writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "browserName %q: native sessions drive an app, not a browser", name))
 			return
 		}
-		if name != "chrome" {
+		if !strings.EqualFold(name, "chrome") {
 			writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "browserName %q: Holtdroid runs chrome", name))
 			return
 		}
@@ -228,6 +245,7 @@ func (s *Server) newWebDriverSession(w http.ResponseWriter, r *http.Request) {
 		writeWDError(w, wdErr(http.StatusInternalServerError, "session not created", "no provider runs WebDriver sessions"))
 		return
 	}
+	s.applyVendorHints(ctx, &opts, hints, providers)
 	var src, id string
 	switch target {
 	case contract.WebDriverChrome:
@@ -514,6 +532,21 @@ func truncateRunes(s string, n int) string {
 	return s
 }
 
+// addTestMarker pins a marker of a kind from markerKinds on the session's
+// recording.
+func (s *Server) addTestMarker(ctx context.Context, id wdID, kind, label string) (SessionMarker, error) {
+	return s.addMarker(ctx, id, label, markerKinds[kind])
+}
+
+func (s *Server) addMarker(ctx context.Context, id wdID, label, icon string) (SessionMarker, error) {
+	in := &sessionMarkerInput{Provider: id.provider, ID: id.id}
+	in.Body.Label, in.Body.Icon = truncateRunes(label, 120), icon
+	ev := audit.Event{Action: audit.RecordingMarker, Provider: id.provider, Session: id.id}
+	m, err := s.addSessionMarker(ctx, in, &ev)
+	s.emitResult(ctx, ev, err)
+	return m, err
+}
+
 // WebDriverMarker is a pinned marker with links that open the recording at
 // it: the portal's page and, once the recording is shared, the public one.
 type WebDriverMarker struct {
@@ -669,11 +702,7 @@ func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id w
 			writeJSONError(w, http.StatusBadRequest, "kind must be start, pass, fail, skip, end or note")
 			return
 		}
-		in := &sessionMarkerInput{Provider: id.provider, ID: id.id}
-		in.Body.Label, in.Body.Icon = truncateRunes(body.Label, 120), cmp.Or(body.Icon, icon)
-		ev := audit.Event{Action: audit.RecordingMarker, Provider: id.provider, Session: id.id}
-		m, err := s.addSessionMarker(r.Context(), in, &ev)
-		s.emitResult(r.Context(), ev, err)
+		m, err := s.addMarker(r.Context(), id, body.Label, cmp.Or(body.Icon, icon))
 		if err != nil {
 			writeJSONError(w, httpStatus(err), err.Error())
 			return
@@ -807,6 +836,9 @@ func (s *Server) webDriverCommand(w http.ResponseWriter, r *http.Request) {
 	rest := r.PathValue("rest")
 	if name, ok := strings.CutPrefix(rest, "holtdroid/"); ok {
 		s.webDriverExtension(w, r, id, p, name)
+		return
+	}
+	if s.browserStackExecutor(w, r, id, rest) {
 		return
 	}
 	if rest == "" && r.Method == http.MethodDelete {

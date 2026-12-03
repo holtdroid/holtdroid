@@ -442,57 +442,66 @@ func (s *Server) enqueueWarm(name string, a source.Artifact, keepAPK bool) {
 }
 
 func (s *Server) upload(ctx context.Context, in *uploadInput) (ArtifactView, error) {
-	name := s.cfg.UploadSource()
-	if name == "" {
-		return ArtifactView{}, errUploadsDisabled
-	}
-	src, err := s.source(name)
+	form := in.RawBody.Data()
+	defer form.File.Close()
+	name, a, err := s.storeUpload(ctx, form.File, form.File.Filename, form.File.Size, source.Meta{
+		Title:      strings.TrimSpace(form.Title),
+		Note:       strings.TrimSpace(form.Note),
+		Changelog:  strings.TrimSpace(form.Changelog),
+		Visibility: source.Visibility(cmp.Or(form.Visibility, string(source.Public))),
+		Temporary:  form.Temporary != "false",
+	})
 	if err != nil {
 		return ArtifactView{}, err
 	}
-	form := in.RawBody.Data()
-	defer form.File.Close()
-	if form.File.Size > int64(s.cfg.Uploads.MaxSize) {
-		return ArtifactView{}, huma.Error413RequestEntityTooLarge(fmt.Sprintf("the APK is larger than %d bytes", s.cfg.Uploads.MaxSize))
+	return s.artifactView(ctx, name, a), nil
+}
+
+// storeUpload checks an uploaded APK and puts it into the upload source with
+// the caller as its owner.
+func (s *Server) storeUpload(ctx context.Context, file io.Reader, filename string, size int64, sidecar source.Meta) (string, source.Artifact, error) {
+	name := s.cfg.UploadSource()
+	if name == "" {
+		return "", source.Artifact{}, errUploadsDisabled
+	}
+	src, err := s.source(name)
+	if err != nil {
+		return "", source.Artifact{}, err
+	}
+	if size > int64(s.cfg.Uploads.MaxSize) {
+		return "", source.Artifact{}, huma.Error413RequestEntityTooLarge(fmt.Sprintf("the APK is larger than %d bytes", s.cfg.Uploads.MaxSize))
 	}
 
 	tmp, err := os.CreateTemp("", "holtdroid-upload-*.apk")
 	if err != nil {
-		return ArtifactView{}, err
+		return "", source.Artifact{}, err
 	}
 	defer os.Remove(tmp.Name())
-	size, err := io.Copy(tmp, form.File)
+	size, err = io.Copy(tmp, file)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return ArtifactView{}, err
+		return "", source.Artifact{}, err
 	}
 	meta, icon, err := apk.Parse(tmp.Name())
 	if err != nil {
-		return ArtifactView{}, fmt.Errorf("%w: not a valid APK: %w", contract.ErrInvalid, err)
+		return "", source.Artifact{}, fmt.Errorf("%w: not a valid APK: %w", contract.ErrInvalid, err)
 	}
 
 	who, _ := auth.FromContext(ctx)
-	sidecar := source.Meta{
-		Title:      strings.TrimSpace(form.Title),
-		Note:       strings.TrimSpace(form.Note),
-		Changelog:  strings.TrimSpace(form.Changelog),
-		UploadedBy: cmp.Or(who.Name, who.User),
-		UploadedAt: s.now().UTC(),
-		Origin:     "upload",
-		Owner:      who.User,
-		Visibility: source.Visibility(cmp.Or(form.Visibility, string(source.Public))),
-		Temporary:  form.Temporary != "false",
-	}
+	sidecar.UploadedBy = cmp.Or(who.Name, who.User)
+	sidecar.UploadedAt = s.now().UTC()
+	sidecar.Origin = "upload"
+	sidecar.Owner = who.User
 	f, err := os.Open(tmp.Name())
 	if err != nil {
-		return ArtifactView{}, err
+		return "", source.Artifact{}, err
 	}
 	defer f.Close()
-	a, err := src.Put(ctx, path.Join(s.cfg.Uploads.Prefix, randomHex(6), uploadName(form.File.Filename)), f, size, sidecar)
+	a, err := src.Put(ctx, path.Join(s.cfg.Uploads.Prefix, randomHex(6), uploadName(filename)), f, size, sidecar)
 	if err != nil {
-		return ArtifactView{}, err
+		return "", source.Artifact{}, err
 	}
 	if _, err := s.cache.put(ctx, name, a, tmp.Name(), meta, icon, true); err != nil {
 		s.log.Warn("could not cache uploaded APK", "source", name, "artifact", a.ID, "err", err)
@@ -501,7 +510,7 @@ func (s *Server) upload(ctx context.Context, in *uploadInput) (ArtifactView, err
 		"package": meta.Package, "version": meta.VersionName, "visibility": string(sidecar.Visibility), "temporary": strconv.FormatBool(sidecar.Temporary),
 	}})
 	s.refreshSource(ctx, name)
-	return s.artifactView(ctx, name, a), nil
+	return name, a, nil
 }
 
 func uploadName(name string) string {

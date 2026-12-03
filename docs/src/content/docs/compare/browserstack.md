@@ -41,6 +41,14 @@ phones you already own.
 - **Predictable team cost:** every QA engineer, developer and support engineer
   can open sessions concurrently without per-seat licensing.
 
+## Moving Android suites over
+
+Android tests written for BrowserStack keep their capabilities: Holtdroid
+reads `bstack:options`, takes `appium:app` with `bs://` ids and custom ids,
+offers the same app upload API and answers `browserstack_executor` status
+and annotation commands. Change the hub URL and the credentials; see
+[Moving from BrowserStack, Moon or Selenoid](/tools/webdriver/#moving-from-browserstack-moon-or-selenoid).
+
 ## When a commercial cloud is the better fit
 
 - You need **iOS** testing alongside Android.

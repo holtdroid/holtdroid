@@ -176,6 +176,28 @@ The response carries chromedriver's capabilities plus `se:cdp`,
 `holtdroid:session` (`{provider, id, url}`, `url` being the session page
 with the live screen) and `holtdroid:recording`.
 
+### BrowserStack, Moon and Selenoid capabilities (decision #212)
+
+`vendorOptions` (`internal/api/webdriver_compat.go`) reads `bstack:options`,
+`moon:options`, `selenoid:options`, `appium:app`, `appium:platformVersion`
+and `appium:deviceName` into `wdOptions` before `holtdroid:options` is
+decoded over them, then drops them from what the agent gets. Choices that
+depend on a provider (a `geoLocation` country, an Android version, a
+device's screen) are hints: `applyVendorHints` takes them only when a
+WebDriver provider offers them, so an unknown device or country leaves the
+default instead of failing. `platformName` other than Android fails.
+
+`appium:app` names an upload: `bs://<encoded artifact id>`, a `custom_id`
+(tag `customId` in the sidecar, the caller's newest) or `owner/custom_id`.
+`POST /wd/app-automate/upload` (multipart `file`, `custom_id`) stores a
+private temporary upload and answers BrowserStack's
+`{app_url, custom_id, shareable_id}`; `GET /wd/app-automate/recent_apps[/{custom_id}]`
+lists them. Both sit under `/wd/`, so a `webdriver` token reaches them and
+nothing about them lives in memory. `executeScript` with
+`browserstack_executor:` is answered by the api: `setSessionStatus` and
+`annotate` pin markers, `getSessionDetails` returns links, anything else is
+`unsupported operation`.
+
 ## DevTools (`se:cdp`)
 
 Selenium connects to `se:cdp` itself and sends no headers there, so the api

@@ -6531,3 +6531,30 @@ docs for renamed keys; integrations against the HTTP APIs or the contracts
 may need updates between releases. A real stability promise (versioned
 contracts, a deprecation window) is a later decision, once they settle.
 
+### #212 — The WebDriver gateway speaks BrowserStack's, Moon's and Selenoid's capabilities
+
+**Context.** Teams that would move to Holtdroid run their Android suites on
+BrowserStack App Automate, Moon or Selenoid. The protocol is the same W3C
+WebDriver / Appium that `/wd/hub` already speaks; what breaks is the vendor
+capabilities (`bstack:options`, `moon:options`, `selenoid:options`), apps
+named `bs://…` after BrowserStack's upload API, and `browserstack_executor`
+scripts that report a test's status.
+
+**Decision.** The api translates them instead of asking suites to rewrite:
+vendor options map onto `holtdroid:options` (which wins when both set
+something), provider-dependent choices (country, Android version, device
+screen) apply only when a provider offers them, unsupported options are
+ignored, and non-Android platforms fail. BrowserStack's upload API is
+served under `/wd/app-automate/` with the `webdriver` token; `bs://` ids are
+encoded artifact ids and custom ids are a sidecar tag, so nothing is kept
+in memory. `browserstack_executor` status and annotations become recording
+markers. Credentials inside capabilities are not read: commands after the
+first carry no session secret, and a session id alone must not authorise
+them. The BrowserStack SDK can't be pointed elsewhere, so it is out of
+scope; uploads by `url` are left out for now (the api would fetch arbitrary
+URLs).
+
+**Consequences.** An Android suite moves by changing its hub URL and
+credentials and dropping the SDK where it uses one. iOS, desktop browsers
+and BrowserStack Local remain differences, documented on the compare page.
+
