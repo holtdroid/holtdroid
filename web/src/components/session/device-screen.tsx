@@ -1,9 +1,10 @@
+import { type LiveScreen, useDeviceScreen } from "@holtdroid/device-screen"
 import { type CSSProperties, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { type Display, type Screen } from "@/api/client"
 import type { AdbSession } from "@/components/session/adb-session"
 import { CutoutOverlay } from "@/components/session/cutout-overlay"
-import { displayURL, type LiveScreen, useDecodableCodecs } from "@/components/session/live-screen"
+import { useDecodableCodecs } from "@/components/session/live-screen"
 import { AppClosed, AppCrashed, Connecting, Locked, Reconnecting, ScreenOff } from "@/components/session/screen-states"
 import { useSessionBase } from "@/components/session/session-context"
 import { StageToolbar, toolSize } from "@/components/session/stage-toolbar"
@@ -12,12 +13,9 @@ import { useVibrationAlerts } from "@/components/session/vibration-alerts"
 import { useEventSource } from "@/hooks/use-event-source"
 import { screenDp } from "@/lib/cutout"
 import type { Crash } from "@/lib/logcat"
-import { openScreen, screenSupported, UnsupportedCodecError } from "@/lib/scrcpy"
 import { setScreenPrefs, useScreenPrefs } from "@/lib/screen-prefs"
 import { pickCodec, streamSettings } from "@/lib/stream-settings"
 import { cn } from "@/lib/utils"
-
-type Status = "connecting" | "live" | "retrying"
 
 const gap = 12
 const bezel = 10
@@ -67,8 +65,6 @@ export function DeviceScreen({
   const ctxBase = useSessionBase(provider, id)
   const base = agentBase ?? ctxBase
   const isReadOnly = readOnly
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const supported = screenSupported()
   const prefs = useScreenPrefs()
   const codecs = useDecodableCodecs()
   const { bitRate } = prefs
@@ -77,19 +73,29 @@ export function DeviceScreen({
   const restart = useRestartApp(provider, id)
   useVibrationAlerts(provider, id)
   const { maxSize, maxFps } = streamSettings(prefs, `${provider}/${id}`, device.data)
-  const ready = !device.isPending
   const codec = pickCodec(prefs.codec, codecs)
-  const stream = `${base}/${codec}/${maxSize}/${maxFps}/${bitRate}/${isReadOnly ? "ro" : "rw"}`
-  const [state, setState] = useState<{ stream: string; status: Status; since: number; framed: boolean }>({
-    stream,
-    status: "connecting",
-    since: 0,
-    framed: false,
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const { supported, state, attachCanvas, canvasProps, videoSize } = useDeviceScreen({
+    agentBase: base,
+    live,
+    canvasRef,
+    control: !isReadOnly,
+    enabled: !device.isPending,
+    codec,
+    maxSize,
+    maxFps,
+    bitRate,
+    keyboard: prefs.keyboard,
+    passthroughKey: (e) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK",
+    onUnsupportedCodec: (c) => {
+      toast.warning(`${c.toUpperCase()} isn't available on this device`, { description: "Switched to H.264." })
+      setScreenPrefs({ codec: "h264" })
+    },
   })
-  const status = state.stream === stream ? state.status : "connecting"
+  const status = state.status
   const [screen, setScreen] = useState<{ key: string; value: Screen; offAt?: number } | null>(null)
   const display = screen?.key === `${provider}/${id}` ? screen : null
-  const [videoRatio, setVideoRatio] = useState<number | null>(null)
+  const videoRatio = videoSize ? videoSize.width / videoSize.height : null
   const [crash, setCrash] = useState<Crash | null>(null)
 
   useEventSource<{ screen: Screen }>(supported ? `${base}/v1/screen` : null, {
@@ -102,122 +108,6 @@ export function DeviceScreen({
   })
 
   useEffect(() => adb?.logcat.onCrash(setCrash), [adb])
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas || !supported || !ready) return undefined
-    let stopped = false
-    let attempt = 0
-    let timer = 0
-    const connect = async () => {
-      let conn
-      try {
-        conn = await openScreen(displayURL(provider, id, "scrcpy", base), canvas, {
-          codec,
-          maxSize,
-          maxFps,
-          bitRate,
-          readOnly: isReadOnly,
-        })
-        if (stopped) {
-          conn.close()
-          return
-        }
-        live.set(conn)
-        attempt = 0
-        setState({ stream, status: "live", since: 0, framed: true })
-        await conn.done
-      } catch (e) {
-        if (e instanceof UnsupportedCodecError && !stopped) {
-          toast.warning(`${codec.toUpperCase()} isn't available on this device`, { description: "Switched to H.264." })
-          setScreenPrefs({ codec: "h264" })
-          return
-        }
-      }
-      live.release(conn)
-      if (stopped) return
-      setState((s) => ({
-        stream,
-        status: "retrying",
-        since: s.stream === stream && s.status === "retrying" ? s.since : Date.now(),
-        framed: s.framed,
-      }))
-      timer = window.setTimeout(() => void connect(), Math.min(500 * 2 ** attempt++, 5000))
-    }
-    void connect()
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-      live.connection?.close()
-      live.set(null)
-    }
-  }, [provider, id, base, isReadOnly, supported, ready, live, codec, maxSize, maxFps, bitRate, stream])
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas || isReadOnly) return undefined
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault()
-      live.connection?.control.wheel(e)
-    }
-    canvas.addEventListener("wheel", onWheel, { passive: false })
-    return () => canvas.removeEventListener("wheel", onWheel)
-  }, [live, isReadOnly])
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return undefined
-    const observer = new MutationObserver(() =>
-      setVideoRatio(canvas.width > 0 && canvas.height > 0 ? canvas.width / canvas.height : null),
-    )
-    observer.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] })
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") live.connection?.control.resetVideo()
-    }
-    document.addEventListener("visibilitychange", onVisible)
-    return () => document.removeEventListener("visibilitychange", onVisible)
-  }, [live])
-
-  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    e.currentTarget.focus()
-    const control = live.connection?.control
-    if (e.pointerType === "mouse" && e.button === 2) {
-      control?.backOrScreenOn()
-      return
-    }
-    if (e.pointerType === "mouse" && e.button !== 0) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    control?.pointer(e.nativeEvent, "down")
-  }
-
-  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) live.connection?.control.pointer(e.nativeEvent, "move")
-  }
-
-  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-    live.connection?.control.pointer(e.nativeEvent, "up")
-    e.currentTarget.releasePointerCapture(e.pointerId)
-  }
-
-  const onKey = (e: React.KeyboardEvent<HTMLCanvasElement>, down: boolean) => {
-    const c = live.connection?.control
-    if (!c) return
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK") return
-    if (down && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
-      e.preventDefault()
-      navigator.clipboard.readText().then(
-        (text) => text && c.paste(text),
-        () => undefined,
-      )
-      return
-    }
-    if (c.key(e.nativeEvent, down, prefs.keyboard)) e.preventDefault()
-  }
 
   if (!supported) {
     return (
@@ -282,22 +172,14 @@ export function DeviceScreen({
             style={{ width: "var(--sw)", height: "calc(var(--sw) / var(--r))", borderRadius: "var(--sr)" }}
           >
             <canvas
-              ref={canvasRef}
-              tabIndex={isReadOnly ? undefined : 0}
+              ref={attachCanvas}
               aria-label="Device screen"
               className={cn(
                 "size-full object-contain transition-[filter,opacity] outline-none select-none",
                 !isReadOnly && "touch-none",
                 lost && "pointer-events-none opacity-55 blur-[1.5px] grayscale",
               )}
-              onPointerDown={isReadOnly ? undefined : onPointerDown}
-              onPointerMove={isReadOnly ? undefined : onPointerMove}
-              onPointerUp={isReadOnly ? undefined : onPointerUp}
-              onPointerCancel={isReadOnly ? undefined : onPointerUp}
-              onKeyDown={isReadOnly ? undefined : (e) => onKey(e, true)}
-              onKeyUp={isReadOnly ? undefined : (e) => onKey(e, false)}
-              onBlur={isReadOnly ? undefined : () => live.connection?.control.releaseKeys()}
-              onContextMenu={(e) => e.preventDefault()}
+              {...canvasProps}
             />
             {shape?.cutout && shape.cutout !== "none" && <CutoutOverlay canvasRef={canvasRef} screen={shape} />}
             {top}

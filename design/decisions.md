@@ -7150,3 +7150,36 @@ broken one, and the api's proxy to the agent without copying it.
   WebSockets through `httputil.ReverseProxy`. The api keeps its own route
   checks, audit and metrics around it and behaves as before; Molo adds its
   allowlist through `Allow`.
+
+### #230 — The device screen is the `@holtdroid/device-screen` workspace package
+
+**Context.** Molo (#228) has its own React app with its own design and
+navigation, but needs the same device screen: the scrcpy player, touch,
+keyboard, clipboard, audio and stats. Copying the portal's code would drift
+from the `@yume-chan/*` versions pinned to the scrcpy-server in the session
+image (#34), and the portal's components depend on its router, API client,
+react-query and Tailwind theme.
+
+**Decision.**
+
+- The screen lives in `web/packages/device-screen` as the bun workspace
+  package `@holtdroid/device-screen`: a headless hook (`useDeviceScreen`), a
+  bare `DeviceScreen` canvas component with an imperative handle, the
+  `LiveScreen` store, audio and the stream helpers. No portal imports, no
+  Tailwind classes; the consumer passes `className` and `style` and draws
+  its own frame and overlays.
+- Source TypeScript, no build step: `exports` points at `src/index.ts`.
+  `react` and the pinned `@yume-chan/*` packages are peer dependencies, so
+  one copy of Tango is bundled and its version stays the one the session
+  image speaks.
+- The portal consumes it as `workspace:*` with no change in behaviour; it
+  is linted, formatted, typechecked and tested with the rest of `web/`.
+- There is no npm registry release. External consumers such as Molo take
+  the package sources from the Go module of the same commit they import
+  (`go mod download -json github.com/holtdroid/holtdroid@<version>` gives
+  the directory; `web/packages/device-screen` is inside it, since it has no
+  `go.mod`), so the Go contracts, the agent and the screen client always
+  come from one version. This replaces the npm publishing the Molo draft
+  proposed; an npm release can be added later without changing the package.
+- Breaking changes to its exported API follow the same rule as the public Go
+  packages (#228): a minor release and a CHANGELOG entry.

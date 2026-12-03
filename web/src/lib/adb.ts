@@ -7,7 +7,7 @@ import {
   StructDeserializeStream,
   WritableStream,
 } from "@yume-chan/stream-extra"
-import { openSocket, socketStream } from "@/lib/scrcpy"
+import { openSocket, socketStream } from "@holtdroid/device-screen"
 
 // Below the agent's WebSocket read limit (contract.TunnelReadLimit).
 const chunkSize = 64 * 1024

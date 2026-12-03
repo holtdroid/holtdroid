@@ -1,11 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AndroidKeyCode } from "@yume-chan/scrcpy"
+import { AndroidKeyCode, type LiveScreen, type ScreenControl } from "@holtdroid/device-screen"
 import { toast } from "sonner"
 import { type DeviceAction, type DeviceSettings, unwrap } from "@/api/client"
-import type { LiveScreen } from "@/components/session/live-screen"
 import { useAgentClient, useSessionBase } from "@/components/session/session-context"
 import { devicePoll } from "@/lib/network-conditions"
-import type { ScreenControl } from "@/lib/scrcpy"
 
 const viaScreen: Partial<Record<DeviceAction, (c: ScreenControl) => void>> = {
   "volume-up": (c) => c.press(AndroidKeyCode.VolumeUp),

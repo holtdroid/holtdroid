@@ -81,6 +81,7 @@ internal/
   auth/                   sign-in modes: anonymous, password, oidc (signed JWT cookie), header, users, none
   users/                  the users mode's directory: users, passkeys (go-webauthn), invite and recovery links, roles, limits
 web/                      React + Vite + TanStack Router/Query + shadcn/ui (embedded into the api binary)
+web/packages/device-screen/ `@holtdroid/device-screen`: headless scrcpy screen (hook, canvas, controls, audio) the portal and Molo share
 skills/                   Embedded Agent Skill bundle (`SKILL.md` and workflow references for AI agents)
 frida/                    Frida scripts (TypeScript, own bun.lock), bundled into agent.js/system.js by the session image build
 docs/                     public documentation site (Astro Starlight); interactive guides: scenes and scenarios in docs/src/guides
@@ -144,8 +145,11 @@ identifiers never expose a type from `internal/` (checked by
   components with `bunx --bun shadcn@latest add <name>`, don't hand-edit them
   beyond fixes). The device screen uses Tango's `@yume-chan/scrcpy` and
   `@yume-chan/scrcpy-decoder-webcodecs`, pinned to the scrcpy-server version
-  in the session image (decision #34). Bun is the package manager and
-  runtime for all frontend tooling (workspaces `docs`, `web`, hoisted linker).
+  in the session image (decision #34); it lives in the workspace package
+  `@holtdroid/device-screen` (`web/packages/device-screen`, decision #230),
+  which imports nothing from the portal. Bun is the package manager and
+  runtime for all frontend tooling (workspaces `docs`, `web`,
+  `web/packages/*`, hoisted linker).
 - **Frontend types:** TypeScript 7 (the native compiler, `tsc`) in strict
   mode. API types for both the portal API and the device agent API are
   generated from OpenAPI (`make openapi` → `web/src/api/schema.d.ts`,

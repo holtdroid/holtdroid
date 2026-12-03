@@ -31,6 +31,15 @@ Everything under `internal/` may change at any time.
 
 ## Unreleased
 
+### Web packages
+
+- New bun workspace package `@holtdroid/device-screen` in
+  `web/packages/device-screen` (decision #230): `DeviceScreen`,
+  `useDeviceScreen`, `DeviceScreenHandle`, `LiveScreen`, `useAudioStream`
+  and the scrcpy and audio helpers. It isn't published to npm; take the
+  sources from the Go module of the same version. Its exported API follows
+  the public Go packages' rules.
+
 ### Public Go packages
 
 - The packages above moved out of `internal/` (decision #228). Imports

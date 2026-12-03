@@ -7,14 +7,8 @@ import {
   TypeIcon,
   VideoIcon,
 } from "lucide-react"
-import {
-  bitRate,
-  type LiveScreen,
-  type StreamRate,
-  useDecodableCodecs,
-  useScreenLive,
-  useStreamRate,
-} from "@/components/session/live-screen"
+import { formatBitRate, type LiveScreen, type StreamRate, useScreenLive, useStreamRate } from "@holtdroid/device-screen"
+import { useDecodableCodecs } from "@/components/session/live-screen"
 import {
   Chips,
   Note,
@@ -83,7 +77,7 @@ export function StreamWidget({ provider, id, live }: { provider: string; id: str
             [
               codecs[codec].label,
               `${size} · ${st.maxFps} fps`,
-              rate && `${rate.fps.toFixed(0)} fps · ${bitRate(rate.bitrate)}`,
+              rate && `${rate.fps.toFixed(0)} fps · ${formatBitRate(rate.bitrate)}`,
               prefs.keyboard === "uhid" ? "USB keyboard" : "text input",
             ]
               .filter(Boolean)
@@ -195,7 +189,7 @@ function LiveStats({ rate }: { rate: StreamRate }) {
       <h4 className="px-1 text-xs font-medium text-muted-foreground">Right now, in this browser</h4>
       <div className="grid grid-cols-3 gap-1.5">
         <Stat label="Frames shown" value={`${rate.fps.toFixed(0)} fps`} />
-        <Stat label="Bitrate" value={bitRate(rate.bitrate)} />
+        <Stat label="Bitrate" value={formatBitRate(rate.bitrate)} />
         <Stat label="Dropped" value={String(rate.dropped)} warn={rate.dropped > 0} />
       </div>
       <Note>The device only sends frames when the screen changes, so a still screen shows few of them.</Note>

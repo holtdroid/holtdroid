@@ -105,6 +105,39 @@ Public packages may import `internal/` (the fake provider reuses the agent),
 but their exported identifiers never expose an internal type
 (`internal/publicapi`).
 
+### Device screen package
+
+`web/packages/device-screen` is the bun workspace package
+`@holtdroid/device-screen` (decision #230): the scrcpy player and its input,
+headless and without the portal's router, API client or theme. It is source
+TypeScript with `exports` pointing at `src/index.ts`; the consumer's bundler
+compiles it. `react` and the `@yume-chan/*` packages pinned to the session
+image's scrcpy-server (decision #34) are peer dependencies.
+
+- `useDeviceScreen(options)` connects the canvas to `/display/scrcpy`,
+  reconnects with backoff (0.5 s doubling up to 5 s), maps pointers
+  (multi-touch), the wheel, the keyboard (text or UHID), Ctrl/Cmd+V paste and
+  right click as Back, asks for a key frame when the tab comes back, and
+  returns `state` (`connecting`, `live`, `retrying`), the video size,
+  `attachCanvas` and the canvas props, and the imperative controls.
+- `DeviceScreen` wraps it in a bare `<canvas>` that takes `className` and
+  `style`, reports `onState`, `onStats` (fps, bitrate, dropped frames every
+  two seconds) and `onVideoSize`, and exposes a `DeviceScreenHandle` through
+  `ref`: `press`, `text`, `paste`, `back`, `home`, `recents`, `wake`,
+  `notifications`, `quickSettings`, `rotate` (`/v1/device/actions/rotate-*`),
+  `snapshot`, `focus`.
+- The agent is addressed by `agentBase` (a path or an absolute URL; the
+  WebSocket URL is derived from it) or a `socketURL(stream)` factory. HTTP
+  calls send cookies and `Authorization: Bearer` when a `token` is given;
+  WebSockets can't carry headers, so token auth on them is up to the URL the
+  factory returns.
+- `LiveScreen` shares the open connection with other components (the
+  portal's toolbar and stream card); `useAudioStream`, `openAudio` and the
+  stream helpers cover device audio.
+
+The portal's `components/session/device-screen.tsx` keeps the device frame,
+overlays and toolbar and uses `useDeviceScreen` for the rest.
+
 ## Portal shell
 
 The web UI's shell (`web/src/components/app-shell.tsx`) is a full-height
@@ -429,7 +462,8 @@ the 4-byte codec id (`opus` or `aac`, or 0/1 when the device can't
 capture), then packets. Capture works with `-no-audio`: the
 guest still has its audio HAL.
 
-The UI (`web/src/lib/scrcpy.ts`) parses the stream with
+The UI (`@holtdroid/device-screen` in `web/packages/device-screen`, see
+[Device screen package](#device-screen-package)) parses the stream with
 `@yume-chan/scrcpy` (`ScrcpyOptions3_3_3`, matching the server version and
 options) and decodes it with `@yume-chan/scrcpy-decoder-webcodecs` onto a
 `<canvas>` (WebGL, bitmap fallback). Pointer events become touch messages —
@@ -461,7 +495,7 @@ faster one lasts for the session (`web/src/lib/stream-settings.ts`). The stream 
 and dropped frames every two seconds. Codecs the browser can't decode are not offered;
 when the saved one is missing, the cheapest to encode that is decodable
 (H.264, then H.265, then AV1) is used. Device
-audio (`web/src/lib/audio.ts`) is decoded with WebCodecs `AudioDecoder` and
+audio (`audio.ts` in the same package) is decoded with WebCodecs `AudioDecoder` and
 played through `@yume-chan/pcm-player`. It is on by default (`audio` in
 the stream settings): it connects once the screen is live and the page has
 had a click or key press, as browsers require, and reconnects after a drop.

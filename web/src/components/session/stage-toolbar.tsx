@@ -21,7 +21,7 @@ import {
 import { type ComponentProps, useState } from "react"
 import { toast } from "sonner"
 import type { DeviceAction } from "@/api/client"
-import type { LiveScreen } from "@/components/session/live-screen"
+import type { LiveScreen } from "@holtdroid/device-screen"
 import { useSessionBase } from "@/components/session/session-context"
 import {
   deviceKey,

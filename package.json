@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "docs",
-    "web"
+    "web",
+    "web/packages/*"
   ],
   "devDependencies": {
     "oxfmt": "^0.73.0",
@@ -12,8 +13,8 @@
     "typescript": "7.0.2"
   },
   "scripts": {
-    "lint": "oxlint --type-aware web/src docs/src/guides",
-    "fmt": "oxfmt web/src docs/src frida/*.ts",
-    "fmt:check": "oxfmt --check web/src docs/src frida/*.ts"
+    "lint": "oxlint --type-aware web/src web/packages docs/src/guides",
+    "fmt": "oxfmt web/src web/packages docs/src frida/*.ts",
+    "fmt:check": "oxfmt --check web/src web/packages docs/src frida/*.ts"
   }
 }

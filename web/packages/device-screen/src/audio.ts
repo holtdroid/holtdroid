@@ -1,7 +1,7 @@
 import { Float32PlanerPcmPlayer } from "@yume-chan/pcm-player"
 import { ScrcpyAudioCodec, ScrcpyOptions3_3_3 } from "@yume-chan/scrcpy"
 import { WritableStream } from "@yume-chan/stream-extra"
-import { openSocket, socketStream } from "@/lib/scrcpy"
+import { openSocket, socketStream } from "./scrcpy"
 
 // Must match how the agent starts the server (internal/agent/scrcpy.go),
 // except the codec: Android 11 sends AAC, read from the stream's header.

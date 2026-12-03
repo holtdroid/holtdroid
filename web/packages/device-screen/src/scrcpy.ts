@@ -15,7 +15,6 @@ import {
   WebGLVideoFrameRenderer,
 } from "@yume-chan/scrcpy-decoder-webcodecs"
 import { ReadableStream } from "@yume-chan/stream-extra"
-import type { KeyboardMode, ScreenPrefs, VideoCodec } from "@/lib/screen-prefs"
 
 // Must match how the agent starts the server (internal/agent/scrcpy.go).
 const serverOptions = { audio: false, control: true, clipboardAutosync: false } as const
@@ -25,6 +24,9 @@ const unsupportedCodec = 4001
 
 const openHardKeyboardSettings = 15
 const keyboardId = 1
+
+export type VideoCodec = "h264" | "h265" | "av1"
+export type KeyboardMode = "text" | "uhid"
 
 export class UnsupportedCodecError extends Error {}
 
@@ -92,9 +94,15 @@ export function openSocket(url: string) {
   return { ws, opened, closed }
 }
 
-type StreamOptions = Pick<ScreenPrefs, "codec" | "maxFps" | "bitRate"> & { maxSize: number; readOnly?: boolean }
+export type StreamOptions = {
+  codec: VideoCodec
+  maxSize: number
+  maxFps: number
+  bitRate: number
+  readOnly?: boolean
+}
 
-function screenQuery(prefs: StreamOptions) {
+export function screenQuery(prefs: StreamOptions) {
   const params = new URLSearchParams({
     codec: prefs.codec,
     maxSize: String(prefs.maxSize),
@@ -302,6 +310,10 @@ export class ScreenControl {
     for (const action of [AndroidKeyEventAction.Down, AndroidKeyEventAction.Up]) {
       this.#send(this.#serializer.injectKeyCode({ action, keyCode, repeat: 0, metaState: AndroidKeyEventMeta.None }))
     }
+  }
+
+  text(text: string) {
+    if (text) this.#send(this.#serializer.injectText(text))
   }
 
   backOrScreenOn() {

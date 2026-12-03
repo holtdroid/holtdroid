@@ -24,7 +24,7 @@ web: node_modules
 docs: node_modules
 	$(BUN) run --cwd docs build
 
-node_modules: package.json docs/package.json web/package.json frida/package.json
+node_modules: package.json docs/package.json web/package.json web/packages/device-screen/package.json frida/package.json
 	$(BUN) install --frozen-lockfile
 	$(BUN) install --frozen-lockfile --cwd frida
 	@touch node_modules
@@ -45,6 +45,7 @@ test: node_modules
 lint: node_modules
 	golangci-lint run ./...
 	$(BUN) run --cwd web typecheck
+	$(BUN) run --cwd web/packages/device-screen typecheck
 	$(BUN) x tsc -p frida
 	$(BUN) x tsc -p docs/src/guides
 	$(BUN) run lint
