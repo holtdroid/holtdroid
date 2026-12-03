@@ -1313,5 +1313,5 @@ ordinary device-mode session whose Android container mounts that volume as
 `/data`. Stopping, deleting the run's session or reaping it removes the
 containers and keeps the volume; only `DELETE /v1/devices/{id}` removes it.
 The agent of a run is in device mode: no APK, no home screen edit, always a
-resume. The portal doesn't use devices yet; Molo drives them through
+resume, and the boot keyguard dismissed (decision #231). The portal doesn't use devices yet; Molo drives them through
 `contract.ProviderClient` and its own power-mode scheduler.

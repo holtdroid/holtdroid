@@ -438,6 +438,36 @@ func (a *Agent) Run(parent context.Context) {
 	a.stop(parent, ctx)
 }
 
+var bootUnlockPoll, bootUnlockWindow = time.Second, 15 * time.Second
+
+// unlockAfterBoot dismisses the keyguard redroid may raise right after boot
+// (decision #131) while it shows up within window, until a dismissal sticks.
+func (a *Agent) unlockAfterBoot(ctx context.Context, poll, window time.Duration) {
+	until := time.Now().Add(window)
+	unlocked := false
+	for {
+		if out, err := a.dev.Shell(ctx, screenStateScript); err == nil {
+			if !parseScreenState(out).Locked {
+				if unlocked {
+					return
+				}
+			} else if err := a.controls.Action(ctx, contract.DeviceUnlock); err != nil {
+				a.log.Warn("unlock the screen", "err", err)
+			} else {
+				unlocked = true
+			}
+		}
+		if time.Now().Add(poll).After(until) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(poll):
+		}
+	}
+}
+
 type appRequest struct {
 	action  contract.AppAction
 	install *contract.Install
@@ -465,6 +495,7 @@ func (a *Agent) run(ctx context.Context, download, webview *prefetch) error {
 	}
 	if a.cfg.DeviceMode() {
 		a.startLocation(ctx)
+		go a.unlockAfterBoot(ctx, bootUnlockPoll, bootUnlockWindow)
 		a.setStatus(contract.StateReady, "")
 		<-ctx.Done()
 		return nil

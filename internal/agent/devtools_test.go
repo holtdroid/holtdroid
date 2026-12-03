@@ -69,6 +69,8 @@ type fakeDevice struct {
 	apks     []string
 	appData  []byte
 	restored []*tar.Header
+	screen   string
+	unlockAt int
 }
 
 func (d *fakeDevice) Shell(_ context.Context, cmd string) (string, error) {
@@ -78,6 +80,12 @@ func (d *fakeDevice) Shell(_ context.Context, cmd string) (string, error) {
 	switch {
 	case cmd == "cat /proc/net/unix":
 		return d.unix, nil
+	case cmd == screenStateScript:
+		return d.screen, nil
+	case strings.Contains(cmd, "wm dismiss-keyguard"):
+		if d.unlockAt--; d.unlockAt == 0 {
+			d.screen = ""
+		}
 	case cmd == "date +%s%N":
 		return strconv.FormatInt(time.Now().UnixNano(), 10), nil
 	case strings.Contains(cmd, "du -sk"):

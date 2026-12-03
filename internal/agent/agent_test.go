@@ -362,6 +362,46 @@ func TestAgentDeviceMode(t *testing.T) {
 	}
 }
 
+func TestDeviceModeUnlocksAfterBoot(t *testing.T) {
+	poll, window := bootUnlockPoll, bootUnlockWindow
+	bootUnlockPoll, bootUnlockWindow = 5*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { bootUnlockPoll, bootUnlockWindow = poll, window })
+	tests := []struct {
+		name     string
+		screen   string
+		unlockAt int
+		want     int
+	}{
+		{"keyguard", "  mWakefulness=Awake\n    isKeyguardShowing=true\n", 1, 1},
+		{"the first dismissal doesn't stick", "  mWakefulness=Awake\n    isKeyguardShowing=true\n", 3, 3},
+		{"asleep on the keyguard", "  mWakefulness=Asleep\n    mDreamingLockscreen=true\n", 1, 1},
+		{"unlocked", "  mWakefulness=Awake\n    isKeyguardShowing=false\n", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			release := make(chan struct{})
+			h := newHarnessWith(t, func(ctx context.Context, booted func()) error {
+				<-release
+				booted()
+				<-ctx.Done()
+				return nil
+			}, func(c *Config) { c.ArtifactURL, c.Package = "", "" })
+			h.dev.mu.Lock()
+			h.dev.screen, h.dev.unlockAt = tt.screen, tt.unlockAt
+			h.dev.mu.Unlock()
+			close(release)
+			h.waitState(contract.StateReady)
+			time.Sleep(bootUnlockWindow + 50*time.Millisecond)
+			h.dev.mu.Lock()
+			shells := strings.Join(h.dev.shells, ";")
+			h.dev.mu.Unlock()
+			if got := strings.Count(shells, "wm dismiss-keyguard"); got != tt.want {
+				t.Fatalf("dismissed the keyguard %d times: %q", got, shells)
+			}
+		})
+	}
+}
+
 func TestAgentWebView(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

@@ -7183,3 +7183,25 @@ react-query and Tailwind theme.
   proposed; an npm release can be added later without changing the package.
 - Breaking changes to its exported API follow the same rule as the public Go
   packages (#228): a minor release and a CHANGELOG entry.
+
+### #231 — Device mode dismisses the boot keyguard too
+
+**Context.** Decision #131 unlocks a fresh session right before the app
+starts. Device mode (#229) forces `Resume` on and starts no app, so it never
+got there. Molo's end-to-end run on redroid 15 showed what #131 described:
+about one boot in three SystemUI raises the keyguard about a second after
+`sys.boot_completed`, and its 10-second activity timeout puts the screen to
+sleep, so the device opens dark and locked and MCP steps resolve against a
+keyguard whose nodes are hidden from the UI tree.
+
+**Decision.** Once a device-mode agent is ready it polls the screen state
+(`screenStateScript`) every second for 15 seconds and runs the `unlock`
+control whenever the keyguard shows, until a poll after an unlock finds it
+gone: a dismissal half a second after the keyguard appears, while SystemUI
+is still finishing its boot, is sometimes ignored. The poll runs beside the
+ready status, so it doesn't delay the device.
+
+**Consequences.** A device opens unlocked. An agent restarted on a running
+device locked by its user in the last 15 seconds unlocks it; that window is
+short enough to accept. A keyguard that appears later (the user's lock) is
+left alone.
