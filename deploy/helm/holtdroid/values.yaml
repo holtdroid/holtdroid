@@ -276,9 +276,13 @@ providers:
     # (Kubernetes 1.35+, or the ImageVolume feature gate).
     prepull:
       enabled: true
+      # Without refresh the DaemonSet pulls each image once (IfNotPresent).
       # With a moving tag (e.g. main) and pullPolicy Always, the provider
-      # checks the tag's digest in the registry (anonymously) and restarts
-      # the DaemonSet when it moves, so nodes pull the new image right away.
+      # instead adds the images to the DaemonSet itself, pinned to the
+      # digests their tags point to (checked in the registry anonymously),
+      # so nodes pull a new build as soon as it is published. Once every
+      # node has it, session Pods use tag@digest with IfNotPresent and skip
+      # the registry on start; until then they use the tag with Always.
       refresh:
         enabled: true
         interval: 5m

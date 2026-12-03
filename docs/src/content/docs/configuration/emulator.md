@@ -67,7 +67,7 @@ nodeInfo:
 | `slots`                    | Maximum concurrent sessions over all nodes; `0` means no cap                                                                                                                                                                                                                                                                                               |
 | `fillOrder`                | Node names, one per slot, in the order free slots are handed out: the nth occurrence of a node is its slot n. `[core, core, k3s-1, k3s-2, k3s-3, core, core, core, core]` fills two slots on `core`, then one on each k3s node, then the rest of `core`. Slots beyond the list follow, by node name                                                        |
 | `slotsPerNode`             | Sessions per node, unless `nodes.<name>.slots` says otherwise                                                                                                                                                                                                                                                                                              |
-| `image`, `imagePullPolicy` | Session image: the agent with adb, Frida, scrcpy-server and ffmpeg (the replaced microphone and camera). The pull policy applies to the redroid image too                                                                                                                                                                                                  |
+| `image`, `imagePullPolicy` | Session image: the agent with adb, Frida, scrcpy-server and ffmpeg (the replaced microphone and camera). The pull policy applies to the redroid image too; images the [pre-pull](#helm-chart) DaemonSet has on every node start with `IfNotPresent`                                                                                                        |
 | `imagePullSecrets`         | Secret names for pulling the images                                                                                                                                                                                                                                                                                                                        |
 | `agentPort`                | Port the agent listens on inside the Pod; the api reaches it at the Pod IP. Android shares the Pod's network, so a device can't use this port (decision #161)                                                                                                                                                                                              |
 | `tunnelPort`               | Port of the agent's tunnel endpoints, reachable only by the ssh-gateway; taken on the device as well                                                                                                                                                                                                                                                       |
@@ -115,7 +115,7 @@ whatever else the node runs.
   have them; they load on first use).
 - containerd and Kubernetes that support
   `securityContext.supplementalGroupsPolicy` (1.31 or newer); the pre-pull
-  DaemonSet also uses an image volume (1.35, or the `ImageVolume` feature
+  DaemonSet also uses image volumes (1.35, or the `ImageVolume` feature
   gate).
 - A runtime with [NRI](https://github.com/containerd/nri) enabled for the
   [session-devices plugin](#session-devices): containerd 2.0 or newer (on
@@ -439,17 +439,32 @@ the provider may reach it. So does the session-devices DaemonSet, which has
 no ports.
 
 The redroid image is about 1.5 GB. The pre-pull DaemonSet runs on the same
-nodes as sessions and keeps the current tags of both images on disk (the
-redroid one as an image volume), so the first launch after an upgrade
-doesn't wait for the download.
+nodes as sessions and keeps both images on disk (the redroid ones as image
+volumes), so the first launch after an upgrade doesn't wait for the
+download. With a fixed tag or `IfNotPresent` it pulls each image once
+(`IfNotPresent`; `Never` with `pullPolicy: Never`).
 
 With a moving tag (`tag: main`) and `pullPolicy: Always`, an upgrade of the
 image doesn't change the chart, so the DaemonSet wouldn't notice it. With
-`prepull.refresh` on (the default), the provider asks the registry for the
-tags' digests every `interval` and, when one moves, restarts the DaemonSet:
-the nodes pull the new layers in the background, before the next session
-needs them. The registry is queried anonymously, which works for public
-images; with a pinned tag or `IfNotPresent` the refresh does nothing.
+`prepull.refresh` on (the default), the chart leaves the DaemonSet's images
+to the provider: every `interval` it asks the registry for the tags'
+digests and puts the session and redroid images into the DaemonSet as image
+volumes pinned to them (`repo:tag@digest`, `IfNotPresent`), under its own
+server-side apply field manager, so Argo CD and Helm leave them alone. A
+moved tag rolls the DaemonSet and the nodes pull the new layers in the
+background. The provider watches that rollout every few seconds; once every
+node runs the new pod, session Pods start from the same `repo:tag@digest`
+with `IfNotPresent` and don't contact the registry at all. While the rollout
+is in progress (and after a provider restart, until the digests in the
+DaemonSet match the registry's), an image whose tag moved starts from the
+tag with `Always`, as without the refresh, so a session never gets an older
+build than the tag points to. Images pinned by digest are pre-pulled as they
+are and used with `IfNotPresent`.
+
+The registry is queried anonymously, which works for public images. An image
+whose registry wants credentials is pre-pulled by its tag with `Always` and
+sessions use the tag; a registry that doesn't answer leaves the DaemonSet as
+it is until the next `interval`.
 
 ## VPN
 

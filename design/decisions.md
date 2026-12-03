@@ -6730,3 +6730,51 @@ about 0.5 s less CPU at stream start; one Launcher3 cold start less; about
 The agent forwards the browser's control messages to the control socket as
 is, so a client could send set-display-power; on redroid the device is thrown
 away, on a phone the provider's cleanup and parking reset the screen.
+
+### #NNN — Session Pods use pre-pulled image digests
+
+**Context.** Session Pods ran both images by moving tag (`:16`, `:main`)
+with `pullPolicy: Always`, so kubelet asked the registry for each container
+on every start: 0.5 s at the median, 5 s and more in the tail, 8.5 s in a
+measured run, and a registry outage stopped sessions. The prepull DaemonSet's
+image volumes used the same `Always`, and kubelet re-pulls those on every pod
+sync: six redroid tags about every 70 s on each node, queued in front of
+session pulls. Decision #32 only touched the template annotation because Argo
+CD would revert chart-owned image fields.
+
+**Decision.** With `prepull.refresh` on and `pullPolicy: Always`, the chart
+renders the prepull DaemonSet with only the pause container, and
+provider-emulator adds one image volume per session image (mounted into that
+container) with server-side apply under the field manager
+`holtdroid-provider-emulator`: `repo:tag@digest` with `IfNotPresent` for a
+resolved tag, the reference as is for an image pinned by digest, and the tag
+with `Always` for a registry that wants credentials. The template annotation
+`holtdroid/session-image-digest` becomes a JSON map image → reference. Argo
+syncs with server-side apply and only diffs the fields it applies, so the
+provider's volumes survive self-heal; the provider's RBAC stays `get`/`patch`
+on that one DaemonSet. The provider keeps an image → reference map for Pod
+rendering and publishes a reference only once the DaemonSet carrying it has
+rolled out: observed generation caught up, every scheduled pod updated and
+available. After a change it polls the DaemonSet every 3 s instead of waiting
+for the next `interval`. An image whose reference changed falls back to the
+tag and the configured policy until then, never to the previous digest, so
+the api and the agent don't run different builds after a deploy. On start the
+map is empty until the DaemonSet's references equal what the registry
+returns now and it has rolled out. A registry error other than an auth
+refusal leaves the DaemonSet and the published map as they are. Without the
+refresh (off, or a policy other than `Always`) the chart keeps its own
+volumes and init container with `IfNotPresent` (`Never` with `Never`), so
+they no longer re-pull either, and session Pods behave as before. Parallel
+image pulls in kubelet are left alone: a Pod's containers are pulled and
+started in order, so they couldn't overlap the android and agent pulls.
+Supersedes the mechanism of #32.
+
+**Consequences.** In steady state no session start talks to the registry,
+and nodes see one pull per new build instead of one per tag every minute.
+A new build reaches sessions after the next refresh plus the DaemonSet
+rollout; in between sessions pull it themselves, as before. A node whose
+prepull pod isn't available holds back publication for every node. The
+DaemonSet's pods hold the pinned images, so image GC keeps them; the old
+digest goes once the rollout replaces the pods. Switching an existing
+deployment to the new chart rolls the DaemonSet once, since the annotation
+format changed.

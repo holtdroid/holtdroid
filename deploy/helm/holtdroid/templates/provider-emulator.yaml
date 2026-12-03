@@ -50,7 +50,8 @@
 {{- with $e.vpn }}
 {{- $_ := set $cfg "vpn" . -}}
 {{- end }}
-{{- $refresh := and $e.prepull.enabled $e.prepull.refresh.enabled -}}
+{{- $refresh := and $e.prepull.enabled $e.prepull.refresh.enabled (eq $e.session.image.pullPolicy "Always") -}}
+{{- $prepullPolicy := ternary "Never" "IfNotPresent" (eq $e.session.image.pullPolicy "Never") -}}
 {{- $_ := set $cfg "prepull" (dict "refresh" $refresh "daemonSet" (ternary (printf "%s-session-prepull" $name) "" $refresh) "interval" $e.prepull.refresh.interval) -}}
 {{- $maintenance := printf "%s-%s-maintenance" $name $component -}}
 {{- $_ := set $cfg "maintenance" $maintenance -}}
@@ -304,15 +305,17 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if not $refresh }}
       initContainers:
         - name: session
           image: {{ $sessionImage }}
-          imagePullPolicy: {{ $e.session.image.pullPolicy }}
+          imagePullPolicy: {{ $prepullPolicy }}
           command: [/usr/local/bin/holtdroid, --version]
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml $e.prepull.resources | nindent 12 }}
+      {{- end }}
       containers:
         - name: pause
           image: {{ $e.prepull.pauseImage }}
@@ -320,17 +323,21 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           resources:
             {{- toYaml $e.prepull.resources | nindent 12 }}
+          {{- if not $refresh }}
           volumeMounts:
             {{- range $v, $image := $redroidImages }}
             - { name: redroid-{{ $v | replace "." "-" }}, mountPath: /redroid/{{ $v }}, readOnly: true }
             {{- end }}
+          {{- end }}
+      {{- if not $refresh }}
       volumes:
         {{- range $v, $image := $redroidImages }}
         - name: redroid-{{ $v | replace "." "-" }}
           image:
             reference: {{ $image }}
-            pullPolicy: {{ $e.session.image.pullPolicy }}
+            pullPolicy: {{ $prepullPolicy }}
         {{- end }}
+      {{- end }}
 {{- end }}
 {{- if not $e.redroid.privileged }}
 ---

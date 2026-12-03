@@ -96,6 +96,7 @@ func TestRender(t *testing.T) {
 			}
 		}, "", nil, "tablet", "", nil},
 		{"appdata", func(c *Config) {}, "", &contract.AppDataRestore{URL: "http://holtdroid-api-internal:8081/internal/app-data/x.tar.zst", Cache: true}, "", "", nil},
+		{"pinned", func(c *Config) { c.ImagePullPolicy = "Always" }, "", nil, "", "", nil},
 		{"webview", func(c *Config) {}, "", nil, "", "14", &contract.WebViewInstall{
 			URL: "http://holtdroid-api-internal:8081/internal/webview/Y2hyb21pdW0tMTU4LmFwaw", Version: "158.0.8123.0", Frontend: "7d74334854bbfcbaf1c955e86589d8b7cc9acc31",
 			ABI: "x86_64",
@@ -110,6 +111,12 @@ func TestRender(t *testing.T) {
 			p, err := New(cfg, fake.NewClientset(), sec)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tt.name == "pinned" {
+				p.pinned = map[string]string{
+					"ghcr.io/holtdroid/holtdroid-session:0123abc": "ghcr.io/holtdroid/holtdroid-session:0123abc@sha256:5e55",
+					"ghcr.io/holtdroid/holtdroid-redroid:15":      "ghcr.io/holtdroid/holtdroid-redroid:15@sha256:15aa",
+				}
 			}
 			r := req
 			r.AppData = tt.appData

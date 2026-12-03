@@ -246,6 +246,10 @@ type Provider struct {
 	log       *slog.Logger
 
 	mu sync.Mutex
+
+	pinMu   sync.Mutex
+	pinned  map[string]string
+	pending *rollout
 }
 
 type Option func(*Provider)

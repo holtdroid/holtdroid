@@ -138,11 +138,13 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		)
 	}
 
+	androidImage, androidPull := p.pullRef(dev.Image)
+	agentImage, agentPull := p.pullRef(p.cfg.Image)
 	containers := []corev1.Container{
 		{
 			Name:            containerAndroid,
-			Image:           dev.Image,
-			ImagePullPolicy: corev1.PullPolicy(p.cfg.ImagePullPolicy),
+			Image:           androidImage,
+			ImagePullPolicy: androidPull,
 			Args:            p.cfg.Redroid.BootArgs(dev.Screen),
 			Resources:       resources,
 			SecurityContext: p.androidSecurity(),
@@ -150,8 +152,8 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		},
 		{
 			Name:            containerAgent,
-			Image:           p.cfg.Image,
-			ImagePullPolicy: corev1.PullPolicy(p.cfg.ImagePullPolicy),
+			Image:           agentImage,
+			ImagePullPolicy: agentPull,
 			Env:             env,
 			Ports:           ports,
 			Resources:       p.agentRes,

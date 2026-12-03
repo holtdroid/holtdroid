@@ -6,21 +6,32 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
+	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
 )
 
-const annotationImageDigest = "holtdroid/session-image-digest"
+var errRegistryAuth = errors.New("the registry needs credentials")
 
-// Prepull keeps the session and redroid images cached on the nodes: when a
-// tag moves to a new digest, the prepull DaemonSet is restarted so its pods
-// pull it before the next session needs it.
+const (
+	annotationImageDigest = "holtdroid/session-image-digest"
+	prepullManager        = "holtdroid-provider-emulator"
+)
+
+var rolloutPoll = 3 * time.Second
+
+// Prepull keeps the session and redroid images cached on the nodes: the
+// provider pins the prepull DaemonSet's image volumes to the digests the
+// tags point to, and session Pods use a digest once the DaemonSet has pulled
+// it onto every node.
 type Prepull struct {
 	Refresh   bool
 	DaemonSet string
@@ -31,19 +42,27 @@ func (c Prepull) active(pullPolicy string) bool {
 	return c.Refresh && c.DaemonSet != "" && corev1.PullPolicy(pullPolicy) == corev1.PullAlways
 }
 
-// tagged are the session images referenced by a tag, which can move.
-func (p *Provider) tagged() []string {
-	var out []string
-	images := []string{p.cfg.Image}
+type prepullImage struct {
+	volume, image string
+}
+
+func (p *Provider) prepullImages() []prepullImage {
+	out := []prepullImage{{"session", p.cfg.Image}}
 	for _, v := range p.cfg.Redroid.Versions() {
-		images = append(images, p.cfg.Redroid.Images[v])
-	}
-	for _, image := range images {
-		if _, _, ok := splitImage(image); ok {
-			out = append(out, image)
-		}
+		out = append(out, prepullImage{"redroid-" + strings.ReplaceAll(v, ".", "-"), p.cfg.Redroid.Images[v]})
 	}
 	return out
+}
+
+// pullRef is the reference and pull policy a session container uses.
+func (p *Provider) pullRef(image string) (string, corev1.PullPolicy) {
+	p.pinMu.Lock()
+	ref, ok := p.pinned[image]
+	p.pinMu.Unlock()
+	if ok {
+		return ref, corev1.PullIfNotPresent
+	}
+	return image, corev1.PullPolicy(p.cfg.ImagePullPolicy)
 }
 
 // RefreshPrepull watches the session images until ctx ends.
@@ -51,47 +70,135 @@ func (p *Provider) RefreshPrepull(ctx context.Context) {
 	if !p.cfg.Prepull.active(p.cfg.ImagePullPolicy) {
 		return
 	}
-	if len(p.tagged()) == 0 {
-		p.log.Info("prepull refresh is off: the session images are pinned by digest")
-		return
-	}
-	t := time.NewTicker(p.cfg.Prepull.Interval)
-	defer t.Stop()
+	next := time.Now()
 	for {
-		if err := p.refreshPrepull(ctx); err != nil && ctx.Err() == nil {
-			p.log.Warn("prepull refresh", "err", err)
+		if !time.Now().Before(next) {
+			next = time.Now().Add(p.cfg.Prepull.Interval)
+			if err := p.refreshPrepull(ctx); err != nil && ctx.Err() == nil {
+				p.log.Warn("prepull refresh", "err", err)
+			}
+		}
+		rolling, err := p.checkRollout(ctx)
+		if err != nil && ctx.Err() == nil {
+			p.log.Warn("prepull rollout", "err", err)
+		}
+		wait := time.Until(next)
+		if rolling {
+			wait = min(wait, rolloutPoll)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-time.After(wait):
 		}
 	}
 }
 
 func (p *Provider) refreshPrepull(ctx context.Context) error {
-	var digests []string
-	for _, image := range p.tagged() {
-		d, err := p.registry.digest(ctx, image)
-		if err != nil {
-			return err
+	want, refs := map[string]string{}, map[string]string{}
+	volumes := []*corev1ac.VolumeApplyConfiguration{}
+	for _, img := range p.prepullImages() {
+		ref, policy := img.image, corev1.PullIfNotPresent
+		if _, _, tagged := splitImage(img.image); tagged {
+			d, err := p.registry.digest(ctx, img.image)
+			switch {
+			case err == nil:
+				ref = img.image + "@" + d
+			case errors.Is(err, errRegistryAuth):
+				policy = corev1.PullAlways
+			default:
+				return err
+			}
 		}
-		digests = append(digests, d)
+		refs[img.image] = ref
+		if policy == corev1.PullIfNotPresent {
+			want[img.image] = ref
+		}
+		volumes = append(volumes, corev1ac.Volume().WithName(img.volume).
+			WithImage(corev1ac.ImageVolumeSource().WithReference(ref).WithPullPolicy(policy)))
 	}
-	digest := strings.Join(digests, ",")
+	annotation, err := json.Marshal(refs)
+	if err != nil {
+		return err
+	}
 	ds, err := p.kube.AppsV1().DaemonSets(p.cfg.Namespace).Get(ctx, p.cfg.Prepull.DaemonSet, metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("get daemonset: %w", err)
 	}
-	if ds.Spec.Template.Annotations[annotationImageDigest] == digest {
+	p.track(want, string(annotation))
+	if ds.Spec.Template.Annotations[annotationImageDigest] == string(annotation) {
 		return nil
 	}
-	patch := fmt.Appendf(nil, `{"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, annotationImageDigest, digest)
-	if _, err := p.kube.AppsV1().DaemonSets(p.cfg.Namespace).Patch(ctx, ds.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		return fmt.Errorf("patch daemonset: %w", err)
+	if len(ds.Spec.Template.Spec.Containers) == 0 {
+		return fmt.Errorf("daemonset %s has no container", ds.Name)
 	}
-	p.log.Info("a session image changed, pulling it onto the nodes", "digests", digest)
+	mounts := make([]*corev1ac.VolumeMountApplyConfiguration, len(volumes))
+	for i, v := range volumes {
+		mounts[i] = corev1ac.VolumeMount().WithName(*v.Name).WithMountPath("/prepull/" + *v.Name).WithReadOnly(true)
+	}
+	apply := appsv1ac.DaemonSet(ds.Name, ds.Namespace).WithSpec(appsv1ac.DaemonSetSpec().WithTemplate(
+		corev1ac.PodTemplateSpec().
+			WithAnnotations(map[string]string{annotationImageDigest: string(annotation)}).
+			WithSpec(corev1ac.PodSpec().
+				WithContainers(corev1ac.Container().WithName(ds.Spec.Template.Spec.Containers[0].Name).WithVolumeMounts(mounts...)).
+				WithVolumes(volumes...))))
+	if _, err := p.kube.AppsV1().DaemonSets(ds.Namespace).Apply(ctx, apply, metav1.ApplyOptions{FieldManager: prepullManager, Force: true}); err != nil {
+		return fmt.Errorf("apply daemonset: %w", err)
+	}
+	p.log.Info("a session image changed, pulling it onto the nodes", "images", string(annotation))
 	return nil
+}
+
+// track makes want the target: images whose reference changed fall back to
+// their tag until the DaemonSet has pulled the new one everywhere.
+func (p *Provider) track(want map[string]string, annotation string) {
+	p.pinMu.Lock()
+	defer p.pinMu.Unlock()
+	maps.DeleteFunc(p.pinned, func(image, ref string) bool { return want[image] != ref })
+	if maps.Equal(p.pinned, want) {
+		p.pending = nil
+		return
+	}
+	p.pending = &rollout{want, annotation}
+}
+
+type rollout struct {
+	refs       map[string]string
+	annotation string
+}
+
+// checkRollout publishes the pending references once the DaemonSet carrying
+// them runs on every node; it reports whether a rollout is still awaited.
+func (p *Provider) checkRollout(ctx context.Context) (bool, error) {
+	p.pinMu.Lock()
+	pending := p.pending
+	p.pinMu.Unlock()
+	if pending == nil {
+		return false, nil
+	}
+	ds, err := p.kube.AppsV1().DaemonSets(p.cfg.Namespace).Get(ctx, p.cfg.Prepull.DaemonSet, metav1.GetOptions{})
+	if err != nil {
+		return true, fmt.Errorf("get daemonset: %w", err)
+	}
+	if ds.Spec.Template.Annotations[annotationImageDigest] != pending.annotation || !rolledOut(ds) {
+		return true, nil
+	}
+	p.pinMu.Lock()
+	defer p.pinMu.Unlock()
+	if p.pending != pending {
+		return true, nil
+	}
+	p.pinned, p.pending = pending.refs, nil
+	p.log.Info("session Pods use the pre-pulled images", "images", pending.annotation)
+	return false, nil
+}
+
+func rolledOut(ds *appsv1.DaemonSet) bool {
+	s := ds.Status
+	return s.ObservedGeneration >= ds.Generation &&
+		s.UpdatedNumberScheduled == s.DesiredNumberScheduled &&
+		s.NumberAvailable == s.DesiredNumberScheduled &&
+		s.NumberUnavailable == 0
 }
 
 // registry resolves image tags with the OCI distribution API, signing in
@@ -154,6 +261,9 @@ func (r *registry) digest(ctx context.Context, image string) (string, error) {
 			return "", err
 		}
 	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return "", fmt.Errorf("manifest %s: %w", image, errRegistryAuth)
+	}
 	if status != http.StatusOK {
 		return "", fmt.Errorf("manifest %s: %d %s", image, status, http.StatusText(status))
 	}
@@ -184,7 +294,7 @@ func (r *registry) head(ctx context.Context, target, token string) (int, http.He
 func (r *registry) token(ctx context.Context, challenge string) (string, error) {
 	scheme, params, _ := strings.Cut(challenge, " ")
 	if !strings.EqualFold(scheme, "Bearer") {
-		return "", fmt.Errorf("registry wants %q auth; only anonymous bearer tokens are supported", scheme)
+		return "", fmt.Errorf("registry wants %q auth, only anonymous bearer tokens are supported: %w", scheme, errRegistryAuth)
 	}
 	p := parseChallenge(params)
 	if p["realm"] == "" {
@@ -210,6 +320,9 @@ func (r *registry) token(ctx context.Context, challenge string) (string, error) 
 		return "", err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return "", fmt.Errorf("registry token: %w", errRegistryAuth)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("registry token: %s", resp.Status)
 	}
