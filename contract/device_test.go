@@ -58,6 +58,7 @@ func TestDevicesUnsupported(t *testing.T) {
 		{"delete", func() error { return c.DeleteDevice(ctx, "d1") }},
 		{"snapshot", func() error { _, err := c.CreateSnapshot(ctx, "d1", contract.CreateSnapshot{}); return err }},
 		{"restore", func() error { _, err := c.RestoreSnapshot(ctx, "d1", "s1"); return err }},
+		{"delete snapshot", func() error { return c.DeleteSnapshot(ctx, "d1", "s1") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := tc.call(); !errors.Is(err, contract.ErrUnsupported) {
@@ -128,8 +129,41 @@ func TestDevicesRoundTrip(t *testing.T) {
 		t.Fatalf("settings after a restart %+v, %v", st, err)
 	}
 
-	if _, err := c.CreateSnapshot(ctx, "phone", contract.CreateSnapshot{Label: "x"}); !errors.Is(err, contract.ErrUnsupported) {
-		t.Fatalf("snapshot: %v", err)
+	if _, err := c.CreateSnapshot(ctx, "phone", contract.CreateSnapshot{Label: "dark"}); !errors.Is(err, contract.ErrBusy) {
+		t.Fatalf("snapshot of a running device: %v", err)
+	}
+	if _, err := c.StopDevice(ctx, "phone"); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := c.CreateSnapshot(ctx, "phone", contract.CreateSnapshot{Label: "dark"})
+	if err != nil || snap.ID == "" || snap.Label != "dark" || snap.CreatedAt.IsZero() {
+		t.Fatalf("snapshot %+v, %v", snap, err)
+	}
+	ac = contract.NewAgentClient(running().Run.AgentURL, nil)
+	if _, err := ac.UpdateDevice(ctx, contract.DeviceSettings{DarkMode: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.RestoreSnapshot(ctx, "phone", snap.ID); !errors.Is(err, contract.ErrBusy) {
+		t.Fatalf("restore of a running device: %v", err)
+	}
+	if _, err := c.StopDevice(ctx, "phone"); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = c.RestoreSnapshot(ctx, "phone", snap.ID); err != nil || len(d.Snapshots) != 1 || d.Snapshots[0] != snap {
+		t.Fatalf("restore %+v, %v", d, err)
+	}
+	if _, err := c.RestoreSnapshot(ctx, "phone", "nope"); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("restore unknown: %v", err)
+	}
+	d = running()
+	if st, err := contract.NewAgentClient(d.Run.AgentURL, nil).Device(ctx); err != nil || !st.DarkMode {
+		t.Fatalf("settings after a restore %+v, %v", st, err)
+	}
+	if err := c.DeleteSnapshot(ctx, "phone", snap.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteSnapshot(ctx, "phone", snap.ID); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("delete snapshot twice: %v", err)
 	}
 	if list, err := c.ListDevices(ctx); err != nil || len(list) != 1 || list[0].Name != "Phone" {
 		t.Fatalf("list %+v, %v", list, err)

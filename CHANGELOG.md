@@ -56,6 +56,17 @@ Everything under `internal/` may change at any time.
   `Snapshot`, `CreateSnapshot`, `DeviceList`, `RunState`, `ValidDeviceID`
   and the `ProviderClient` methods for `/v1/devices`; `provider/docker` and
   `provider/fake` implement them. `Capabilities.Devices`.
+- Device snapshots (decision #233), a minor-level change:
+  `contract.DeviceProvider` gains `DeleteSnapshot` (and
+  `DELETE /v1/devices/{id}/snapshots/{snapshot}` with
+  `ProviderClient.DeleteSnapshot`), so other implementations of the
+  interface must add it (returning `contract.ErrUnsupported` is enough).
+  `provider/docker` and `provider/fake` now implement create, restore and
+  delete instead of answering 501; both refuse a device with a run with
+  `contract.ErrBusy`. `docker.Engine` gains `WaitContainer`, so custom
+  engines must add it; `docker.ContainerCreate` gains `User` and
+  `Entrypoint`. `ProviderClient.CreateSnapshot` and `RestoreSnapshot` no
+  longer time out.
 - `contract.Version`, `Capabilities.ContractVersion` and
   `StatusEvent.ContractVersion`; `contract.ErrUnsupported` maps to 501.
 - `CreateSession.ArtifactURL`, `ArtifactRef` and `Package` are optional:

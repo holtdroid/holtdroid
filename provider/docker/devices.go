@@ -2,10 +2,12 @@ package docker
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -14,16 +16,27 @@ import (
 )
 
 const (
-	labelDevice     = "holtdroid.device"
-	labelDeviceSpec = "holtdroid.device-spec"
+	labelDevice        = "holtdroid.device"
+	labelDeviceSpec    = "holtdroid.device-spec"
+	labelSnapshotOf    = "holtdroid.snapshot-of"
+	labelSnapshot      = "holtdroid.snapshot"
+	labelSnapshotLabel = "holtdroid.snapshot-label"
+
+	roleSnapshotHelper = "snapshot-helper"
+	snapshotMarker     = ".holtdroid-snapshot"
 )
 
 func deviceVolume(id string) string { return "holtdroid-device-" + id }
 
+func snapshotVolume(device, snapshot string) string {
+	return "holtdroid-snapshot-" + device + "-" + snapshot
+}
+
 type deviceRecord struct {
-	id      string
-	spec    contract.DeviceSpec
-	created time.Time
+	id        string
+	spec      contract.DeviceSpec
+	created   time.Time
+	snapshots []contract.Snapshot
 }
 
 func (p *Provider) deviceRecords(ctx context.Context, id string) (map[string]deviceRecord, error) {
@@ -47,6 +60,26 @@ func (p *Provider) deviceRecords(ctx context.Context, id string) (map[string]dev
 			r.spec = spec
 		}
 		out[did] = r
+	}
+	snaps, err := p.engine.ListVolumes(ctx, map[string]string{labelManagedBy: managedByValue, labelSnapshotOf: id})
+	if err != nil {
+		return nil, fmt.Errorf("list snapshot volumes: %w", err)
+	}
+	for _, v := range snaps {
+		r, ok := out[v.Labels[labelSnapshotOf]]
+		if !ok || v.Labels[labelSnapshot] == "" {
+			continue
+		}
+		r.snapshots = append(r.snapshots, contract.Snapshot{
+			ID:        v.Labels[labelSnapshot],
+			Label:     v.Labels[labelSnapshotLabel],
+			CreatedAt: parseTime(v.Labels[labelCreatedAt], p.now()),
+		})
+		out[r.id] = r
+	}
+	for id, r := range out {
+		slices.SortFunc(r.snapshots, func(a, b contract.Snapshot) int { return a.CreatedAt.Compare(b.CreatedAt) })
+		out[id] = r
 	}
 	return out, nil
 }
@@ -141,7 +174,7 @@ func (p *Provider) launchOf(spec contract.DeviceSpec) (launch, error) {
 }
 
 func (p *Provider) device(ctx context.Context, r deviceRecord, runID string) contract.Device {
-	d := contract.Device{ID: r.id, DeviceSpec: r.spec, State: contract.DeviceStopped, Snapshots: []contract.Snapshot{}, CreatedAt: r.created}
+	d := contract.Device{ID: r.id, DeviceSpec: r.spec, State: contract.DeviceStopped, Snapshots: append([]contract.Snapshot{}, r.snapshots...), CreatedAt: r.created}
 	if runID == "" {
 		return d
 	}
@@ -306,6 +339,15 @@ func (p *Provider) DeleteDevice(ctx context.Context, id string) error {
 	if _, err := p.stopDevice(ctx, id); err != nil {
 		return err
 	}
+	r, err := p.deviceRecord(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, s := range r.snapshots {
+		if err := p.engine.RemoveVolume(ctx, snapshotVolume(id, s.ID), true); err != nil {
+			return fmt.Errorf("remove snapshot volume: %w", err)
+		}
+	}
 	if err := p.engine.RemoveVolume(ctx, deviceVolume(id), true); err != nil {
 		return fmt.Errorf("remove device volume: %w", err)
 	}
@@ -318,16 +360,130 @@ func (p *Provider) DeleteDevice(ctx context.Context, id string) error {
 	return nil
 }
 
-func (p *Provider) CreateSnapshot(ctx context.Context, id string, _ contract.CreateSnapshot) (contract.Snapshot, error) {
-	if _, err := p.deviceRecord(ctx, id); err != nil {
-		return contract.Snapshot{}, err
+// stoppedDevice returns the device if it has no run; p.devMu is held.
+func (p *Provider) stoppedDevice(ctx context.Context, id string) (deviceRecord, error) {
+	r, err := p.deviceRecord(ctx, id)
+	if err != nil {
+		return r, err
 	}
-	return contract.Snapshot{}, fmt.Errorf("%w: snapshots of Docker devices", contract.ErrUnsupported)
+	runs, err := p.deviceRuns(ctx)
+	if err != nil {
+		return r, err
+	}
+	if runs[id] != "" {
+		return r, fmt.Errorf("%w: device %s has a run; stop it first", contract.ErrBusy, id)
+	}
+	return r, nil
 }
 
-func (p *Provider) RestoreSnapshot(ctx context.Context, id, _ string) (contract.Device, error) {
-	if _, err := p.deviceRecord(ctx, id); err != nil {
+func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.CreateSnapshot) (contract.Snapshot, error) {
+	p.devMu.Lock()
+	defer p.devMu.Unlock()
+	if _, err := p.stoppedDevice(ctx, id); err != nil {
+		return contract.Snapshot{}, err
+	}
+	s := contract.Snapshot{ID: strings.ToLower(rand.Text()[:12]), Label: req.Label, CreatedAt: p.now().UTC()}
+	vol := snapshotVolume(id, s.ID)
+	labels := map[string]string{
+		labelManagedBy:     managedByValue,
+		labelSnapshotOf:    id,
+		labelSnapshot:      s.ID,
+		labelSnapshotLabel: s.Label,
+		labelCreatedAt:     s.CreatedAt.Format(time.RFC3339Nano),
+	}
+	if err := p.engine.CreateVolume(ctx, vol, labels); err != nil {
+		return contract.Snapshot{}, fmt.Errorf("create snapshot volume: %w", err)
+	}
+	script := "cp -a /from/. /to/ && sync && touch /to/" + snapshotMarker
+	if err := p.runHelper(ctx, script, deviceVolume(id), vol); err != nil {
+		if rmErr := p.engine.RemoveVolume(context.WithoutCancel(ctx), vol, true); rmErr != nil {
+			p.log.Warn("remove failed snapshot volume", "volume", vol, "err", rmErr)
+		}
+		return contract.Snapshot{}, fmt.Errorf("snapshot device %s: %w", id, err)
+	}
+	return s, nil
+}
+
+func (p *Provider) RestoreSnapshot(ctx context.Context, id, snapshot string) (contract.Device, error) {
+	p.devMu.Lock()
+	defer p.devMu.Unlock()
+	r, err := p.stoppedDevice(ctx, id)
+	if err != nil {
 		return contract.Device{}, err
 	}
-	return contract.Device{}, fmt.Errorf("%w: snapshots of Docker devices", contract.ErrUnsupported)
+	if !slices.ContainsFunc(r.snapshots, func(s contract.Snapshot) bool { return s.ID == snapshot }) {
+		return contract.Device{}, fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, snapshot, id)
+	}
+	script := "test -f /from/" + snapshotMarker + " && find /to -mindepth 1 -delete && cp -a /from/. /to/ && rm -f /to/" + snapshotMarker + " && sync"
+	if err := p.runHelper(ctx, script, snapshotVolume(id, snapshot), deviceVolume(id)); err != nil {
+		return contract.Device{}, fmt.Errorf("restore device %s from snapshot %s: %w", id, snapshot, err)
+	}
+	return p.device(ctx, r, ""), nil
+}
+
+func (p *Provider) DeleteSnapshot(ctx context.Context, id, snapshot string) error {
+	p.devMu.Lock()
+	defer p.devMu.Unlock()
+	r, err := p.deviceRecord(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(r.snapshots, func(s contract.Snapshot) bool { return s.ID == snapshot }) {
+		return fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, snapshot, id)
+	}
+	if err := p.engine.RemoveVolume(ctx, snapshotVolume(id, snapshot), true); err != nil {
+		return fmt.Errorf("remove snapshot volume: %w", err)
+	}
+	return nil
+}
+
+// runHelper runs script in a throwaway container of the session image with
+// volume from mounted read-only at /from and volume to at /to. It runs to the
+// end even if the caller goes away, so a restore never stops halfway.
+func (p *Provider) runHelper(ctx context.Context, script, from, to string) error {
+	ctx = context.WithoutCancel(ctx)
+	if p.cfg.ImagePullPolicy != pullNever {
+		ok, err := p.engine.ImageExists(ctx, p.cfg.Image)
+		if err != nil {
+			return fmt.Errorf("check image %s: %w", p.cfg.Image, err)
+		}
+		if !ok {
+			if err := p.engine.PullImage(ctx, p.cfg.Image); err != nil {
+				return err
+			}
+		}
+	}
+	cid, err := p.engine.CreateContainer(ctx, "", ContainerCreate{
+		Image:      p.cfg.Image,
+		User:       "0",
+		Entrypoint: []string{"/bin/sh", "-c"},
+		Cmd:        []string{script},
+		Labels:     map[string]string{labelManagedBy: managedByValue, labelRole: roleSnapshotHelper},
+		HostConfig: HostConfig{
+			NetworkMode: "none",
+			Mounts: []Mount{
+				{Type: "volume", Source: from, Target: "/from", ReadOnly: true},
+				{Type: "volume", Source: to, Target: "/to"},
+			},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("create helper container: %w", err)
+	}
+	defer func() {
+		if err := p.engine.RemoveContainer(ctx, cid, true, false); err != nil {
+			p.log.Warn("remove helper container", "container", cid, "err", err)
+		}
+	}()
+	if err := p.engine.StartContainer(ctx, cid); err != nil {
+		return fmt.Errorf("start helper container: %w", err)
+	}
+	code, err := p.engine.WaitContainer(ctx, cid)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("helper container exited with code %d", code)
+	}
+	return nil
 }

@@ -7128,7 +7128,7 @@ broken one, and the api's proxy to the agent without copying it.
   fake provider keeps devices in memory and carries a run's device settings
   over to the next run as its stand-in for `/data`. Snapshots, export,
   import and image updates with a health gate are left for later and answer
-  501; Molo plans them for its P2.
+  501; Molo plans them for its P2. (Snapshots: #233.)
 - **Device mode** is a `CreateSession` without `artifactUrl`, `artifactRef`
   and `package` (all three, or none; `RegisterProvider` rejects a mix). Those
   fields lose their `minLength` and become optional in the OpenAPI. The
@@ -7229,3 +7229,52 @@ does nothing.
 with or without a VPN. Forwarding through `wifiup` is accepted regardless of
 Android's own tethering state, which only matters for the router this image
 adds.
+
+### #233 — Docker snapshots are volume copies made by a helper container
+
+**Context.** Molo's P2 needs snapshots of persistent devices (#229). Its
+plan is a btrfs image per device with instant copy-on-write snapshots, but
+that needs the btrfs module on every host and a loop mount in the Android
+container. A portable fallback has to work on any Docker host first, with
+nothing but the Engine API `provider/docker` already speaks, and keep the
+provider stateless.
+
+**Decision.**
+
+- A snapshot is a **named Docker volume**,
+  `holtdroid-snapshot-{device}-{snapshot}`, labelled with the device
+  (`holtdroid.snapshot-of`, not `holtdroid.device`, so it is never taken
+  for a device), the snapshot id, its label and creation time. The volume
+  list is the snapshot list, like the device volume is the device; nothing
+  goes into `stateFile`. Volumes beat a tar file in a directory: no new
+  configuration, no host path the provider container must share with the
+  daemon, and Docker's own tools see and remove them.
+- Copies run in a **short-lived helper container of the session image**
+  (`image`, already on the host for every run, Ubuntu with GNU coreutils):
+  root, no network, the source mounted read-only at `/from`, the target at
+  `/to`, `cp -a` keeping owners, modes and, where the daemon allows, xattrs.
+  No new image to pin or pull. The Engine interface gains `WaitContainer`
+  and `ContainerCreate` gains `User` and `Entrypoint` for it.
+- Snapshot and restore need a **stopped device**: a device with a run
+  answers 423 (`ErrBusy`; the contract has no 409 of its own besides
+  `ErrNoCapacity`). A copy of a live `/data` would tear SQLite files.
+- A finished copy writes the marker `.holtdroid-snapshot` into the snapshot
+  volume. A restore refuses a snapshot without it before touching anything,
+  so a copy cut short (provider crash) can't wipe a device; then it empties
+  the device volume, copies back and removes the marker. The helper runs to
+  the end even if the caller disconnects, so a restore never stops halfway
+  on its own. A failed snapshot removes its volume.
+- `DELETE /v1/devices/{id}/snapshots/{snapshot}` joins the contract;
+  deleting a device deletes its snapshots. Docker snapshots report no size:
+  volume labels are fixed at creation, and `system df` walks every volume.
+- The fake provider keeps snapshots in memory as copies of the device
+  settings it already carries between runs.
+
+**Consequences.** Snapshots cost a full copy in time and disk, and the API
+call blocks while it runs (the Go client has no timeout for create and
+restore). A snapshot sits on the same Docker host as the device: a rollback,
+not a backup. btrfs or reflink snapshots, live snapshots with `docker pause`,
+retention, disk guards and export stay with Molo's P2 and can replace the
+copy behind the same contract. `provider/docker/live_test.go` (build tag
+`dockerlive`, `HOLTDROID_DOCKER_HOST`) checks owners, modes, symlinks and the
+marker against a real Docker Engine.

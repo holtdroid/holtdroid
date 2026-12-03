@@ -68,7 +68,7 @@ type Device struct {
 type Snapshot struct {
 	ID        string    `json:"id"`
 	Label     string    `json:"label,omitempty"`
-	Size      int64     `json:"size,omitempty" doc:"bytes"`
+	Size      int64     `json:"size,omitempty" doc:"bytes; absent when the provider doesn't know"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -104,6 +104,7 @@ type DeviceProvider interface {
 	StopDevice(ctx context.Context, id string) (Device, error)
 	CreateSnapshot(ctx context.Context, id string, req CreateSnapshot) (Snapshot, error)
 	RestoreSnapshot(ctx context.Context, id, snapshot string) (Device, error)
+	DeleteSnapshot(ctx context.Context, id, snapshot string) error
 }
 
 const devicePattern = "^[a-z0-9][a-z0-9-]{0,62}$"
@@ -124,7 +125,7 @@ type createSnapshotInput struct {
 	Body CreateSnapshot
 }
 
-type restoreSnapshotInput struct {
+type snapshotInput struct {
 	ID       string `path:"id" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
 	Snapshot string `path:"snapshot" minLength:"1"`
 }
@@ -232,6 +233,7 @@ func registerDevices(api huma.API, p Provider) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "createSnapshot", Method: http.MethodPost, Path: "/v1/devices/{id}/snapshots", Tags: tags, DefaultStatus: http.StatusCreated,
+		Description: "Copies the stopped device's data into a new snapshot; 423 while the device has a run.",
 	}, func(ctx context.Context, in *createSnapshotInput) (*body[Snapshot], error) {
 		dp, err := devices()
 		if err != nil {
@@ -246,12 +248,23 @@ func registerDevices(api huma.API, p Provider) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "restoreSnapshot", Method: http.MethodPost, Path: "/v1/devices/{id}/snapshots/{snapshot}/restore", Tags: tags,
-	}, func(ctx context.Context, in *restoreSnapshotInput) (*body[Device], error) {
+		Description: "Replaces the stopped device's data with the snapshot's; 423 while the device has a run.",
+	}, func(ctx context.Context, in *snapshotInput) (*body[Device], error) {
 		dp, err := devices()
 		if err != nil {
 			return nil, toHuma(err)
 		}
 		return device(dp.RestoreSnapshot(ctx, in.ID, in.Snapshot))
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "deleteSnapshot", Method: http.MethodDelete, Path: "/v1/devices/{id}/snapshots/{snapshot}", Tags: tags, DefaultStatus: http.StatusNoContent,
+	}, func(ctx context.Context, in *snapshotInput) (*struct{}, error) {
+		dp, err := devices()
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return nil, toHuma(dp.DeleteSnapshot(ctx, in.ID, in.Snapshot))
 	})
 }
 
@@ -291,14 +304,22 @@ func (p *ProviderClient) StopDevice(ctx context.Context, id string) (Device, err
 	return d, err
 }
 
+func snapshotPath(id, snapshot string) string {
+	return devicePath(id) + "/snapshots/" + url.PathEscape(snapshot)
+}
+
 func (p *ProviderClient) CreateSnapshot(ctx context.Context, id string, req CreateSnapshot) (Snapshot, error) {
 	var s Snapshot
-	err := p.c.do(ctx, http.MethodPost, devicePath(id)+"/snapshots", req, &s)
+	err := p.c.withTimeout(0).do(ctx, http.MethodPost, devicePath(id)+"/snapshots", req, &s)
 	return s, err
 }
 
 func (p *ProviderClient) RestoreSnapshot(ctx context.Context, id, snapshot string) (Device, error) {
 	var d Device
-	err := p.c.do(ctx, http.MethodPost, devicePath(id)+"/snapshots/"+url.PathEscape(snapshot)+"/restore", nil, &d)
+	err := p.c.withTimeout(0).do(ctx, http.MethodPost, snapshotPath(id, snapshot)+"/restore", nil, &d)
 	return d, err
+}
+
+func (p *ProviderClient) DeleteSnapshot(ctx context.Context, id, snapshot string) error {
+	return p.c.do(ctx, http.MethodDelete, snapshotPath(id, snapshot), nil, nil)
 }

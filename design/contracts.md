@@ -198,8 +198,9 @@ for it. Device ids match `^[a-z0-9][a-z0-9-]{0,62}$`.
 | `DELETE` | `/v1/devices/{id}`                             | 204; stops the device and deletes its data                                                                                               |
 | `POST`   | `/v1/devices/{id}/start`                       | `Device`; starts a run on the device's data; a starting or running device is left as it is, a failed run is replaced                     |
 | `POST`   | `/v1/devices/{id}/stop`                        | `Device`; ends the run and keeps the data                                                                                                |
-| `POST`   | `/v1/devices/{id}/snapshots`                   | `CreateSnapshot` `{label}` → 201 `Snapshot`; 501 in the Docker and fake providers so far                                                 |
-| `POST`   | `/v1/devices/{id}/snapshots/{snapshot}/restore` | `Device`; 501 in the Docker and fake providers so far                                                                                    |
+| `POST`   | `/v1/devices/{id}/snapshots`                   | `CreateSnapshot` `{label}` → 201 `Snapshot`; copies the stopped device's data; 423 (`ErrBusy`) while it has a run                          |
+| `POST`   | `/v1/devices/{id}/snapshots/{snapshot}/restore` | `Device`; replaces the stopped device's data with the snapshot's; 423 while it has a run, 404 for an unknown snapshot                     |
+| `DELETE` | `/v1/devices/{id}/snapshots/{snapshot}`        | 204; deletes the snapshot; deleting the device deletes its snapshots too                                                                  |
 
 ```go
 type DeviceSpec struct {
@@ -221,7 +222,7 @@ type Device struct {
 	Reason    string         // set when failed
 	RunID     string         // the run's session id; empty while stopped
 	Run       *Session       // the run
-	Snapshots []Snapshot     // {id, label, size, createdAt}; empty so far
+	Snapshots []Snapshot     // {id, label, size, createdAt}, oldest first; size is optional
 	CreatedAt time.Time
 }
 ```
@@ -235,6 +236,17 @@ spec changed by `PUT` goes into `stateFile` (`devices`), since labels are
 immutable; without a state file such a change lasts until the provider
 restarts. `resources` and `quota` override `resources.limits` and the
 redroid `dataLimit` for that device's runs.
+
+A Docker snapshot (decision #233) is the named volume
+`holtdroid-snapshot-{device}-{snapshot}`, labelled
+`holtdroid.snapshot-of={device}`, `holtdroid.snapshot={snapshot}`,
+`holtdroid.snapshot-label` and `holtdroid.created-at`; listing the
+volumes is the list of snapshots. A short-lived helper container of the
+session image (`image`, root, no network) copies with `cp -a` from the
+device volume mounted read-only into the new volume and then writes the
+marker `.holtdroid-snapshot`; a restore refuses a snapshot without the
+marker, empties the device volume and copies back. Docker snapshots
+report no size.
 
 ```go
 type Capabilities struct {

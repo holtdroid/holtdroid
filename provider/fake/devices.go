@@ -2,9 +2,11 @@ package fake
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/holtdroid/holtdroid/contract"
@@ -13,9 +15,16 @@ import (
 // persistent is a fake persistent device; its settings stand in for /data
 // and carry over from one run to the next.
 type persistent struct {
-	spec     contract.DeviceSpec
-	created  time.Time
-	run      string
+	spec      contract.DeviceSpec
+	created   time.Time
+	run       string
+	settings  *contract.DeviceState
+	snapshots []snapshot
+	seq       int
+}
+
+type snapshot struct {
+	contract.Snapshot
 	settings *contract.DeviceState
 }
 
@@ -29,6 +38,9 @@ func (p *Provider) persistent(id string) (*persistent, error) {
 
 func (p *Provider) deviceLocked(id string, r *persistent) contract.Device {
 	d := contract.Device{ID: id, DeviceSpec: r.spec, State: contract.DeviceStopped, Snapshots: []contract.Snapshot{}, CreatedAt: r.created}
+	for _, s := range r.snapshots {
+		d.Snapshots = append(d.Snapshots, s.Snapshot)
+	}
 	if run, ok := p.sessions[r.run]; ok {
 		s := run.session()
 		d.State, d.RunID, d.Run = contract.RunState(s.State), s.ID, &s
@@ -178,16 +190,80 @@ func (p *Provider) keep(d *device) {
 	r.settings, r.run = &settings, ""
 }
 
-func (p *Provider) CreateSnapshot(_ context.Context, id string, _ contract.CreateSnapshot) (contract.Snapshot, error) {
-	if _, err := p.GetDevice(context.Background(), id); err != nil {
-		return contract.Snapshot{}, err
+// stopped returns the device if it has no run; p.mu is held.
+func (p *Provider) stopped(id string) (*persistent, error) {
+	r, err := p.persistent(id)
+	if err != nil {
+		return nil, err
 	}
-	return contract.Snapshot{}, fmt.Errorf("%w: snapshots of fake devices", contract.ErrUnsupported)
+	if _, ok := p.sessions[r.run]; ok {
+		return nil, fmt.Errorf("%w: device %s has a run; stop it first", contract.ErrBusy, id)
+	}
+	return r, nil
 }
 
-func (p *Provider) RestoreSnapshot(_ context.Context, id, _ string) (contract.Device, error) {
-	if _, err := p.GetDevice(context.Background(), id); err != nil {
+func cloneSettings(s *contract.DeviceState) *contract.DeviceState {
+	if s == nil {
+		return nil
+	}
+	var c contract.DeviceState
+	raw, _ := json.Marshal(s)
+	_ = json.Unmarshal(raw, &c)
+	return &c
+}
+
+func (p *Provider) CreateSnapshot(_ context.Context, id string, req contract.CreateSnapshot) (contract.Snapshot, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r, err := p.stopped(id)
+	if err != nil {
+		return contract.Snapshot{}, err
+	}
+	r.seq++
+	s := snapshot{
+		ID:        "s" + strconv.Itoa(r.seq),
+		Label:     req.Label,
+		CreatedAt: p.now().UTC(),
+		settings:  cloneSettings(r.settings),
+	}
+	r.snapshots = append(r.snapshots, s)
+	return s.Snapshot, nil
+}
+
+func (r *persistent) snapshot(device, id string) (int, error) {
+	i := slices.IndexFunc(r.snapshots, func(s snapshot) bool { return s.ID == id })
+	if i < 0 {
+		return 0, fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, id, device)
+	}
+	return i, nil
+}
+
+func (p *Provider) RestoreSnapshot(_ context.Context, id, snapshot string) (contract.Device, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r, err := p.stopped(id)
+	if err != nil {
 		return contract.Device{}, err
 	}
-	return contract.Device{}, fmt.Errorf("%w: snapshots of fake devices", contract.ErrUnsupported)
+	i, err := r.snapshot(id, snapshot)
+	if err != nil {
+		return contract.Device{}, err
+	}
+	r.settings = cloneSettings(r.snapshots[i].settings)
+	return p.deviceLocked(id, r), nil
+}
+
+func (p *Provider) DeleteSnapshot(_ context.Context, id, snapshot string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r, err := p.persistent(id)
+	if err != nil {
+		return err
+	}
+	i, err := r.snapshot(id, snapshot)
+	if err != nil {
+		return err
+	}
+	r.snapshots = slices.Delete(r.snapshots, i, i+1)
+	return nil
 }

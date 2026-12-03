@@ -54,9 +54,17 @@ A provider that reports `capabilities.devices` also keeps devices whose data
 outlives their runs: `PUT`/`GET`/`DELETE /v1/devices/{id}`,
 `GET /v1/devices`, `POST /v1/devices/{id}/start` and `…/stop`. Each start is
 a device-mode session listed under `/v1/sessions`; stopping it, or deleting
-that session, keeps the data, and only deleting the device removes it. The
-Docker and fake providers implement it; the others answer `501`. The portal
-itself doesn't use devices yet.
+that session, keeps the data, and only deleting the device removes it.
+
+A stopped device can be snapshotted and rolled back:
+`POST /v1/devices/{id}/snapshots` (`{label}`),
+`POST /v1/devices/{id}/snapshots/{snapshot}/restore` and
+`DELETE /v1/devices/{id}/snapshots/{snapshot}`; a device with a run answers
+`423`. The Docker provider copies the device's data volume into a separate
+volume per snapshot on the same host, so a snapshot is a rollback point,
+not a backup, and takes as long as copying the data. The Docker and fake
+providers implement devices; the others answer `501`. The portal itself
+doesn't use devices yet.
 
 ## Node info
 

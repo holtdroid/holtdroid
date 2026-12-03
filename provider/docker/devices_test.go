@@ -111,15 +111,73 @@ func TestDockerDevicesRoundTrip(t *testing.T) {
 		t.Fatalf("after deleting the run = %+v, %v", d, err)
 	}
 
-	if _, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{}); !errors.Is(err, contract.ErrUnsupported) {
-		t.Fatalf("snapshot = %v, want ErrUnsupported", err)
+	data := func(vol string, set ...string) string {
+		fd.mu.Lock()
+		defer fd.mu.Unlock()
+		if len(set) > 0 {
+			fd.volumeData[vol] = set[0]
+		}
+		return fd.volumeData[vol]
 	}
-	if _, err := c.RestoreSnapshot(ctx, "pixel", "s1"); !errors.Is(err, contract.ErrUnsupported) {
-		t.Fatalf("restore = %v, want ErrUnsupported", err)
+	data("holtdroid-device-pixel", "v1")
+	snap, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{Label: "before update"})
+	if err != nil || snap.ID == "" || snap.Label != "before update" || snap.CreatedAt.IsZero() {
+		t.Fatalf("snapshot = %+v, %v", snap, err)
+	}
+	snapVol := "holtdroid-snapshot-pixel-" + snap.ID
+	helper := fd.byRole("snapshot-helper")
+	fd.mu.Lock()
+	labels := fd.volumes[snapVol]
+	fd.mu.Unlock()
+	if labels["holtdroid.snapshot-of"] != "pixel" || labels["holtdroid.device"] != "" || data(snapVol) != "v1" || helper != nil {
+		t.Fatalf("snapshot volume labels %v, data %q, helper left %v", labels, data(snapVol), helper != nil)
+	}
+	if list, err := c.ListDevices(ctx); err != nil || len(list) != 1 || len(list[0].Snapshots) != 1 || list[0].Snapshots[0] != snap {
+		t.Fatalf("list with a snapshot = %+v, %v", list, err)
+	}
+
+	data("holtdroid-device-pixel", "v2")
+	d, err = c.RestoreSnapshot(ctx, "pixel", snap.ID)
+	if err != nil || d.State != contract.DeviceStopped || len(d.Snapshots) != 1 || data("holtdroid-device-pixel") != "v1" {
+		t.Fatalf("restore = %+v, %v, data %q", d, err, data("holtdroid-device-pixel"))
+	}
+	if _, err := c.RestoreSnapshot(ctx, "pixel", "nope"); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("restore unknown = %v, want ErrNotFound", err)
+	}
+
+	fd.mu.Lock()
+	fd.helperExit = 1
+	fd.mu.Unlock()
+	if _, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{}); err == nil {
+		t.Fatal("a failed copy must fail the snapshot")
+	}
+	fd.mu.Lock()
+	fd.helperExit = 0
+	vols := len(fd.volumes)
+	fd.mu.Unlock()
+	if vols != 2 {
+		t.Fatalf("a failed snapshot must remove its volume: %d volumes", vols)
+	}
+
+	second, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteSnapshot(ctx, "pixel", second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DeleteSnapshot(ctx, "pixel", second.ID); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("second delete = %v, want ErrNotFound", err)
 	}
 
 	if _, err := c.StartDevice(ctx, "pixel"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{}); !errors.Is(err, contract.ErrBusy) {
+		t.Fatalf("snapshot of a running device = %v, want ErrBusy", err)
+	}
+	if _, err := c.RestoreSnapshot(ctx, "pixel", snap.ID); !errors.Is(err, contract.ErrBusy) {
+		t.Fatalf("restore of a running device = %v, want ErrBusy", err)
 	}
 	if err := c.DeleteDevice(ctx, "pixel"); err != nil {
 		t.Fatal(err)

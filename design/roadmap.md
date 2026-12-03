@@ -424,10 +424,11 @@ Goal: several Android devices per node instead of one emulator per node.
 - [ ] `apidiff` against the last tag in `make check`, failing on a breaking change without a CHANGELOG entry
 - [ ] `doc.go` in every public package
 - [x] `contract.Version` (provider capabilities and agent status) and the public `agentproxy` the api's session proxy now uses (decision #229)
-- [x] Devices in the Provider contract (decision #229): optional `contract.DeviceProvider` with `/v1/devices` (put, list, get, delete, start, stop; snapshots answer 501), implemented in `provider/docker` (named data volume kept across runs) and `provider/fake` (in memory); runs are device-mode sessions
+- [x] Devices in the Provider contract (decision #229): optional `contract.DeviceProvider` with `/v1/devices` (put, list, get, delete, start, stop), implemented in `provider/docker` (named data volume kept across runs) and `provider/fake` (in memory); runs are device-mode sessions
 - [x] Agent device mode (decision #229): a session without `artifactUrl`, `artifactRef` and `package` installs and launches nothing, leaves the home screen alone and always resumes
 - [x] Device screen as the `@holtdroid/device-screen` workspace package in `web/packages/device-screen` (decision #230): headless hook, canvas component with an imperative handle, audio and stream helpers; the portal consumes it as `workspace:*`; consumers take it from the Go module of the same commit
-- [ ] Device snapshots, export/import and image updates with a health gate; reconcile of device runs after a Docker host reboot
+- [x] Device snapshots (decision #233): create, restore and delete on a stopped device (`DELETE /v1/devices/{id}/snapshots/{snapshot}` is new); `provider/docker` copies the data volume into a labelled snapshot volume with a helper container of the session image, `provider/fake` keeps them in memory
+- [ ] Device export/import and image updates with a health gate; reconcile of device runs after a Docker host reboot; btrfs/reflink snapshots of a running device (Molo P2)
 - [ ] `doctor`
 - [ ] `contract/conformance` (also listed in Phase 1)
 

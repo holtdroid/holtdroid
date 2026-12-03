@@ -53,6 +53,9 @@ type fakeDocker struct {
 	images     map[string]bool
 	containers map[string]*fakeContainer
 	volumes    map[string]map[string]string
+	volumeData map[string]string
+	complete   map[string]bool
+	helperExit int64
 	pullHook   func(ctx context.Context, ref string) error
 	failStart  string // role whose StartContainer fails
 	missingGPU bool   // fail StartContainer when /dev/dri/renderD128 is requested
@@ -82,6 +85,8 @@ func newFakeDocker() *fakeDocker {
 		},
 		containers: map[string]*fakeContainer{},
 		volumes:    map[string]map[string]string{},
+		volumeData: map[string]string{},
+		complete:   map[string]bool{},
 		nextIP:     10,
 	}
 }
@@ -247,6 +252,20 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/wait"):
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/wait")
+		f.mu.Lock()
+		c, ok := f.containers[id]
+		if !ok {
+			f.mu.Unlock()
+			http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
+			return
+		}
+		code := f.runHelper(c)
+		c.state, c.status = "exited", "Exited"
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]int64{"StatusCode": code})
+
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/containers/"):
 		id := strings.TrimPrefix(path, "/containers/")
 		f.mu.Lock()
@@ -312,6 +331,8 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		_, ok := f.volumes[name]
 		delete(f.volumes, name)
+		delete(f.volumeData, name)
+		delete(f.complete, name)
 		f.mu.Unlock()
 		if !ok {
 			http.Error(w, `{"message":"no such volume"}`, http.StatusNotFound)
@@ -322,6 +343,34 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "unhandled: "+r.Method+" "+path, http.StatusNotFound)
 	}
+}
+
+// runHelper plays a snapshot helper's script on volumeData; f.mu is held.
+func (f *fakeDocker) runHelper(c *fakeContainer) int64 {
+	if f.helperExit != 0 {
+		return f.helperExit
+	}
+	var from, to string
+	for _, m := range c.spec.HostConfig.Mounts {
+		switch m.Target {
+		case "/from":
+			from = m.Source
+		case "/to":
+			to = m.Source
+		}
+	}
+	if _, ok := f.volumes[to]; !ok || from == "" || len(c.spec.Cmd) != 1 {
+		return 125
+	}
+	if strings.Contains(c.spec.Cmd[0], "find /to") {
+		if !f.complete[from] {
+			return 1
+		}
+		f.volumeData[to] = f.volumeData[from]
+		return 0
+	}
+	f.volumeData[to], f.complete[to] = f.volumeData[from], true
+	return 0
 }
 
 func parseLabelFilters(raw string) map[string]string {

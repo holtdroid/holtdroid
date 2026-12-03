@@ -54,7 +54,7 @@ cmd/holtdroid/            main + cobra subcommands (api, provider-fake, provider
 cmd/holtdroid-connect/    `holtdroid`, the client users run on their computers (served by the api via /tunnel.sh)
 contract/                 public: shared request/response types + huma operations + Go clients for the Provider/Agent/Node APIs, ShellPolicy, Version, the optional Devices extension
 session/                  public: runtime-neutral redroid session spec (screens, boot args, env, capabilities, seccomp) shared by provider-emulator and provider-docker
-provider/docker/          public: Provider on the Docker Engine API, with persistent devices (named data volumes)
+provider/docker/          public: Provider on the Docker Engine API, with persistent devices (named data volumes) and their snapshots
 provider/fake/            public: simulated devices for dev and tests
 vpn/                      public: sing-box sidecar config: locations as sing-box outbounds, no vendor code
 hostinfo/                 public: a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)

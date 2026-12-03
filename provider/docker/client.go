@@ -32,6 +32,7 @@ type Engine interface {
 	StartContainer(ctx context.Context, id string) error
 	StopContainer(ctx context.Context, id string, timeoutSeconds int) error
 	RemoveContainer(ctx context.Context, id string, force, volumes bool) error
+	WaitContainer(ctx context.Context, id string) (int64, error)
 	PutArchive(ctx context.Context, id, destPath string, tarData []byte) error
 	ImageExists(ctx context.Context, ref string) (bool, error)
 	PullImage(ctx context.Context, ref string) error
@@ -93,6 +94,8 @@ type ContainerInspect struct {
 
 type ContainerCreate struct {
 	Image            string            `json:"Image"`
+	User             string            `json:"User,omitempty"`
+	Entrypoint       []string          `json:"Entrypoint,omitempty"`
 	Cmd              []string          `json:"Cmd,omitempty"`
 	Env              []string          `json:"Env,omitempty"`
 	Labels           map[string]string `json:"Labels,omitempty"`
@@ -335,6 +338,28 @@ func (c *Client) RemoveContainer(ctx context.Context, id string, force, volumes 
 		return nil
 	}
 	return err
+}
+
+// WaitContainer blocks until the container exits and returns its exit code.
+func (c *Client) WaitContainer(ctx context.Context, id string) (int64, error) {
+	resp, err := c.do(ctx, c.pull, http.MethodPost, "/containers/"+url.PathEscape(id)+"/wait", nil, "")
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		StatusCode int64 `json:"StatusCode"`
+		Error      *struct {
+			Message string `json:"Message"`
+		} `json:"Error"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return 0, err
+	}
+	if out.Error != nil && out.Error.Message != "" {
+		return out.StatusCode, fmt.Errorf("wait for container %s: %s", id, out.Error.Message)
+	}
+	return out.StatusCode, nil
 }
 
 func (c *Client) PutArchive(ctx context.Context, id, destPath string, tarData []byte) error {
