@@ -52,7 +52,7 @@
 {{- end }}
 {{- $refresh := and $e.prepull.enabled $e.prepull.refresh.enabled (eq $e.session.image.pullPolicy "Always") -}}
 {{- $prepullPolicy := ternary "Never" "IfNotPresent" (eq $e.session.image.pullPolicy "Never") -}}
-{{- $_ := set $cfg "prepull" (dict "refresh" $refresh "daemonSet" (ternary (printf "%s-session-prepull" $name) "" $refresh) "interval" $e.prepull.refresh.interval) -}}
+{{- $_ := set $cfg "prepull" (dict "refresh" $refresh "daemonSet" (ternary (printf "%s-session-prepull" $name) "" $e.prepull.enabled) "interval" $e.prepull.refresh.interval) -}}
 {{- $maintenance := printf "%s-%s-maintenance" $name $component -}}
 {{- $_ := set $cfg "maintenance" $maintenance -}}
 {{- if $e.nodeInfo.enabled }}
@@ -97,7 +97,7 @@ rules:
     resources: [configmaps]
     resourceNames: [{{ $maintenance }}]
     verbs: [get, update]
-  {{- if $refresh }}
+  {{- if $e.prepull.enabled }}
   - apiGroups: [apps]
     resources: [daemonsets]
     resourceNames: [{{ $name }}-session-prepull]

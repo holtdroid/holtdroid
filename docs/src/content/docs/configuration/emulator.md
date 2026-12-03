@@ -454,12 +454,21 @@ server-side apply field manager, so Argo CD and Helm leave them alone. A
 moved tag rolls the DaemonSet and the nodes pull the new layers in the
 background. The provider watches that rollout every few seconds; once every
 node runs the new pod, session Pods start from the same `repo:tag@digest`
-with `IfNotPresent` and don't contact the registry at all. While the rollout
-is in progress (and after a provider restart, until the digests in the
-DaemonSet match the registry's), an image whose tag moved starts from the
-tag with `Always`, as without the refresh, so a session never gets an older
-build than the tag points to. Images pinned by digest are pre-pulled as they
-are and used with `IfNotPresent`.
+with `IfNotPresent` and don't contact the registry at all. The provider only
+notices a moved tag at its next refresh, so for up to `interval` after a push
+sessions keep starting the previously published build. That matters for the
+redroid images, which holtdroid-redroid publishes on its own schedule; a
+holtdroid deploy restarts the provider, which resolves the session image
+again right away. From that refresh until the rollout finishes (and after a
+provider restart, until the digests in the DaemonSet match the registry's),
+an image whose tag moved starts from the tag with `Always`, as without the
+refresh, never from the older digest. Images pinned by digest are pre-pulled
+as they are and used with `IfNotPresent`. If the provider's volumes go
+missing from the DaemonSet (a hand edit, another field manager), it puts them
+back at the next refresh and uses the tag for those images until that
+rollout is done. When you turn `prepull.refresh` off, or set a policy other
+than `Always`, the provider removes its volumes, mounts and annotation from
+the DaemonSet on start, and the chart's own volumes take over.
 
 The registry is queried anonymously, which works for public images. An image
 whose registry wants credentials is pre-pulled by its tag with `Always` and

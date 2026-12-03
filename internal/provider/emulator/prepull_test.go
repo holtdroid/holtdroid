@@ -7,14 +7,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestSplitImage(t *testing.T) {
@@ -375,5 +378,81 @@ func TestPrepullOwnsOnlyItsVolumes(t *testing.T) {
 	}
 	if _, ok := got["chart"]; !ok {
 		t.Fatalf("the chart's volume is gone: %v", got)
+	}
+}
+
+func TestPrepullRepairsRemovedVolumes(t *testing.T) {
+	p, _, kube := prepullFixture(t, nil)
+	refresh(t, p, kube)
+	setRollout(t, kube, true)
+	if _, err := p.checkRollout(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ds := prepullDS(t, kube)
+	ds.Spec.Template.Spec.Volumes = slices.DeleteFunc(ds.Spec.Template.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "session" })
+	ds.Generation++
+	if _, err := kube.AppsV1().DaemonSets("holtdroid").Update(t.Context(), ds, metav1.UpdateOptions{FieldManager: "kubectl-edit"}); err != nil {
+		t.Fatal(err)
+	}
+	setRollout(t, kube, true)
+	refresh(t, p, kube)
+	if _, policy := p.pullRef(sessionMain); policy != corev1.PullAlways {
+		t.Fatalf("session image still pinned while the DaemonSet lacks it: %s", policy)
+	}
+	if _, policy := p.pullRef(redroid15); policy != corev1.PullIfNotPresent {
+		t.Fatalf("untouched redroid image unpinned: %s", policy)
+	}
+	if _, ok := volumeRefs(prepullDS(t, kube))["session"]; !ok {
+		t.Fatal("session volume not restored")
+	}
+	setRollout(t, kube, true)
+	if _, err := p.checkRollout(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ := p.pullRef(sessionMain); ref != sessionMain+"@sha256:one" {
+		t.Fatalf("pullRef %s after the repair rolled out", ref)
+	}
+}
+
+func TestPrepullReleaseWhenRefreshIsOff(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		applied bool
+	}{
+		{"removes what the provider applied", true},
+		{"leaves a DaemonSet it never touched alone", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, kube := prepullFixture(t, nil)
+			ds := prepullDS(t, kube)
+			ds.Spec.Template.Spec.Volumes = []corev1.Volume{{Name: "chart", EmptyDir: &corev1.EmptyDirVolumeSource{}}}
+			if _, err := kube.AppsV1().DaemonSets("holtdroid").Update(t.Context(), ds, metav1.UpdateOptions{FieldManager: "argocd-controller"}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.applied {
+				refresh(t, p, kube)
+			}
+			kube.ClearActions()
+			off := newProvider(t, kube, func(c *Config) {
+				c.ImagePullPolicy = "Always"
+				c.Prepull = Prepull{Refresh: false, DaemonSet: "holtdroid-session-prepull", Interval: time.Minute}
+			})
+			off.log = p.log
+			off.RefreshPrepull(t.Context())
+			patched := slices.ContainsFunc(kube.Actions(), func(a k8stesting.Action) bool { return a.GetVerb() == "patch" })
+			if patched != tc.applied {
+				t.Fatalf("patched %v", patched)
+			}
+			ds = prepullDS(t, kube)
+			if got := volumeRefs(ds); !maps.Equal(got, map[string]string{"chart": ""}) {
+				t.Fatalf("volumes %v", got)
+			}
+			if _, ok := ds.Spec.Template.Annotations[annotationImageDigest]; ok {
+				t.Fatal("annotation left behind")
+			}
+			if m := ds.Spec.Template.Spec.Containers[0].VolumeMounts; len(m) != 0 {
+				t.Fatalf("mounts left behind: %v", m)
+			}
+		})
 	}
 }

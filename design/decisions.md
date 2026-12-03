@@ -6756,7 +6756,10 @@ on that one DaemonSet. The provider keeps an image → reference map for Pod
 rendering and publishes a reference only once the DaemonSet carrying it has
 rolled out: observed generation caught up, every scheduled pod updated and
 available. After a change it polls the DaemonSet every 3 s instead of waiting
-for the next `interval`. An image whose reference changed falls back to the
+for the next `interval`; both the publish and the "nothing to apply" check
+compare the DaemonSet's actual volumes and mounts, not just the annotation,
+so volumes removed by hand or by another manager are put back and their
+images fall back to the tag until that rollout is done. An image whose reference changed falls back to the
 tag and the configured policy until then, never to the previous digest, so
 the api and the agent don't run different builds after a deploy. On start the
 map is empty until the DaemonSet's references equal what the registry
@@ -6764,15 +6767,23 @@ returns now and it has rolled out. A registry error other than an auth
 refusal leaves the DaemonSet and the published map as they are. Without the
 refresh (off, or a policy other than `Always`) the chart keeps its own
 volumes and init container with `IfNotPresent` (`Never` with `Never`), so
-they no longer re-pull either, and session Pods behave as before. Parallel
+they no longer re-pull either, and session Pods behave as before. The chart
+still names the DaemonSet and grants `get`/`patch` on it whenever the
+prepull is enabled, so a provider with the refresh off applies an empty
+configuration under its manager on start, and server-side apply prunes the
+volumes, mounts and annotation it left there. Parallel
 image pulls in kubelet are left alone: a Pod's containers are pulled and
 started in order, so they couldn't overlap the android and agent pulls.
 Supersedes the mechanism of #32.
 
 **Consequences.** In steady state no session start talks to the registry,
 and nodes see one pull per new build instead of one per tag every minute.
-A new build reaches sessions after the next refresh plus the DaemonSet
-rollout; in between sessions pull it themselves, as before. A node whose
+A moved tag reaches sessions only after the next refresh (up to
+`interval`) plus the DaemonSet rollout: until the refresh they keep the
+previously published digest, and only during the rollout do they use the
+tag with the configured policy. Redroid images, which holtdroid-redroid
+pushes independently of a holtdroid deploy, are delayed this way; the
+session image is resolved again when a deploy restarts the provider. A node whose
 prepull pod isn't available holds back publication for every node. The
 DaemonSet's pods hold the pinned images, so image GC keeps them; the old
 digest goes once the rollout replaces the pods. Switching an existing

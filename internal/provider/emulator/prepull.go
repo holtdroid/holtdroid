@@ -9,11 +9,13 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
@@ -68,6 +70,11 @@ func (p *Provider) pullRef(image string) (string, corev1.PullPolicy) {
 // RefreshPrepull watches the session images until ctx ends.
 func (p *Provider) RefreshPrepull(ctx context.Context) {
 	if !p.cfg.Prepull.active(p.cfg.ImagePullPolicy) {
+		if p.cfg.Prepull.DaemonSet != "" {
+			if err := p.releasePrepull(ctx); err != nil && ctx.Err() == nil {
+				p.log.Warn("prepull release", "err", err)
+			}
+		}
 		return
 	}
 	next := time.Now()
@@ -94,9 +101,14 @@ func (p *Provider) RefreshPrepull(ctx context.Context) {
 	}
 }
 
+type prepullVolume struct {
+	name, ref string
+	policy    corev1.PullPolicy
+}
+
 func (p *Provider) refreshPrepull(ctx context.Context) error {
 	want, refs := map[string]string{}, map[string]string{}
-	volumes := []*corev1ac.VolumeApplyConfiguration{}
+	volumes := map[string]prepullVolume{}
 	for _, img := range p.prepullImages() {
 		ref, policy := img.image, corev1.PullIfNotPresent
 		if _, _, tagged := splitImage(img.image); tagged {
@@ -114,8 +126,7 @@ func (p *Provider) refreshPrepull(ctx context.Context) error {
 		if policy == corev1.PullIfNotPresent {
 			want[img.image] = ref
 		}
-		volumes = append(volumes, corev1ac.Volume().WithName(img.volume).
-			WithImage(corev1ac.ImageVolumeSource().WithReference(ref).WithPullPolicy(policy)))
+		volumes[img.image] = prepullVolume{img.volume, ref, policy}
 	}
 	annotation, err := json.Marshal(refs)
 	if err != nil {
@@ -125,23 +136,33 @@ func (p *Provider) refreshPrepull(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("get daemonset: %w", err)
 	}
-	p.track(want, string(annotation))
-	if ds.Spec.Template.Annotations[annotationImageDigest] == string(annotation) {
+	live := liveVolumes(ds)
+	carried, all := map[string]bool{}, true
+	for image, v := range volumes {
+		carried[image] = live[v.name] == v
+		all = all && carried[image]
+	}
+	p.track(want, string(annotation), slices.Collect(maps.Values(volumes)), carried)
+	if ds.Spec.Template.Annotations[annotationImageDigest] == string(annotation) && all {
 		return nil
 	}
 	if len(ds.Spec.Template.Spec.Containers) == 0 {
 		return fmt.Errorf("daemonset %s has no container", ds.Name)
 	}
-	mounts := make([]*corev1ac.VolumeMountApplyConfiguration, len(volumes))
-	for i, v := range volumes {
-		mounts[i] = corev1ac.VolumeMount().WithName(*v.Name).WithMountPath("/prepull/" + *v.Name).WithReadOnly(true)
+	var vols []*corev1ac.VolumeApplyConfiguration
+	var mounts []*corev1ac.VolumeMountApplyConfiguration
+	for _, img := range p.prepullImages() {
+		v := volumes[img.image]
+		vols = append(vols, corev1ac.Volume().WithName(v.name).
+			WithImage(corev1ac.ImageVolumeSource().WithReference(v.ref).WithPullPolicy(v.policy)))
+		mounts = append(mounts, corev1ac.VolumeMount().WithName(v.name).WithMountPath("/prepull/"+v.name).WithReadOnly(true))
 	}
 	apply := appsv1ac.DaemonSet(ds.Name, ds.Namespace).WithSpec(appsv1ac.DaemonSetSpec().WithTemplate(
 		corev1ac.PodTemplateSpec().
 			WithAnnotations(map[string]string{annotationImageDigest: string(annotation)}).
 			WithSpec(corev1ac.PodSpec().
 				WithContainers(corev1ac.Container().WithName(ds.Spec.Template.Spec.Containers[0].Name).WithVolumeMounts(mounts...)).
-				WithVolumes(volumes...))))
+				WithVolumes(vols...))))
 	if _, err := p.kube.AppsV1().DaemonSets(ds.Namespace).Apply(ctx, apply, metav1.ApplyOptions{FieldManager: prepullManager, Force: true}); err != nil {
 		return fmt.Errorf("apply daemonset: %w", err)
 	}
@@ -149,22 +170,64 @@ func (p *Provider) refreshPrepull(ctx context.Context) error {
 	return nil
 }
 
-// track makes want the target: images whose reference changed fall back to
-// their tag until the DaemonSet has pulled the new one everywhere.
-func (p *Provider) track(want map[string]string, annotation string) {
+// liveVolumes returns the DaemonSet's image volumes that its first container
+// mounts under /prepull, by name.
+func liveVolumes(ds *appsv1.DaemonSet) map[string]prepullVolume {
+	mounted := map[string]bool{}
+	if c := ds.Spec.Template.Spec.Containers; len(c) > 0 {
+		for _, m := range c[0].VolumeMounts {
+			mounted[m.Name] = mounted[m.Name] || m.MountPath == "/prepull/"+m.Name
+		}
+	}
+	out := map[string]prepullVolume{}
+	for _, v := range ds.Spec.Template.Spec.Volumes {
+		if v.Image != nil && mounted[v.Name] {
+			out[v.Name] = prepullVolume{v.Name, v.Image.Reference, v.Image.PullPolicy}
+		}
+	}
+	return out
+}
+
+// releasePrepull removes the provider's volumes, mounts and annotation from
+// the DaemonSet once the refresh is off.
+func (p *Provider) releasePrepull(ctx context.Context) error {
+	ds, err := p.kube.AppsV1().DaemonSets(p.cfg.Namespace).Get(ctx, p.cfg.Prepull.DaemonSet, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get daemonset: %w", err)
+	}
+	if !slices.ContainsFunc(ds.ManagedFields, func(m metav1.ManagedFieldsEntry) bool {
+		return m.Manager == prepullManager && m.FieldsV1 != nil && m.FieldsV1.GetRawString() != "{}"
+	}) {
+		return nil
+	}
+	if _, err := p.kube.AppsV1().DaemonSets(ds.Namespace).Apply(ctx, appsv1ac.DaemonSet(ds.Name, ds.Namespace), metav1.ApplyOptions{FieldManager: prepullManager, Force: true}); err != nil {
+		return fmt.Errorf("apply daemonset: %w", err)
+	}
+	p.log.Info("prepull refresh is off, removed the pinned images from the DaemonSet", "daemonset", ds.Name)
+	return nil
+}
+
+// track makes want the target: images whose reference changed, or that the
+// DaemonSet no longer carries, fall back to their tag until the DaemonSet has
+// pulled the new one everywhere.
+func (p *Provider) track(want map[string]string, annotation string, volumes []prepullVolume, carried map[string]bool) {
 	p.pinMu.Lock()
 	defer p.pinMu.Unlock()
-	maps.DeleteFunc(p.pinned, func(image, ref string) bool { return want[image] != ref })
+	maps.DeleteFunc(p.pinned, func(image, ref string) bool { return want[image] != ref || !carried[image] })
 	if maps.Equal(p.pinned, want) {
 		p.pending = nil
 		return
 	}
-	p.pending = &rollout{want, annotation}
+	p.pending = &rollout{want, annotation, volumes}
 }
 
 type rollout struct {
 	refs       map[string]string
 	annotation string
+	volumes    []prepullVolume
 }
 
 // checkRollout publishes the pending references once the DaemonSet carrying
@@ -180,7 +243,9 @@ func (p *Provider) checkRollout(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, fmt.Errorf("get daemonset: %w", err)
 	}
-	if ds.Spec.Template.Annotations[annotationImageDigest] != pending.annotation || !rolledOut(ds) {
+	live := liveVolumes(ds)
+	if ds.Spec.Template.Annotations[annotationImageDigest] != pending.annotation || !rolledOut(ds) ||
+		slices.ContainsFunc(pending.volumes, func(v prepullVolume) bool { return live[v.name] != v }) {
 		return true, nil
 	}
 	p.pinMu.Lock()

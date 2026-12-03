@@ -280,9 +280,10 @@ providers:
       # With a moving tag (e.g. main) and pullPolicy Always, the provider
       # instead adds the images to the DaemonSet itself, pinned to the
       # digests their tags point to (checked in the registry anonymously),
-      # so nodes pull a new build as soon as it is published. Once every
-      # node has it, session Pods use tag@digest with IfNotPresent and skip
-      # the registry on start; until then they use the tag with Always.
+      # so nodes pull a new build within one interval of its push. Once
+      # every node has it, session Pods use tag@digest with IfNotPresent and
+      # skip the registry on start; until the next check they keep the
+      # previous digest, and during the rollout they use the tag with Always.
       refresh:
         enabled: true
         interval: 5m
