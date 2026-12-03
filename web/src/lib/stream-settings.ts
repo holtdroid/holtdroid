@@ -18,6 +18,21 @@ export function pickCodec(preferred: VideoCodec, decodable?: VideoCodec[]) {
   return codecCost.find((c) => decodable.includes(c)) ?? "h264"
 }
 
+function scrcpyMinor(maxSize: number, short: number, long: number) {
+  const major = maxSize & ~7
+  return Math.min((Math.floor((maxSize * short) / long) + 4) & ~7, major)
+}
+
+export function alignedMaxSize(quality: number, short: number, long: number) {
+  const target = (quality * long) / short
+  let best = 0
+  for (let m = Math.ceil((target - 64) / 16) * 16; m <= target + 64; m += 16) {
+    if (m <= 0 || m >= long || scrcpyMinor(m, short, long) % 16 !== 0) continue
+    if (!best || Math.abs(m - target) < Math.abs(best - target)) best = m
+  }
+  return best || Math.round(target)
+}
+
 export function streamSettings(prefs: ScreenPrefs, session: string, screen?: Screen) {
   const own = prefs.streamFor === session
   const short = screen ? Math.min(screen.screenWidth, screen.screenHeight) : 0
@@ -25,7 +40,7 @@ export function streamSettings(prefs: ScreenPrefs, session: string, screen?: Scr
   const topQuality = short > 0 ? Math.min(short, qualityCap) : qualityCap
   const startQuality = Math.min(defaultQuality, topQuality)
   const quality = Math.min(own && prefs.quality > 0 ? prefs.quality : startQuality, topQuality)
-  const maxSize = short > 0 && quality < short ? Math.round((quality * long) / short) : 0
+  const maxSize = short > 0 && quality < short ? alignedMaxSize(quality, short, long) : 0
 
   const refresh = screen?.refreshRate ?? 0
   const topFps = refresh > 0 ? Math.min(refresh, fpsCap) : fpsCap

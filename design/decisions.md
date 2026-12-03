@@ -6956,3 +6956,32 @@ gains a zero-copy path that converts on the video engine, asynchronous
 frames, VBR and correct key-frame flags. Then the spike is worth repeating
 with three sessions, since that is where it failed here. The spike's
 scripts and raw numbers were kept outside the repository.
+
+### #224 — Stream sizes in whole macroblocks, and the bitrate the viewer asked for
+
+**Context.** The hwenc spike (#223) measured what the software encoder
+delivers: 2.0 Mbit/s for a 4 Mbit/s stream at 30 fps, 3.7 at 55 fps and
+1.2 at 17.5 fps. scrcpy 3.3.3 declares 60 fps to the encoder (it needs a
+value, the real rate is variable), and Codec2's encoders budget the bitrate
+per frame from it, so every stream got its bitrate times fps / 60. Also,
+936p on a 1080×1920 screen is 936×1664, and 936 isn't a multiple of 16:
+H.264 codes 944 columns and crops.
+
+**Decision.** The agent adds `frame-rate:int=<maxFps>` to scrcpy's
+`video_codec_options` for viewer streams and the recording's own stream, so
+the bitrate setting is what reaches the viewer; the default stays 4 Mbit/s,
+which a 936p, 30 fps stream now really gets. The portal picks `maxSize` as
+the multiple of 16 nearest the chosen quality for which scrcpy's own rounding
+(the long side down to 8, the short side to the nearest 8) gives a short side
+that is a multiple of 16 too: 928×1648 for 936p on Classic 16:9, 928×2016 on
+1080×2340. The labels keep the quality steps; the original size is never
+rescaled. Byte-stride alignment for hardware buffers (the 128-byte question
+in #223) is not a reason: redroid's buffers there were linear, and stride
+doesn't change that.
+
+**Consequences.** Default streams use about twice the bandwidth they did
+(about 4 Mbit/s instead of 2 on a busy screen) and look sharper at the same
+settings. The recording's own stream really is 2 Mbit/s now (it got 1), so
+those recordings are about twice as big. The CPU figures in #220 were taken
+at the old, halved bitrate.
+

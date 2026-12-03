@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test"
 import { defaultScreenPrefs } from "@/lib/screen-prefs"
-import { pickCodec, streamSettings } from "@/lib/stream-settings"
+import { alignedMaxSize, pickCodec, streamSettings } from "@/lib/stream-settings"
 
 const phone = { screenWidth: 1080, screenHeight: 2340, refreshRate: 60 }
 const qhd = { screenWidth: 1440, screenHeight: 3200, refreshRate: 120 }
 
 test("a 1080p phone streams at 936p and 30 fps", () => {
   const s = streamSettings(defaultScreenPrefs, "p/1", phone)
-  expect([s.quality, s.maxSize, s.maxFps, s.changed]).toEqual([936, 2028, 30, false])
+  expect([s.quality, s.maxSize, s.maxFps, s.changed]).toEqual([936, 2016, 30, false])
   expect(s.qualities.map((q) => q.label)).toEqual(["Original (1080p)", "936p", "720p", "480p", "360p"])
   expect(s.rates.map((r) => r.label)).toEqual(["Original (60)", "45 fps", "30 fps", "15 fps"])
 })
@@ -18,15 +18,15 @@ test("a QHD 120 Hz phone starts at 936p, tops out at 1080p and 60 fps", () => {
     "p/1",
     qhd,
   )
-  expect([s.quality, s.maxSize, s.maxFps]).toEqual([936, 2080, 60])
+  expect([s.quality, s.maxSize, s.maxFps]).toEqual([936, 2064, 60])
   expect(s.qualities[0]?.label).toBe("1080p")
   expect(s.rates[0]?.label).toBe("60 fps")
 })
 
 test("720p on a tall phone limits the long side", () => {
   const prefs = { ...defaultScreenPrefs, ...streamSettings(defaultScreenPrefs, "p/1", phone).setQuality(720) }
-  expect(streamSettings(prefs, "p/1", phone).maxSize).toBe(1560)
-  expect(streamSettings(prefs, "p/2", phone).maxSize).toBe(2028)
+  expect(streamSettings(prefs, "p/1", phone).maxSize).toBe(1552)
+  expect(streamSettings(prefs, "p/2", phone).maxSize).toBe(2016)
 })
 
 test("a lower frame rate carries over to the next session, a higher one doesn't", () => {
@@ -59,4 +59,26 @@ test("pickCodec falls back to the cheapest decodable codec", () => {
   expect(pickCodec("av1", ["h264", "av1"])).toBe("av1")
   expect(pickCodec("av1", ["h265"])).toBe("h265")
   expect(pickCodec("h265", undefined)).toBe("h265")
+})
+
+test("scaled streams have both sides in whole 16-pixel macroblocks", () => {
+  const scrcpy = (maxSize: number, short: number, long: number) => [
+    Math.min((Math.floor((maxSize * short) / long) + 4) & ~7, maxSize & ~7),
+    maxSize & ~7,
+  ]
+  expect(scrcpy(alignedMaxSize(936, 1080, 1920), 1080, 1920)).toEqual([928, 1648])
+  for (const [short, long] of [
+    [1080, 1920],
+    [1080, 2340],
+    [1080, 2400],
+    [1080, 2460],
+    [1220, 2712],
+    [1200, 1920],
+    [1440, 3200],
+  ] as const) {
+    for (const q of [936, 720, 480, 360]) {
+      const [w, h] = scrcpy(alignedMaxSize(q, short, long), short, long)
+      expect([w! % 16, h! % 16, Math.abs(w! - q) <= 16]).toEqual([0, 0, true])
+    }
+  }
 })

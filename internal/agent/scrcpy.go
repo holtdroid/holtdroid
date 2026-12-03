@@ -211,9 +211,15 @@ const (
 	recordKeyInterval = 1
 )
 
+// frame-rate replaces the 60 fps scrcpy declares to the encoder, which
+// budgets bitRate per frame from it: at 30 fps the stream got half its bitrate.
 func videoOpts(codec string, bitRate, maxFPS, maxSize, keyInterval int) string {
-	return fmt.Sprintf("audio=false video_codec=%s video_bit_rate=%d max_fps=%d max_size=%d video_codec_options=i-frame-interval:int=%d",
+	opts := fmt.Sprintf("audio=false video_codec=%s video_bit_rate=%d max_fps=%d max_size=%d video_codec_options=i-frame-interval:int=%d",
 		codec, bitRate, maxFPS, maxSize, keyInterval)
+	if maxFPS > 0 {
+		opts += fmt.Sprintf(",frame-rate:int=%d", maxFPS)
+	}
+	return opts
 }
 
 func (s *Scrcpy) serveAudio(w http.ResponseWriter, r *http.Request) {

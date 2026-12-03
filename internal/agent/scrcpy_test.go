@@ -313,7 +313,7 @@ func TestScrcpyBridge(t *testing.T) {
 	cmd := dev.cmds[0]
 	for _, want := range []string{
 		`u="su 2000"`, "export LD_PRELOAD=/system/lib64/libholtdroid_ashmem.so;", "CLASSPATH=" + jar + " ", "com.genymobile.scrcpy.Server 3.3.3", "scid=" + scid,
-		"tunnel_forward=true", "cleanup=false", "audio=false", "control=true", "video_codec=h264", "video_bit_rate=4000000", "max_fps=60", "max_size=0",
+		"tunnel_forward=true", "cleanup=false", "audio=false", "control=true", "video_codec=h264", "video_bit_rate=4000000", "max_fps=60", "max_size=0", "video_codec_options=i-frame-interval:int=2,frame-rate:int=60",
 	} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("command %q lacks %q", cmd, want)
@@ -406,7 +406,7 @@ func TestScrcpyCodecs(t *testing.T) {
 		t.Fatalf("h265 %q, %v", msg, err)
 	}
 	cmd := dev.lastCmd()
-	for _, want := range []string{"video_codec=h265", "max_size=1024", "max_fps=30", "video_bit_rate=1000000"} {
+	for _, want := range []string{"video_codec=h265", "max_size=1024", "max_fps=30", "video_bit_rate=1000000", "frame-rate:int=30"} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("command %q lacks %q", cmd, want)
 		}

@@ -428,7 +428,9 @@ keyboard mode are kept in `localStorage`; resolution and frame rate belong to
 one session (`streamFor`). Quality is the short side in `p`: it starts at 936p
 (or the device's own, `screenWidth`/`screenHeight` from `wm size`, when
 narrower) and goes up to the device's own or 1080p, sent to
-scrcpy as `maxSize`, the long side scaled to match. The frame rate starts at
+scrcpy as `maxSize`, the long side scaled to match and nudged to the nearest
+size whose sides scrcpy makes whole 16-pixel macroblocks (936p on a 1080×1920
+screen streams 928×1648; the original size stays as it is, decision #224). The frame rate starts at
 30 fps (or the device's refresh rate, `refreshRate` from the fastest `fps=`
 mode in `dumpsys display`, when lower) and goes up to that rate, never past
 60; a pick below the start is remembered in `localStorage` (`lowFps`), a
