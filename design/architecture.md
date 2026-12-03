@@ -280,12 +280,15 @@ The agent (`internal/agent/redroid`):
    `launcher_<grid>.db` (decisions #126, #213). The same step turns on the
    launcher's home screen rotation while Launcher3 is stopped anyway; the
    boot step does it only for launchers that edit won't touch (resumed
-   sessions, Nexus launcher), so Launcher3 restarts once (decision #NNN).
+   sessions, Nexus launcher), so Launcher3 restarts once (decision #218).
    Before the install the agent
    sets the install compiler filter (`redroid.dexopt`, default `skip`),
    and before starting the app it waits up to 15 s for Android's default
    network, polled every 0.1 s, which the simulated Wi-Fi brings up a few
-   seconds after boot.
+   seconds after boot. Images that join the Wi-Fi themselves during boot
+   report it in `vendor.holtdroid.wifi.join` (`pending`, `done`, `failed`):
+   the agent waits up to 15 s while it is `pending` and joins the network
+   itself only when it isn't `done`.
 3. Spawns the package under `agent.js`, which the session image build
    bundles from `frida/agent.ts`:
    - forces `WebView.setWebContentsDebuggingEnabled(true)`: the setter is
@@ -362,7 +365,7 @@ the stream options from the query (`codec` h264/h265/av1, `maxSize`,
 dummy byte arrives; adb accepts connections before the server listens) and
 then the control socket. `cleanup=false` saves the `CleanUp` process every
 server would fork (about 41 MB private memory each), so the agent deletes the
-jar itself once the first socket connects or the start fails (decision #NNN).
+jar itself once the first socket connects or the start fails (decision #218).
 Device → browser messages carry the video socket's
 bytes after the dummy byte: 64-byte device name, codec meta, then packets
 with 12-byte frame headers. Browser → device messages are control messages,

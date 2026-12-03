@@ -6684,7 +6684,7 @@ is the thing to back up. It needed one chart key,
 `providers.emulator.nodeSelector` places sessions, not the provider's own Pod.
 Nothing in Holtdroid itself assumes either layout.
 
-### #NNN — Lighter scrcpy servers and faster boot polls
+### #218 — Lighter scrcpy servers and faster boot polls
 
 **Context.** A live redroid session showed three `com.genymobile.scrcpy.CleanUp`
 processes, one per scrcpy server (clipboard, recording video and audio),
@@ -6731,7 +6731,7 @@ The agent forwards the browser's control messages to the control socket as
 is, so a client could send set-display-power; on redroid the device is thrown
 away, on a phone the provider's cleanup and parking reset the screen.
 
-### #NNN — Session Pods use pre-pulled image digests
+### #219 — Session Pods use pre-pulled image digests
 
 **Context.** Session Pods ran both images by moving tag (`:16`, `:main`)
 with `pullPolicy: Always`, so kubelet asked the registry for each container

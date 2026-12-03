@@ -325,7 +325,8 @@ Android in a session has a real Wi-Fi when its node loads
 the node's modprobe configuration, and the module in its boot modules).
 The holtdroid-redroid image then creates two simulated radios in the
 session's own network namespace: Android joins the open network
-`HoltdroidWifi`, whose access point and DHCP run in a private namespace
+`HoltdroidWifi` while it boots, and the agent waits for that join instead
+of joining later. The network's access point and DHCP run in a private namespace
 of the session, and the status bar, quick settings and the Wi-Fi tile
 behave as on a phone. Sessions can't see or join each other's radios, and
 the radios disappear with the session. The Wi-Fi toggle in the portal and

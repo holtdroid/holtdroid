@@ -334,7 +334,7 @@ func (s *Scrcpy) supports(ctx context.Context, codec string) (bool, error) {
 
 // start runs a scrcpy server with opts until ctx ends and connects its
 // sockets, in scrcpy's order: video, audio, control. Every run pushes its own
-// jar and deletes it once the server has loaded it or failed (decision #NNN).
+// jar and deletes it once the server has loaded it or failed (decision #218).
 func (s *Scrcpy) start(ctx context.Context, opts string, sockets int) ([]net.Conn, error) {
 	scid := fmt.Sprintf("%08x", rand.Int32())
 	jar := "/data/local/tmp/holtdroid-scrcpy-" + scid + ".jar"

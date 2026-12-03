@@ -159,9 +159,15 @@ const WaitNetwork = `for i in $(seq 150); do dumpsys connectivity 2>/dev/null | 
 // router namespace of their own (decision #105).
 const WiFiProp = "vendor.holtdroid.wifi"
 
+// WiFiJoinProp is pending while holtdroid-redroid joins its Wi-Fi during
+// boot, then done or failed.
+const WiFiJoinProp = "vendor.holtdroid.wifi.join"
+
 // joinWiFi turns the simulated Wi-Fi on and saves its open network, which
-// Android then rejoins by itself.
+// Android then rejoins by itself, unless the image already joined it.
 const joinWiFi = `[ "$(getprop ` + WiFiProp + `)" = 1 ] || exit 0
+for i in $(seq 60); do [ "$(getprop ` + WiFiJoinProp + `)" = pending ] || break; sleep 0.25; done
+[ "$(getprop ` + WiFiJoinProp + `)" = done ] && exit 0
 svc wifi enable
 for i in $(seq 40); do cmd wifi status 2>/dev/null | grep -q "Wifi is enabled" && break; sleep 0.25; done
 cmd wifi connect-network HoltdroidWifi open >/dev/null`
