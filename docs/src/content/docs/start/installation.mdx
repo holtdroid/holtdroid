@@ -1,16 +1,16 @@
 ---
-title: Installation
-description: Install Holtdroid on Kubernetes with the Helm chart.
+title: Kubernetes (Helm)
+description: Install Holtdroid on Kubernetes with the Helm chart, add Chromium builds on a volume or S3, and track main with Argo CD.
 sidebar:
-  order: 3
+  order: 5
 ---
 
-import { Steps, Aside } from "@astrojs/starlight/components"
+import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
 
 <Aside type="caution">
   Pre-alpha: the emulator provider is new and not yet released. Simulated devices (`providers.fake`) are enough to try
   the UI, uploads, sign-in and storage setups without session nodes. Want to run Holtdroid on a single Linux machine
-  without Kubernetes? See [Docker Compose](/start/docker/).
+  without Kubernetes? See [Get started](/start/get-started/).
 </Aside>
 
 <Steps>
@@ -76,64 +76,113 @@ import { Steps, Aside } from "@astrojs/starlight/components"
 
 5. **Add Chromium and WebView builds** (optional). The project's
    [chromium-builds](https://github.com/holtdroid/chromium-builds) releases carry Chromium browser and WebView APKs for
-   every milestone from 83 on, x86_64 and arm64. Copy them into a bucket with the `chromium-builds` job of the
-   [holtdroid-sync](https://github.com/holtdroid/holtdroid-sync) chart:
-
-   ```yaml title="chromium-builds-sync.yaml"
-   job: chromium-builds
-   existingSecret: holtdroid-chromium-builds-sync # S3_ACCESS_KEY, S3_SECRET_KEY
-   config:
-     target:
-       type: s3
-       s3:
-         endpoint: https://s3.example.com
-         bucket: holtdroid
-         prefix: chromium-builds
-         accessKey: env:S3_ACCESS_KEY
-         secretKey: env:S3_SECRET_KEY
-   ```
-
-   ```sh
-   git clone https://github.com/holtdroid/holtdroid-sync
-   helm install holtdroid-chromium-builds-sync holtdroid-sync/deploy/helm/holtdroid-sync \
-     -n holtdroid -f chromium-builds-sync.yaml --set image.tag="$(git -C holtdroid-sync rev-parse HEAD)"
-   ```
-
-   The job writes the browsers to `chromium-builds/browser` and the WebViews to `chromium-builds/webview`. Add the
-   first as a read-only source, so Chromium shows up in the build list like any app, and the second as the WebView
-   catalog, so the launch dialog offers Chromium WebView versions:
-
-   ```yaml title="values.yaml"
-   config:
-     sources:
-       - name: local # listing sources replaces the default one; keep it for uploads
-         type: filesystem
-         filesystem: { dir: /var/lib/holtdroid/apks }
-       - name: chromium
-         type: s3
-         readOnly: true
-         s3:
-           endpoint: https://s3.example.com
-           bucket: holtdroid
-           prefix: chromium-builds/browser
-           accessKey: env:S3_ACCESS_KEY
-           secretKey: env:S3_SECRET_KEY
-     webview:
-       storage:
-         type: s3
-         s3:
-           endpoint: https://s3.example.com
-           bucket: holtdroid
-           prefix: chromium-builds/webview
-           accessKey: env:S3_ACCESS_KEY
-           secretKey: env:S3_SECRET_KEY
-   ```
-
-   All releases take about 55 GB. Without a cluster job, run it once from any computer with Docker, or upload single
-   browser APKs from a release page with _Upload_; see [Chromium versions](/sources/chromium/#prebuilt-releases) and
-   [WebView versions](/concepts/webview-versions/) for what the builds can and can't do.
+   every milestone from 83 on, x86_64 and arm64. The `chromium-builds` job of the
+   [holtdroid-sync](https://github.com/holtdroid/holtdroid-sync) chart copies them; these settings keep one Stable build
+   per milestone of the last six months for one architecture (about 7 GB):
 
 </Steps>
+
+<Tabs>
+<TabItem label="On the api's volume">
+
+The job mounts the api's claim (`holtdroid-data` for a release named `holtdroid`) at `/data`. With a
+`ReadWriteOnce` volume it must run on the api's node.
+
+```yaml title="chromium-builds-sync.yaml"
+job: chromium-builds
+persistence:
+  enabled: true
+  existingClaim: holtdroid-data
+nodeSelector: { kubernetes.io/hostname: <api-node> }
+config:
+  maxAge: 4380h
+  stableOnly: true
+  newestPerMilestone: true
+  arches: [x86_64]
+  target:
+    type: filesystem
+    filesystem: { dir: /data/chromium-builds }
+```
+
+```yaml title="values.yaml"
+config:
+  sources:
+    - name: local # listing sources replaces the default one; keep it for uploads
+      type: filesystem
+      filesystem: { dir: /var/lib/holtdroid/apks }
+    - name: chromium
+      type: filesystem
+      readOnly: true
+      filesystem: { dir: /var/lib/holtdroid/chromium-builds/browser }
+  webview:
+    storage:
+      type: filesystem
+      filesystem: { dir: /var/lib/holtdroid/chromium-builds/webview }
+```
+
+</TabItem>
+<TabItem label="In S3">
+
+```yaml title="chromium-builds-sync.yaml"
+job: chromium-builds
+existingSecret: holtdroid-chromium-builds-sync # S3_ACCESS_KEY, S3_SECRET_KEY
+config:
+  maxAge: 4380h
+  stableOnly: true
+  newestPerMilestone: true
+  arches: [x86_64]
+  target:
+    type: s3
+    s3:
+      endpoint: https://s3.example.com
+      bucket: holtdroid
+      prefix: chromium-builds
+      accessKey: env:S3_ACCESS_KEY
+      secretKey: env:S3_SECRET_KEY
+```
+
+```yaml title="values.yaml"
+config:
+  sources:
+    - name: local # listing sources replaces the default one; keep it for uploads
+      type: filesystem
+      filesystem: { dir: /var/lib/holtdroid/apks }
+    - name: chromium
+      type: s3
+      readOnly: true
+      s3:
+        endpoint: https://s3.example.com
+        bucket: holtdroid
+        prefix: chromium-builds/browser
+        accessKey: env:S3_ACCESS_KEY
+        secretKey: env:S3_SECRET_KEY
+  webview:
+    storage:
+      type: s3
+      s3:
+        endpoint: https://s3.example.com
+        bucket: holtdroid
+        prefix: chromium-builds/webview
+        accessKey: env:S3_ACCESS_KEY
+        secretKey: env:S3_SECRET_KEY
+```
+
+</TabItem>
+</Tabs>
+
+```sh
+git clone https://github.com/holtdroid/holtdroid-sync
+helm install holtdroid-chromium-builds-sync holtdroid-sync/deploy/helm/holtdroid-sync \
+  -n holtdroid -f chromium-builds-sync.yaml --set image.tag="$(git -C holtdroid-sync rev-parse HEAD)"
+helm upgrade holtdroid oci://ghcr.io/holtdroid/charts/holtdroid -n holtdroid -f values.yaml
+```
+
+The browsers land in `browser/` and become a source, so Chromium shows up in the build list like any app; the
+WebViews land in `webview/`, the catalog the launch dialog offers. Leave out `stableOnly`, `newestPerMilestone` and
+`arches` and set `maxAge: 0` to mirror everything (76 GB); [Get started](/start/get-started/#how-much-disk-chromium-takes)
+lists the sizes in between. Without a cluster job, run it once from any computer with Docker, or upload single browser
+APKs from a release page; see [Chromium versions](/sources/chromium/#prebuilt-releases) and
+[WebView versions](/concepts/webview-versions/) for what the builds can and can't do.
 
 ## Tracking `main` with Argo CD
 

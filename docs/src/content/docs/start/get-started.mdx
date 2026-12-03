@@ -1,0 +1,355 @@
+---
+title: Get started
+description: Install Holtdroid on macOS (Apple Silicon or Intel), Linux (x86_64 or arm64) or Kubernetes, with the stable Chromium and WebView builds of the last six months ready in the launch dialog.
+sidebar:
+  order: 2
+---
+
+import { Aside, Badge, LinkCard, CardGrid, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Pick your machine. Every path ends with the portal on [http://localhost:8080](http://localhost:8080) (or your
+Ingress), [Holtdroid WebView](/tools/webview/) on the Apps page, and the stable
+[Chromium builds](/chromium-builds/) of the last six months as browsers and as WebView versions in the launch dialog.
+
+<Tabs syncKey="platform">
+
+<TabItem label="macOS · Apple Silicon" icon="apple">
+
+Docker Desktop and OrbStack run kernels without Android's binder driver, so Holtdroid runs Docker inside a small
+[Lima](https://lima-vm.io/) VM instead. Android 12–16 run natively as `arm64`.
+
+<Steps>
+
+1. **Install Lima, the Docker CLI and Compose:**
+
+   ```sh
+   brew install lima docker docker-compose
+   mkdir -p ~/.docker/cli-plugins
+   ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
+   ```
+
+2. **Start the VM.** The template loads `binder_linux`, enables simulated Wi-Fi and gives the VM 6 CPUs, 12 GiB of
+   memory and a 100 GiB disk:
+
+   ```sh
+   limactl start --yes --name=holtdroid \
+     https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/lima-holtdroid.yaml
+   export DOCKER_HOST="unix://$HOME/.lima/holtdroid/sock/docker.sock"
+   ```
+
+   Add the `export` line to `~/.zshrc` so new terminals talk to the VM.
+
+3. **Download `compose.yaml` and keep only `arm64` Chromium builds:**
+
+   ```sh
+   mkdir -p ~/holtdroid && cd ~/holtdroid
+   curl -fsSLO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml
+   echo "CHROMIUM_ARCHES=arm64" > .env
+   ```
+
+4. **Start Holtdroid:**
+
+   ```sh
+   docker compose up -d
+   ```
+
+5. **Open [http://localhost:8080](http://localhost:8080).** Lima forwards the port to macOS.
+
+</Steps>
+
+Sessions render in software (no GPU in the VM). Install `arm64-v8a` or universal APKs; `x86_64`-only apps can't run on
+`arm64`.
+
+</TabItem>
+
+<TabItem label="macOS · Intel" icon="apple">
+
+<Badge text="Experimental" variant="caution" /> The same Lima template starts an `x86_64` VM on Intel Macs, which runs
+Android 11–16 and translates `arm64` apps. It hasn't been tested end to end yet; tell us how it goes in an
+[issue](https://github.com/holtdroid/holtdroid/issues).
+
+<Steps>
+
+1. **Install Lima, the Docker CLI and Compose:**
+
+   ```sh
+   brew install lima docker docker-compose
+   mkdir -p ~/.docker/cli-plugins
+   ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
+   ```
+
+2. **Start the VM:**
+
+   ```sh
+   limactl start --yes --name=holtdroid \
+     https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/lima-holtdroid.yaml
+   export DOCKER_HOST="unix://$HOME/.lima/holtdroid/sock/docker.sock"
+   ```
+
+3. **Download `compose.yaml` and keep only `x86_64` Chromium builds:**
+
+   ```sh
+   mkdir -p ~/holtdroid && cd ~/holtdroid
+   curl -fsSLO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml
+   echo "CHROMIUM_ARCHES=x86_64" > .env
+   ```
+
+4. **Start Holtdroid** and open [http://localhost:8080](http://localhost:8080):
+
+   ```sh
+   docker compose up -d
+   ```
+
+</Steps>
+
+Give the VM fewer CPUs or less memory with `--cpus` and `--memory` on `limactl start` if your Mac is small; each
+device needs about a core and 1.5 GB.
+
+</TabItem>
+
+<TabItem label="Linux · x86_64" icon="linux">
+
+Any distribution with [Docker Engine](https://docs.docker.com/engine/install/) 25+ and Compose 2.23+. Android 11–16
+run natively; `arm64` apps are translated.
+
+<Steps>
+
+1. **Check that the kernel has binder:**
+
+   ```sh
+   grep -w binder /proc/devices || sudo modprobe binder_linux
+   ```
+
+   If `modprobe` can't find the module, install your distribution's extra modules (Ubuntu and Debian:
+   `sudo apt install linux-modules-extra-$(uname -r)`) or a kernel that has it (Arch: `linux-zen`), then load it on
+   every boot:
+
+   ```sh
+   echo binder_linux | sudo tee /etc/modules-load.d/holtdroid.conf
+   ```
+
+2. **Download `compose.yaml` and keep only `x86_64` Chromium builds:**
+
+   ```sh
+   mkdir -p ~/holtdroid && cd ~/holtdroid
+   curl -fsSLO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml
+   echo "CHROMIUM_ARCHES=x86_64" > .env
+   ```
+
+3. **Start Holtdroid:**
+
+   ```sh
+   docker compose up -d
+   ```
+
+4. **Open [http://localhost:8080](http://localhost:8080).** To reach it from other computers, put it behind HTTPS
+   first: the screen and passkeys need a secure origin ([Exposing the portal](/operations/exposing/)).
+
+</Steps>
+
+With an Intel or AMD GPU (`/dev/dri/renderD128`), Android renders on it; without one it falls back to software
+rendering on its own.
+
+</TabItem>
+
+<TabItem label="Linux · arm64" icon="linux">
+
+Graviton, Ampere, Raspberry Pi 5 or any `arm64` Linux box with [Docker Engine](https://docs.docker.com/engine/install/)
+25+ and Compose 2.23+. Android 12–16 run natively as 64-bit `arm64-v8a`.
+
+<Steps>
+
+1. **Check that the kernel has binder:**
+
+   ```sh
+   grep -w binder /proc/devices || sudo modprobe binder_linux
+   echo binder_linux | sudo tee /etc/modules-load.d/holtdroid.conf
+   ```
+
+2. **Download `compose.yaml` and keep only `arm64` Chromium builds:**
+
+   ```sh
+   mkdir -p ~/holtdroid && cd ~/holtdroid
+   curl -fsSLO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml
+   echo "CHROMIUM_ARCHES=arm64" > .env
+   ```
+
+3. **Start Holtdroid** and open `http://localhost:8080` on that machine (from other computers, over
+   [HTTPS](/operations/exposing/)):
+
+   ```sh
+   docker compose up -d
+   ```
+
+</Steps>
+
+`x86_64`-only and 32-bit `armeabi-v7a`-only APKs can't run on `arm64`, and Android 11 exists only for `x86_64`.
+
+</TabItem>
+
+<TabItem label="Kubernetes" icon="seti:yml">
+
+Nodes with binder, containerd 2.0+ with NRI and Kubernetes 1.31+; [Requirements](/start/requirements/#kubernetes) has
+the details. This keeps everything on the api's data volume; [Kubernetes (Helm)](/start/installation/) covers S3,
+Argo CD and every chart value.
+
+<Steps>
+
+1. **Create the namespace and a session signing key:**
+
+   ```sh
+   kubectl create namespace holtdroid
+   kubectl -n holtdroid create secret generic holtdroid \
+     --from-literal=SESSION_KEY="$(openssl rand -base64 48)"
+   kubectl label node <session-node> holtdroid/sessions=true
+   ```
+
+2. **Write `values.yaml`** and install the chart:
+
+   ```yaml title="values.yaml"
+   publicURL: https://holtdroid.example.com
+   existingSecret: holtdroid
+   api:
+     nodeSelector: { kubernetes.io/hostname: <session-node> }
+   config:
+     auth: { mode: anonymous, sessionKey: env:SESSION_KEY }
+     sources:
+       - name: local
+         type: filesystem
+         filesystem: { dir: /var/lib/holtdroid/apks }
+       - name: chromium
+         type: filesystem
+         readOnly: true
+         filesystem: { dir: /var/lib/holtdroid/chromium-builds/browser }
+     webview:
+       storage:
+         type: filesystem
+         filesystem: { dir: /var/lib/holtdroid/chromium-builds/webview }
+   providers:
+     emulator:
+       enabled: true
+       nodeSelector: { holtdroid/sessions: "true" }
+       slotsPerNode: 4
+   ingress:
+     enabled: true
+     host: holtdroid.example.com
+   ```
+
+   ```sh
+   helm install holtdroid oci://ghcr.io/holtdroid/charts/holtdroid -n holtdroid -f values.yaml
+   ```
+
+3. **Sync Chromium builds onto the same volume.** The job mounts the api's claim `holtdroid-data` at `/data`, so it
+   has to run on the same node:
+
+   ```yaml title="chromium-builds-sync.yaml"
+   job: chromium-builds
+   persistence:
+     enabled: true
+     existingClaim: holtdroid-data
+   nodeSelector: { kubernetes.io/hostname: <session-node> }
+   config:
+     maxAge: 4380h # six months
+     stableOnly: true
+     newestPerMilestone: true
+     arches: [x86_64] # or [arm64], to match your nodes
+     target:
+       type: filesystem
+       filesystem: { dir: /data/chromium-builds }
+   ```
+
+   ```sh
+   git clone https://github.com/holtdroid/holtdroid-sync
+   helm install holtdroid-chromium-builds-sync holtdroid-sync/deploy/helm/holtdroid-sync \
+     -n holtdroid -f chromium-builds-sync.yaml --set image.tag=main
+   ```
+
+4. **Open your Ingress host.**
+
+</Steps>
+
+</TabItem>
+
+<TabItem label="Try it (no Android)" icon="laptop">
+
+No binder, no VM, any OS with Docker: `holtdroid dev` runs the whole portal with simulated devices that stream a
+recorded screen. Good for a look around, for UI work and for checking a sign-in setup; nothing runs your APK.
+
+```sh
+docker run --rm -p 8080:8080 -v "$HOME/Downloads:/apks:ro" ghcr.io/holtdroid/holtdroid:main dev --apks /apks
+```
+
+Open [http://localhost:8080](http://localhost:8080): the APKs in `~/Downloads` are on the Apps page, and launching
+one boots a fake device in a few seconds. [Local development](/start/local-development/) lists the other flags.
+
+</TabItem>
+
+</Tabs>
+
+<Aside type="note" title="Windows">
+  There is no Windows server: Android needs a Linux kernel with binder, which WSL2's kernel doesn't ship. Run Holtdroid
+  on a Linux machine or VM and open the portal from Windows in any browser.
+</Aside>
+
+## Check that it works
+
+<Steps>
+
+1. **The services are up:**
+
+   ```sh
+   docker compose ps
+   curl -s http://localhost:8080/api/v1/auth # {"mode":"none"}
+   ```
+
+2. **Chromium is arriving.** The first pass copies the builds one by one; the Apps page fills as they land:
+
+   ```sh
+   docker compose logs -f sync-chromium
+   ```
+
+3. **Launch a device.** Pick **Chromium** (or **Holtdroid WebView**) on the Apps page and press **Launch**. The very
+   first launch pulls the Android image (a few GB) with progress on the session card; later launches start in seconds.
+
+</Steps>
+
+## How much disk Chromium takes
+
+`compose.yaml` keeps one Stable build per milestone, newest first, for the last six months. Change the window in `.env`
+and run `docker compose up -d` again; builds that fall out of it are deleted.
+
+| `CHROMIUM_MAX_AGE` | Milestones | One architecture | Both architectures |
+| ------------------ | ---------- | ---------------- | ------------------ |
+| `2160h` (3 months) | 8          | ~5 GB            | 9.4 GB             |
+| `2928h` (4 months) | 10         | ~6.2 GB          | 11.8 GB            |
+| `4380h` (6 months) | 11         | ~6.8 GB          | 13.0 GB            |
+| `8760h` (1 year)   | 18         | ~10.6 GB         | 20.8 GB            |
+| `0` (every one)    | 77         | ~31 GB           | 62.2 GB            |
+
+Sizes are from December 2026. Without `stableOnly` and `newestPerMilestone` every point release is kept as well: 23.5 GB for three months, 76.3 GB for all of them. Browsers of milestone 157 and newer need
+Android 15+, which is the Android version `compose.yaml` ships.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Your first device"
+    description="Upload an APK, launch it, open DevTools."
+    href="/guides/first-steps/launch-app/"
+  />
+  <LinkCard
+    title="Requirements and sizing"
+    description="Kernel, CPU, memory and disk per device."
+    href="/start/requirements/"
+  />
+  <LinkCard
+    title="Turn on sign-in"
+    description="Before anyone else can reach the portal."
+    href="/configuration/authentication/"
+  />
+  <LinkCard
+    title="Docker Compose in depth"
+    description="Every service, more Android versions, VPN, upgrades."
+    href="/start/docker/"
+  />
+</CardGrid>

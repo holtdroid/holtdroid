@@ -1,0 +1,103 @@
+---
+title: Use cases
+description: End-to-end recipes for testers, developers, designers, support and operators, each built from the portal's tools with real settings and commands.
+sidebar:
+  label: Overview
+  order: 0
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components"
+
+Each recipe starts from a job someone actually has, such as checking last night's build, reproducing a customer's
+bug or giving the team a server, and walks through it with the settings, portal actions and commands it takes. They
+link to the reference pages for the details.
+
+## Testers and QA
+
+<CardGrid>
+  <LinkCard
+    title="QA team on nightly builds from Slack"
+    description="The APKs your CI posts to Slack become one-click devices for testers, with recordings attached to bug reports."
+    href="/use-cases/qa-nightly-builds/"
+  />
+  <LinkCard
+    title="Test error, empty and slow states"
+    description="500s, empty lists, rewritten fields and long delays with MITM traffic rules and DNS rewrites."
+    href="/use-cases/mock-backend/"
+  />
+  <LinkCard
+    title="Verify analytics events"
+    description="Read every tracking request, check its fields and keep a recording as evidence."
+    href="/use-cases/analytics-events/"
+  />
+  <LinkCard
+    title="Test deep links and notification taps"
+    description="Custom schemes, https links and intent extras, and when a real phone is needed."
+    href="/use-cases/deep-links-push/"
+  />
+  <LinkCard
+    title="A bug that only happens in one country"
+    description="Put the device's IP, GPS, time zone and language in the user's country."
+    href="/use-cases/geo-bug/"
+  />
+  <LinkCard
+    title="A bug on an old WebView"
+    description="Launch a device with an older Chromium WebView milestone and debug the page in DevTools."
+    href="/use-cases/old-webview-bug/"
+  />
+</CardGrid>
+
+## Developers
+
+<CardGrid>
+  <LinkCard
+    title="Debug the WebView inside a native app"
+    description="Chrome DevTools on a release build's WebViews, next to the native API calls."
+    href="/use-cases/hybrid-app/"
+  />
+  <LinkCard
+    title="Develop against a backend on your laptop"
+    description="Publish local ports on your devices with the holtdroid client; ADB and Android Studio on the same connection."
+    href="/use-cases/local-backend/"
+  />
+  <LinkCard
+    title="Smoke tests in CI"
+    description="An Appium, WebdriverIO or Selenide suite on every build, with failures linked to recordings."
+    href="/use-cases/ci-smoke-tests/"
+  />
+  <LinkCard
+    title="Let an AI agent drive devices"
+    description="Connect Claude Code, Cursor or Codex over MCP and turn the agent's exploration into tests."
+    href="/use-cases/ai-agent/"
+  />
+</CardGrid>
+
+## Design and support
+
+<CardGrid>
+  <LinkCard
+    title="Review a screen against the design"
+    description="Lay the Figma frame over the device, mark what is off and export one picture."
+    href="/use-cases/design-review/"
+  />
+  <LinkCard
+    title="Reproduce a customer's bug report"
+    description="Rebuild the customer's device, record the bug and hand developers a link."
+    href="/use-cases/customer-report/"
+  />
+</CardGrid>
+
+## Operators
+
+<CardGrid>
+  <LinkCard
+    title="Run a server for a small team"
+    description="Docker Compose, passkeys and invites, HTTPS through Caddy, backups and upgrades."
+    href="/use-cases/team-server/"
+  />
+  <LinkCard
+    title="A phone farm in the office"
+    description="Real phones over USB as session slots next to virtual devices, with an inventory and maintenance holds."
+    href="/use-cases/phone-farm/"
+  />
+</CardGrid>

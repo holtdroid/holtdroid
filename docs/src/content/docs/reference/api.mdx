@@ -1,0 +1,297 @@
+---
+title: REST API
+description: Call the Holtdroid portal from scripts and CI — authentication with access tokens, the OpenAPI document, and curl recipes for builds, uploads, sessions, share links and errors.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components"
+
+Everything the portal's UI does goes through a JSON API under `/api/v1`.
+Scripts, CI jobs and bots use the same API.
+
+## The OpenAPI document
+
+A running portal describes its API itself, without sign-in:
+
+| URL                 | What                                      |
+| ------------------- | ----------------------------------------- |
+| `/api/docs`         | Interactive reference in the browser      |
+| `/api/openapi.json` | OpenAPI 3.1 document, for code generators |
+| `/api/openapi.yaml` | The same as YAML                          |
+
+`holtdroid openapi` prints the same document offline
+([Server CLI](/reference/cli/#holtdroid-openapi)). The API changes between
+releases while Holtdroid is in active development, so generate clients from
+the portal you call.
+
+## Authenticate
+
+How a script signs in depends on the portal's
+[sign-in mode](/configuration/authentication/).
+
+### Access tokens (`users` mode)
+
+<Steps>
+
+1. In the portal, open **Account and passkeys → Access tokens** and create a
+   token with the scopes the script needs. For a shared pipeline, ask an
+   admin to create a technical account on the **Technical accounts** tab of
+   the Users page and issue the token there, so it keeps working when people
+   leave.
+
+2. Store the token (`hd_…`) in your CI secrets. It is shown only once.
+
+3. Send it as a bearer token:
+
+   ```sh
+   curl -H "Authorization: Bearer $HOLTDROID_TOKEN" https://holtdroid.example.com/api/v1/me
+   ```
+
+   or as the password of HTTP Basic with any user name:
+
+   ```sh
+   curl -u "ci:$HOLTDROID_TOKEN" https://holtdroid.example.com/api/v1/me
+   ```
+
+</Steps>
+
+| Scope       | What the token reaches                                                                  |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `api`       | The portal API (`/api/`, `/api/v1/mcp` included) and live sessions (`/s/`), as the user |
+| `webdriver` | The [WebDriver gateway](/tools/webdriver/) (`/wd/`)                                     |
+| `mcp`       | The [MCP server](/tools/mcp/) (`/api/v1/mcp`) and DevTools of the user's sessions       |
+
+A token acts with its user's current role and limits. Whatever its scopes, it
+never reaches account settings (`/api/v1/account`), enrollment of computers
+(`/api/v1/connect/`) or the browser ADB shell. A request outside the token's
+scopes gets `403` with `this access token can't be used here`.
+
+### Other modes
+
+| Mode        | What a script does                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `none`      | Nothing: every request is allowed (the Docker Compose setup uses this mode)                                        |
+| `anonymous` | Keep the cookie the first response sets (`curl -c jar -b jar`), or each request is a new user                      |
+| `password`  | `POST /api/v1/auth/login` with `{"password": "…"}` and keep the cookie                                             |
+| any         | On a computer connected with the [client](/reference/client/), `holtdroid token` prints a short-lived bearer token |
+
+```sh
+curl -c jar -H 'Content-Type: application/json' -d '{"password":"…"}' \
+  https://holtdroid.example.com/api/v1/auth/login
+curl -b jar https://holtdroid.example.com/api/v1/sessions
+```
+
+The examples below use a bearer token in `$HOLTDROID_TOKEN` and the portal
+in `$H`:
+
+```sh
+export H=https://holtdroid.example.com
+export HOLTDROID_TOKEN=hd_…
+```
+
+## Builds
+
+### List sources
+
+```sh
+curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" $H/api/v1/sources
+# [{"name":"slack","readOnly":true},{"name":"uploads","readOnly":false}]
+```
+
+### List builds
+
+`GET /api/v1/artifacts` lists the builds you can see in every source,
+newest first. `source` limits it to one source; `limit` (1–500, default 100)
+and `cursor` page through it.
+
+```sh
+curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" "$H/api/v1/artifacts?source=uploads&limit=20" \
+  | jq -r '.items[] | "\(.source)\t\(.id)\t\(.app.package)\t\(.app.versionName)\t\(.fileName)"'
+```
+
+Each item has `source` and `id` (what you launch with), `fileName`, `size`,
+`uploadedAt`, the sidecar's `meta` (title, note, changelog, tags, link) and,
+once the APK is cached, `app` (`package`, `versionName`, `versionCode`,
+`label`, `minSdk`, …). Pass `nextCursor` as `cursor` for the next page.
+Sources that failed to list are in `errors` instead of failing the request.
+
+`GET /api/v1/artifacts/{source}/{id}` returns one build;
+`GET /api/v1/artifacts/{source}/{id}/download` the APK itself (admins only
+when `downloads.adminOnly` is set).
+
+### Upload an APK
+
+`POST /api/v1/uploads` takes a multipart form and stores the APK in the
+uploads source with you as its owner.
+
+```sh
+curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" \
+  -F "file=@app/build/outputs/apk/debug/app-debug.apk" \
+  --form-string "title=Checkout redesign (PR 482)" \
+  --form-string "note=feature/checkout · a1b2c3d" \
+  --form-string "temporary=true" \
+  $H/api/v1/uploads
+```
+
+| Field        | Default  | What                                                                                         |
+| ------------ | -------- | -------------------------------------------------------------------------------------------- |
+| `file`       | required | The APK                                                                                      |
+| `title`      |          | Display name instead of the APK's label, up to 200 characters                                |
+| `note`       |          | Short description under the title, up to 4000 characters                                     |
+| `changelog`  |          | What changed, plain text, up to 65,536 characters                                            |
+| `visibility` | `public` | `private`: only you and admins see and launch it                                             |
+| `temporary`  | `true`   | `true`: deleted once unused for `uploads.temporaryTTL` (7 days by default); `false` keeps it |
+
+The answer (`201`) is the new build, with the `source` and `id` to launch it.
+`GET /api/v1/uploads` tells whether uploads are on, into which source, the
+size limit (`maxSize`, bytes) and `temporaryTtl` (seconds). A file that isn't
+a valid APK gets `422`; one over `uploads.maxSize` gets `413`.
+
+Uploads can't carry `tags` or a `link`. For builds that need them, have the
+pipeline write the APK and a `.meta.json` sidecar into a source instead; see
+[Sources](/sources/overview/) and [Custom sync jobs](/sources/custom/).
+
+`PATCH /api/v1/artifacts/{source}/{id}` with `{"temporary": false}` or
+`{"visibility": "private"}` changes an upload later; `DELETE` on the same
+path removes it. Both are for the owner and admins.
+
+### Launch links
+
+A link that opens the portal's launch dialog for a build:
+
+```text
+https://holtdroid.example.com/?source={source}&launch={id}
+```
+
+Add `&quick=1` to start the device right away. See
+[Launch links](/sources/overview/#launch-links).
+
+## Sessions
+
+### Launch
+
+```sh
+curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"source":"uploads","artifactId":"dXBsb2Fkcy8…","queue":true}' \
+  $H/api/v1/sessions
+```
+
+| Field                  | What                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `source`, `artifactId` | Required: the build                                                                                                 |
+| `provider`             | Empty picks the first provider with a free device                                                                   |
+| `slot`                 | A specific device of `provider`                                                                                     |
+| `screen`, `android`    | A screen and Android version of the provider (virtual devices); empty takes the first screen and the newest Android |
+| `location`             | A VPN location id from `GET /api/v1/providers`                                                                      |
+| `webview`              | A WebView build from `GET /api/v1/webviews` to install over the built-in one                                        |
+| `appData`              | Start with saved [app data](/concepts/app-data/) instead of a fresh install                                         |
+| `queue`                | `true`: when every device is busy, wait in line instead of failing                                                  |
+| `record`               | Record from the start; empty follows the server's `recordings.auto`                                                 |
+| `darkMode`             | Turn the dark theme on or off before the app first starts                                                           |
+| `saveAppData`          | Save the app's data when the session stops                                                                          |
+| `scripts`              | Up to 20 [Frida scripts](/concepts/frida-scripts/) to load into the app                                             |
+| `inspectHttps`         | Decrypt HTTPS in the session's [traffic proxy](/session-tools/mitm/) from the start                                 |
+
+The answer (`201`) is the session. Keep its `provider` and `id`: every other
+call uses them. The session page in the portal is
+`https://holtdroid.example.com/session/{provider}/{id}`.
+
+### Wait until it is ready
+
+`state` goes through `provisioning`, `booting`, `installing`, `restoring`,
+`instrumenting` and ends at `ready`, or at `failed` with a `reason`.
+
+```sh
+until s=$(curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" $H/api/v1/sessions/$P/$ID | jq -r .state); \
+  [ "$s" = ready ] || [ "$s" = failed ]; do sleep 3; done; echo "$s"
+```
+
+`GET /api/v1/sessions` lists every session you can see. The session also
+carries `idleDeadline` and `ttlDeadline`: when it is stopped for being idle,
+and when it is stopped regardless.
+
+### Keep it alive
+
+```sh
+curl -s -X POST -H "Authorization: Bearer $HOLTDROID_TOKEN" $H/api/v1/sessions/$P/$ID/extend
+```
+
+Counts as activity, which moves `idleDeadline`; `ttlDeadline` doesn't move.
+
+### Install another build into it
+
+```sh
+curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"source":"uploads","artifactId":"…","keepData":true}' \
+  $H/api/v1/sessions/$P/$ID/install
+```
+
+Replaces the app with another build of the same package and starts it.
+`keepData: true` installs over it, keeping the app's data; `false`
+uninstalls it first.
+
+### Share a live link
+
+```sh
+curl -s -X POST -H "Authorization: Bearer $HOLTDROID_TOKEN" $H/api/v1/sessions/$P/$ID/share
+# {"token":"…","url":"https://holtdroid.example.com/watch/…","expiresAt":"…"}
+```
+
+`url` opens the running session for anyone with the link, without signing
+in. It is absolute when the api's `publicURL` is set, otherwise just the path
+`/watch/<token>`. It is valid until the session's `ttlDeadline` (at least 5
+minutes) and stops working once the session is gone. See [Live share](/session-tools/live-share/).
+
+### Stop
+
+```sh
+curl -s -X DELETE -H "Authorization: Bearer $HOLTDROID_TOKEN" $H/api/v1/sessions/$P/$ID
+```
+
+`204` once stopped. App data is saved and the recording finished first,
+where those are on.
+
+## Recordings
+
+| Call                                 | What                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| `GET /api/v1/recordings`             | Your recordings                                                       |
+| `GET /api/v1/recordings/{id}`        | One recording                                                         |
+| `POST /api/v1/recordings/{id}/share` | A link that opens it without signing in; also keeps it past retention |
+| `PUT /api/v1/recordings/{id}/keep`   | `{"keep": true}` keeps it past `recordings.maxAge`                    |
+| `DELETE /api/v1/recordings/{id}`     | Delete it                                                             |
+
+See [Recordings](/concepts/recordings/).
+
+## Errors
+
+Errors from the API are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)
+problem documents (`Content-Type: application/problem+json`):
+
+```json
+{
+  "title": "Not Found",
+  "status": 404,
+  "detail": "not found: provider \"emulatr\""
+}
+```
+
+Request bodies that fail validation also list each problem in `errors`.
+Sign-in failures from the front door are plain text instead: `401
+unauthenticated`, or `403` for an account waiting for approval or a token
+used outside its scopes.
+
+| Status | When                                                                                           |
+| ------ | ---------------------------------------------------------------------------------------------- |
+| `401`  | No credentials, or an expired or revoked token                                                 |
+| `403`  | Not yours (another user's build or session), a token outside its scopes, a feature that is off |
+| `404`  | No such provider, session or build, or one you can't see                                       |
+| `409`  | No free device and `queue` is off                                                              |
+| `413`  | Upload over `uploads.maxSize`                                                                  |
+| `422`  | Invalid input: not an APK, a bad cursor, a build too new for the chosen Android                |
+| `423`  | The device is busy with another operation                                                      |
+| `429`  | You already run as many devices as your limit allows                                           |
+| `502`  | A provider or source failed                                                                    |
+
+<Aside type="tip">For pipelines, see the ready-made recipes in [CI](/tools/ci/).</Aside>

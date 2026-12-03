@@ -1,0 +1,314 @@
+---
+title: FAQ
+description: Short answers about installing Holtdroid, Macs and Windows, Play services, push, WebView versions, VPN, automation and AI agents, sign-in, security, cost and common problems.
+sidebar:
+  order: 6
+tableOfContents:
+  maxHeadingLevel: 2
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+## Installing
+
+### What is the fastest way to try it?
+
+One `docker compose up -d` on a Linux machine or a Mac with Lima. [Get started](/start/get-started/) has the commands
+for each platform. To look at the portal without running Android at all, the **Try it (no Android)** tab there runs
+`holtdroid dev` with simulated devices in one `docker run`.
+
+### Docker Compose or Kubernetes?
+
+Docker Compose for one machine: a laptop, a mini PC or a server for a small team ([Docker Compose](/start/docker/)).
+Kubernetes when devices should spread over several nodes or you already run a cluster
+([Kubernetes (Helm)](/start/installation/)).
+
+### Is there a hosted version?
+
+No. Holtdroid is self-hosted only: you run it on your own hardware, and your builds stay on your network.
+
+### How do I update it?
+
+Pull the new images and restart: `docker compose pull && docker compose up -d` on Docker, `helm upgrade` on
+Kubernetes. [Upgrading](/operations/upgrading/) has the details.
+
+### Does it need a database?
+
+No separate one. The api keeps its data in memory by default, or in a SQLite file (which `compose.yaml` uses),
+optionally replicated with Litestream. See [Database](/configuration/database/).
+
+## Platforms and hardware
+
+### Does it run on an Apple Silicon Mac?
+
+Yes, inside a small [Lima](https://lima-vm.io/) VM that the [Get started](/start/get-started/) template creates.
+Android 12–16 run natively as `arm64`; there is no GPU in the VM, so devices render in software.
+
+### Does it run on an Intel Mac?
+
+Experimentally. The same Lima template starts an `x86_64` VM that runs Android 11–16 and translates `arm64` apps. It
+hasn't been tested end to end yet.
+
+### Can I use Docker Desktop, OrbStack or Colima?
+
+Not for the devices. Their VMs run kernels without Android's binder driver, which redroid needs. Use the Lima template
+instead; it loads `binder_linux` in its VM.
+
+### Does it run on Windows?
+
+There is no Windows server: Android needs a Linux kernel with binder, and WSL2's kernel doesn't ship it. Run Holtdroid
+on a Linux machine or VM and open the portal from Windows in any browser.
+
+### Do I need a GPU?
+
+No. With a Mesa render node (`/dev/dri/renderD128`, Intel or AMD integrated graphics work) Android draws on the GPU and
+WebGL is fast; without one devices fall back to software rendering on their own. See
+[Requirements](/start/requirements/#gpu).
+
+### How many devices can one machine run?
+
+Plan for about one core and 1.5 GB of memory per device: two or three on a 16 GB laptop, about six on a 32 GB mini PC,
+ten to twelve on a 16-core server. Set the number with `slots` (Docker) or `slotsPerNode` (Kubernetes). See
+[How many devices fit](/start/requirements/#how-many-devices-fit).
+
+### How much disk do the Chromium builds take?
+
+`compose.yaml` keeps one Stable build per milestone for the last six months: about 7 GB for one architecture, 13 GB for
+both. Change the window with `CHROMIUM_MAX_AGE` in `.env`; the
+[table](/start/get-started/#how-much-disk-chromium-takes) lists other windows. [Disk usage](/operations/disk-usage/)
+covers everything else.
+
+### Which Android versions are there?
+
+Android 11–16 on `x86_64` hosts and 12–16 on `arm64`. `compose.yaml` ships Android 15; add more under
+`redroid.images` ([Docker](/configuration/docker/), [Emulator](/configuration/emulator/#screens-and-android-versions)).
+
+### Can I use real phones?
+
+Yes, over USB on a Linux host, with the [phone provider](/configuration/phones/). Without root a phone shows DevTools
+only for debuggable builds; a Magisk-rooted phone runs the app under Frida, so release builds get DevTools too, and
+gains app data saves and the system language and clock settings.
+
+## Using devices
+
+### How long does a device take to start?
+
+The very first launch pulls the Android image (a few GB). After that a fresh device takes about half a minute, with
+each start stage shown on the session card.
+
+### When is a device taken back?
+
+After 30 minutes nobody uses it, or 8 hours after it started, whichever comes first (`sessions.idleTimeout`,
+`sessions.maxTTL`). An open tab nobody touches doesn't count as use; **Extend** restarts the idle clock. See
+[Time limits](/guides/first-steps/limits/).
+
+### What happens when every device is busy?
+
+The launch waits in line and starts as soon as a device frees up, first come first served. Leaving the page gives up
+the place.
+
+### Does the app keep its data between sessions?
+
+Every session starts from a fresh install. With [app data](/concepts/app-data/) turned on (`appData.enabled`), you can
+save the app's data when a session ends and start the next one **With app data**, for example to skip a login.
+
+### Can someone else look at my device?
+
+Yes. **Share** in the session header copies a link that opens and controls the device without signing in. Viewers
+can't stop or extend it. See [Live share](/session-tools/live-share/).
+
+### Can I use my own adb, Android Studio or scrcpy?
+
+Yes. The [holtdroid client](/guides/developers/connect-computer/) puts every device you run into `adb` on your
+computer, so Android Studio, scrcpy and `adb install` work as with a local device.
+
+## Apps and builds
+
+### Is my APK modified?
+
+Never. Holtdroid installs it as-is and turns on WebView debugging at runtime with Frida. Anything that needs
+repackaging is out of scope on purpose.
+
+### How do builds get into Holtdroid?
+
+Upload an `.apk` in the browser (up to 1 GiB by default), or point a [source](/sources/overview/) at a folder or S3
+bucket that CI fills. Sync jobs copy builds from [Slack](/sources/slack/), [GitHub releases](/sources/github/) and
+[S3](/sources/s3/).
+
+### Can I install an App Bundle (`.aab`)?
+
+Holtdroid lists and installs `.apk` files. Build a universal APK from the bundle first, for example with Google's
+`bundletool`.
+
+### My app needs Google Play services. Will it work?
+
+Not on a virtual device: redroid is AOSP without Google services. Connect a [real phone](/configuration/phones/) over
+USB for apps that need them.
+
+### Do push notifications work?
+
+Firebase Cloud Messaging needs Google Play services, so FCM pushes don't reach virtual devices. Test what a
+notification opens with a [deep link](/use-cases/deep-links-push/), or use a real phone for the push itself.
+
+### My app detects root or an emulator and exits. What can I do?
+
+Virtual devices are rooted userdebug builds and the app runs under Frida, so apps with root, emulator or
+instrumentation checks may refuse to run. Ask for a build without the checks, or use a
+[phone without root](/configuration/phones/). On a rooted phone, Holtdroid hides root from the app under test with
+Magisk's DenyList.
+
+### Why does the install fail with `INSTALL_FAILED_NO_MATCHING_ABIS`?
+
+The APK has no native code for the host's processor. `x86_64` hosts run `x86_64` and `x86` natively and translate
+`arm64-v8a`; `arm64` hosts run only `arm64-v8a`. 32-bit `armeabi-v7a`-only apps run on neither. See
+[Android versions and app architectures](/start/requirements/#android-versions-and-app-architectures).
+
+### Can I keep a build private?
+
+Yes. An upload can be private (only you and admins see it) or temporary (deleted 7 days after its last launch). See
+[Uploads](/sources/overview/#uploads).
+
+## WebView and browsers
+
+### Do I need a debuggable build for DevTools?
+
+Not on virtual devices: DevTools work for release builds too, because debugging is turned on at runtime. On a phone
+without root, only debuggable builds get DevTools.
+
+### Can I test on an old WebView version?
+
+Yes. When a [WebView catalog](/concepts/webview-versions/) is configured, the launch dialog's **WebView** section
+installs the chosen Chromium or Google WebView build before the app starts. `compose.yaml` sets up a Chromium WebView
+catalog with the Stable milestones of the last six months; [Chromium builds](/sources/chromium/) go back to
+milestone 83.
+
+### Can I test a website in Chrome on Android?
+
+Yes. Chromium builds are apps on the Apps page: launch the milestone you need and open DevTools on its tabs. Firefox,
+Opera and other browsers can come from [release archives](/sources/archives/).
+
+### Does WebGPU work?
+
+No, not in WebView. WebGL works, fastest with a GPU on the host.
+
+## Network and VPN
+
+### Can each device appear to be in another country?
+
+Yes, with VPN locations: each device picks a location at launch and switches it live. Holtdroid has no vendor code; a
+location is any sing-box outbound (SOCKS, Shadowsocks, WireGuard and others). See [Per-session VPN](/concepts/vpn/)
+and [Shared VPN gateway](/operations/vpn-gateway/).
+
+### Can I see the app's HTTPS traffic?
+
+Yes, in the [MITM](/session-tools/mitm/) tab on virtual devices with a VPN configured. **Decrypt HTTPS** installs a
+per-session CA into Android's system store, so apps don't need rebuilding. Apps that pin certificates refuse it; turn
+decryption off for them.
+
+### Can the device reach a server on my laptop?
+
+Yes. Run the [holtdroid client](/guides/developers/connect-computer/) and publish the port: every device you run
+reaches it as `http://localhost:<port>`. See [Test against a local server](/guides/developers/local-server/).
+
+### Can I simulate a slow or flaky network?
+
+Yes, on virtual devices with VPN locations: slow or lossy links, scenarios such as a subway ride, and regions that add
+the round trips of a far country. See [Network conditions](/session-tools/network/).
+
+## Automation and AI
+
+### Can I run Appium or Selenium tests?
+
+Yes. Holtdroid speaks W3C WebDriver at `/wd/hub`: browser and WebView tests through chromedriver, native tests through
+UiAutomator2. It needs `webdriver.enabled: true` and the `users` sign-in mode. See
+[WebDriver and Appium](/tools/webdriver/) and [CI](/tools/ci/).
+
+### Can an AI agent use the devices?
+
+Yes, through the [MCP server](/tools/mcp/) at `/api/v1/mcp`: Claude Code, Cursor, Codex and other MCP clients launch
+devices, read the UI tree and WebView DOM, tap, type and debug traffic and logs.
+
+### Can I use DeepSeek or another cheaper model?
+
+Holtdroid doesn't call a model itself and doesn't know which one drives it: any MCP client can connect, over HTTP or
+through the local stdio bridge (`holtdroid mcp`), whatever model it runs. The server exposes just three tools
+and returns the native UI tree and the WebView DOM as text, so screenshots are needed mostly for canvas, Flutter or
+game screens. How well a given model handles multi-step debugging is up to the model.
+
+## Teams and sign-in
+
+### How do people sign in?
+
+Pick `auth.mode`: `anonymous` (the default), a shared `password`, `oidc` with your identity provider, `header` behind a
+forward-auth proxy, `users` with passkeys and invite links, or `none` for local setups (which `compose.yaml` uses).
+See [Authentication](/configuration/authentication/).
+
+### Can I limit how many devices one person runs?
+
+Yes: `sessions.maxPerUser` for everyone, and per role or per user in the `users` mode, together with lifetime and
+storage quotas. See [Limits](/configuration/authentication/#limits).
+
+### Can I see who did what?
+
+Admins have an audit log in the portal, and audit events go to stdout as JSON lines, to OTLP or to a webhook. See
+[Monitoring and audit](/operations/monitoring/).
+
+## Security
+
+### Is it safe to run untrusted apps?
+
+Treat root inside a device as root on its host: redroid shares the host's kernel. Run devices on machines or nodes
+dedicated to testing, for people you trust. See [Emulator isolation](/operations/emulator-security/) and
+[Security](/operations/security/).
+
+### Do my builds leave my network?
+
+No. Holtdroid has no cloud part: APKs go from your sources to devices on your own hardware, and nothing is uploaded to
+a Holtdroid service.
+
+### Can I put it on the internet?
+
+Turn on sign-in first, then put it behind TLS. See [Exposing Holtdroid](/operations/exposing/).
+
+## Cost and comparison
+
+### What does it cost?
+
+Nothing: it is open source under Apache-2.0. You pay only for your own hardware and, if you want VPN locations, your
+VPN or proxy service.
+
+### How does it compare with BrowserStack, Appetize or STF?
+
+See [Compare](/compare/overview/). In short: Holtdroid keeps builds on your hardware and focuses on debugging,
+especially WebViews; cloud services offer far more real phone models, iOS and large test grids.
+
+### Does it support iOS?
+
+No. Holtdroid is Android only.
+
+## Troubleshooting
+
+### A device never finishes booting.
+
+Check that the host kernel has binder: `grep -w binder /proc/devices`. On the first launch the Android image may still
+be downloading. See [Troubleshooting](/operations/troubleshooting/).
+
+### The screen stays black.
+
+On a Kubernetes host without a GPU, set `redroid.gpu: ""` for software rendering; the Docker provider falls back by
+itself.
+
+### DevTools shows no targets.
+
+The app hasn't created a WebView yet; targets appear as soon as it does. If the WebView lives in another process of the
+app, pick that process in the target selector.
+
+### The app crashes right after start.
+
+Look for `libndk_translation` in the crash in [Logcat](/session-tools/logcat/): some ARM-only libraries don't work
+under translation. The app may also detect root, an emulator or Frida and exit.
+
+<Aside type="tip">
+  Didn't find your question? Search with ⌘K, look in the [Glossary](/start/glossary/), or open an
+  [issue](https://github.com/holtdroid/holtdroid/issues).
+</Aside>

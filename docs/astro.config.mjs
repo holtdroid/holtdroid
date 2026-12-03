@@ -20,6 +20,7 @@ export default defineConfig({
 		"/ru": "/",
 		"/uk/[...slug]": "/[...slug]",
 		"/ru/[...slug]": "/[...slug]",
+		"/start/alternatives": "/compare/overview/",
 	},
 	vite: {
 		plugins: [tailwindcss()],
@@ -96,16 +97,18 @@ export default defineConfig({
 					].join("\n"),
 					customSets: [
 						{ label: "Guides", description: "task-by-task guides for testers using the portal", paths: ["guides/**"] },
+						{ label: "Use cases", description: "end-to-end recipes for common testing and debugging jobs", paths: ["use-cases/**"] },
 						{
 							label: "Running Holtdroid",
 							description: "installation, configuration, APK sources and operations for administrators",
-							paths: ["start/installation", "configuration/**", "sources/**", "operations/**"],
+							paths: ["start/get-started", "start/requirements", "start/docker", "start/installation", "configuration/**", "sources/**", "operations/**", "reference/**"],
 						},
 					],
 					promote: [
 						"start/introduction",
-						"start/docker",
-						"start/alternatives",
+						"start/get-started",
+						"start/faq",
+						"compare/overview",
 						"compare/browserstack",
 						"compare/webview-debugging",
 						"start/installation",

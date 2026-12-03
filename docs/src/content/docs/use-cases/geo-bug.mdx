@@ -1,0 +1,214 @@
+---
+title: A bug that only happens in one country
+description: Reproduce a region-specific bug by putting a device's IP, GPS, time zone and language in the user's country, and add the VPN locations you need on Docker or Kubernetes.
+sidebar:
+  order: 5
+---
+
+import { Aside, CardGrid, LinkCard, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+**Who:** a tester or developer handling a report from users in another country.
+
+**The problem:** "In Kazakhstan the price shows in euros and the delivery map is empty." The backend decides by IP,
+the map by GPS, the date format by the system language and the "today only" banner by the time zone. From your office
+none of that reproduces.
+
+A Holtdroid session sets all four: a VPN location for the IP and DNS, the GPS position, the time zone and the
+language, each switchable while the app runs.
+
+## What you need
+
+- At least one VPN location on the provider. Without one, the Network row has no location picker.
+- A way out to that country: a SOCKS proxy, a WireGuard server, or anything else [sing-box](https://sing-box.sagernet.org/)
+  speaks. The recommended setup is one [shared VPN gateway](/operations/vpn-gateway/) with a SOCKS user per country.
+
+## Add VPN locations
+
+Each location is a sing-box outbound. With a gateway, every location is "SOCKS to the gateway, user `<country>`".
+Write the gateway's `config.json` as in [Gateway config](/operations/vpn-gateway/#gateway-config), one user and one
+tunnel per country, then point Holtdroid at it.
+
+<Tabs syncKey="deploy">
+<TabItem label="Docker Compose" icon="seti:docker">
+
+<Steps>
+
+1. **Run the gateway** on the `holtdroid` network, next to `compose.yaml`:
+
+   ```yaml title="compose.yaml"
+   services:
+     vpn-gateway:
+       image: ghcr.io/sagernet/sing-box:v1.14.2
+       command: ["run", "-c", "/etc/sing-box/config.json"]
+       restart: unless-stopped
+       volumes:
+         - ./vpn-gateway.json:/etc/sing-box/config.json:ro
+       networks:
+         - holtdroid
+   ```
+
+2. **Add the locations** to `provider-docker-config`, and give the `provider-docker` service the gateway password:
+
+   ```yaml title="compose.yaml" ins={4-18}
+   provider-docker-config:
+     content: |
+       # …
+       vpn:
+         locations:
+           - id: kz
+             label: Kazakhstan
+             outbound:
+               type: socks
+               server: vpn-gateway
+               server_port: 1080
+               username: kz
+               password: env:VPN_GATEWAY_PASSWORD
+               udp_over_tcp: true
+           - id: de
+             label: Germany
+             outbound:
+               { type: socks, server: vpn-gateway, server_port: 1080, username: de, password: env:VPN_GATEWAY_PASSWORD, udp_over_tcp: true }
+   ```
+
+   ```yaml title="compose.yaml" ins={3,4}
+   provider-docker:
+     # …
+     environment:
+       VPN_GATEWAY_PASSWORD: ${VPN_GATEWAY_PASSWORD}
+   ```
+
+3. **Apply it:**
+
+   ```sh
+   docker compose up -d
+   ```
+
+   New devices start with a `holtdroid-session-<id>-vpn` sing-box container that owns their network
+   ([Container layout](/configuration/docker/#container-layout)).
+
+</Steps>
+
+</TabItem>
+<TabItem label="Kubernetes" icon="seti:yml">
+
+<Steps>
+
+1. **Deploy the gateway** in its own namespace as in [On Kubernetes](/operations/vpn-gateway/#on-kubernetes).
+
+2. **Add the locations** to the chart values. Secrets referenced here come from `existingSecret`:
+
+   ```yaml title="values.yaml"
+   providers:
+     emulator:
+       vpn:
+         resolver: 10.43.0.10 # your cluster DNS, for *.cluster.local names
+         locations:
+           - id: kz
+             label: Kazakhstan
+             outbound: &gateway
+               type: socks
+               server: vpn-gateway.vpn.svc.cluster.local
+               server_port: 1080
+               username: kz
+               password: env:VPN_GATEWAY_PASSWORD
+               udp_over_tcp: true
+           - id: de
+             label: Germany
+             outbound: { <<: *gateway, username: de }
+   ```
+
+3. **Let session Pods reach the gateway.** Their NetworkPolicy blocks private ranges, so allow the gateway's
+   namespace:
+
+   ```yaml title="values.yaml"
+   providers:
+     emulator:
+       networkPolicy:
+         egress:
+           extraEgress:
+             - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: vpn } } }]
+               ports: [{ port: 1080, protocol: TCP }]
+   ```
+
+4. **Upgrade the release** with `helm upgrade`.
+
+</Steps>
+
+</TabItem>
+</Tabs>
+
+Location ids are lowercase letters, digits and dashes; quote ids YAML reads as booleans, such as `"no"` for Norway.
+All keys are in [Emulator → VPN](/configuration/emulator/#vpn).
+
+## Reproduce the bug
+
+<Steps>
+
+1. **Launch in the country.** Pick the location in the launch dialog. To always start an app there, list it under the
+   location's `defaultFor: [com.example.app]`.
+
+2. **Check the IP.** The Device panel's **Network** row shows the location with the external IP and country. Switch
+   the **VPN location** there at any time; the app keeps running.
+
+3. **Move the GPS.** In the **Location** row click the map, drag the marker or paste coordinates of a city in that
+   country. Setting it by hand turns **Follow the VPN location** off for this session.
+
+4. **Set the time zone.** In the **Time** row pick the country's zone under **Time zone**. A virtual device can change
+   its zone but not its clock; a real phone can move the clock too.
+
+5. **Set the language** in the **Language** row. Android switches without a reboot.
+
+6. **Add the country's network**, if the bug is about speed: in **Network conditions**, the **Region** tab adds the
+   round trips users in that country have to CDNs and your servers ([Regions](/configuration/emulator/#regions)).
+
+7. **Restart the app** from the App row. Many apps detect the region once at start.
+
+</Steps>
+
+## Why this works
+
+All of the device's traffic, TCP, UDP and DNS, goes through a sing-box sidecar into the chosen location, and DNS
+lookups are resolved through it too, so nothing reveals the real country ([Per-session VPN](/concepts/vpn/)).
+Switching changes a selector in that sidecar, so it is instant and needs no restart. GPS, time zone and
+language are Android settings the agent changes directly.
+
+## Tips
+
+- **Phones in root mode** can make GPS and the time zone follow the location: give each location a `geo` (centre and
+  radius) and a `timezone` ([Root mode](/configuration/phones/#root-mode)).
+- **Sessions on the same location share its IP.** A backend that rate-limits by IP sees them as one user.
+- **Check what the app talked to** in the [Routes](/session-tools/routes/) and [DNS](/session-tools/dns/) tabs: which
+  servers, through which location, and what they resolved to.
+- **No VPN-less option:** `vpn.direct: false` makes every session go out through a location.
+- **In tests**, `holtdroid:options.location` starts a WebDriver session in a location and `PUT network/location`
+  switches it ([WebDriver](/tools/webdriver/)).
+
+<Aside type="caution">
+  Don't connect the same WireGuard key from several places: VPN services usually allow one connection per key, and the
+  peers knock each other off. That is why the gateway holds the tunnels and sessions only speak SOCKS to it.
+</Aside>
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="Shared VPN gateway"
+    href="/operations/vpn-gateway/"
+    description="The gateway's config, NordVPN, Kubernetes and Docker."
+  />
+  <LinkCard
+    title="Guide: switch the country"
+    href="/guides/conditions/vpn/"
+    description="The same in the portal, with screenshots."
+  />
+  <LinkCard
+    title="Guide: GPS and routes"
+    href="/guides/conditions/gps/"
+    description="Place the device or move it along a route."
+  />
+  <LinkCard
+    title="Guide: language, time, theme"
+    href="/guides/conditions/device-settings/"
+    description="Device settings in the Device panel."
+  />
+</CardGrid>

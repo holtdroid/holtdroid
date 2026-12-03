@@ -1,10 +1,15 @@
 # Lightweight Holtdroid setup for Docker Compose (linux/amd64 and linux/arm64):
 # - Authentication disabled (auth.mode: none)
 # - Local disk storage (no S3 required)
-# - Preconfigured Chromium and Holtdroid WebView synced from GitHub releases
+# - Holtdroid WebView and the stable Chromium browser and WebView builds of the
+#   last six months, one per milestone, synced from GitHub releases
 #
 # Run: docker compose up -d
 # Open: http://localhost:8080
+#
+# Optional .env next to this file:
+#   CHROMIUM_ARCHES=arm64      # x86_64, arm64 or x86_64,arm64 (default); one halves the download
+#   CHROMIUM_MAX_AGE=4380h     # how far back Chromium builds go, in hours; 0 keeps every release
 
 services:
   api:
@@ -54,6 +59,23 @@ services:
     networks:
       - holtdroid
 
+  sync-chromium:
+    image: ghcr.io/holtdroid/holtdroid-sync:main
+    command: ["holtdroid-chromium-builds-sync", "--config", "/etc/holtdroid-sync/config.yaml"]
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      HOLTDROID_CHROMIUM_BUILDS_SYNC_ARCHES: ${CHROMIUM_ARCHES:-x86_64,arm64}
+      HOLTDROID_CHROMIUM_BUILDS_SYNC_MAXAGE: ${CHROMIUM_MAX_AGE:-4380h}
+    configs:
+      - source: sync-chromium-config
+        target: /etc/holtdroid-sync/config.yaml
+    volumes:
+      - holtdroid-sync:/var/lib/holtdroid/sync
+    networks:
+      - holtdroid
+
 configs:
   api-config:
     content: |
@@ -85,6 +107,17 @@ configs:
           pollInterval: 15s
           filesystem:
             dir: /var/lib/holtdroid/sync/github
+        - name: chromium
+          type: filesystem
+          readOnly: true
+          pollInterval: 1m
+          filesystem:
+            dir: /var/lib/holtdroid/sync/chromium-builds/browser
+      webview:
+        storage:
+          type: filesystem
+          filesystem:
+            dir: /var/lib/holtdroid/sync/chromium-builds/webview
       providers:
         - name: docker
           url: http://provider-docker:8080
@@ -110,15 +143,20 @@ configs:
           releases: 1
           include:
             - "!*-gecko-*.apk"
-        - repo: holtdroid/chromium-builds
-          releases: 1
-          include:
-            - "*/chromium-*-x86_64.apk"
-            - "*/chromium-*-arm64.apk"
       target:
         type: filesystem
         filesystem:
           dir: /var/lib/holtdroid/sync/github
+
+  sync-chromium-config:
+    content: |
+      interval: 6h
+      stableOnly: true
+      newestPerMilestone: true
+      target:
+        type: filesystem
+        filesystem:
+          dir: /var/lib/holtdroid/sync/chromium-builds
 
 networks:
   holtdroid:

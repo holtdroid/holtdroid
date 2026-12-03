@@ -24,7 +24,7 @@ A save is taken when:
   on when it was launched. It is off by default. The launch dialog
   remembers the checkbox in your browser and applies it to every launch from
   then on, quick launch and launch links included;
-- you press **Save app data now** next to the app's name in the session
+- you press **Save app data** next to the app's name in the session
   header. The app is stopped while it is copied and started again.
 
 A session that dies on its own (its node goes away) leaves no save.

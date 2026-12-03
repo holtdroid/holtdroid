@@ -79,7 +79,7 @@ On the right are the [session tools](/session-tools/overview/).
 When the app is closed or crashes it stays closed: the device stays `ready`
 and a card over the screen says so, with **Reopen**. After a crash the card
 names the exception and has **Logcat**, which opens the stack trace, and
-can be dismissed. Restart, reinstall and **Save app data now** are in the
+can be dismissed. Restart, reinstall and **Save app data** are in the
 App row too. Starting it from the device's app drawer works as well;
 DevTools and clipboard sync attach either way.
 

@@ -1,0 +1,146 @@
+---
+title: A bug on an old WebView
+description: Reproduce a web page bug that only shows up on an older Chromium WebView milestone, by launching a device with that WebView and debugging it in DevTools.
+sidebar:
+  order: 2
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+**Who:** a web or mobile developer, and the tester who got the report.
+
+**The problem:** a user says the payment page inside the app is blank. On your phone it works. The support ticket
+says "Android 12, WebView 126". The difference is almost always the WebView version, not the app: the same page
+runs on whatever Chromium the user's phone has installed.
+
+Holtdroid starts a virtual device with the WebView you pick, installed before the app starts, so every WebView in
+the app runs on that milestone.
+
+## What you need
+
+- A portal with a **WebView catalog**. [Docker Compose](/start/docker/) fills one by default with the `sync-chromium`
+  service; on Kubernetes see [Filling the catalog](/concepts/webview-versions/#filling-the-catalog).
+- Virtual devices (`provider-docker` or `provider-emulator`). Phones accept only Google WebView builds newer than
+  their own ([On phones](/concepts/webview-versions/#on-phones)).
+- The app's APK in a source, or uploaded from the Apps page.
+
+## Make the old milestone available
+
+The Docker Compose setup keeps one Stable build per milestone for the last six months. For an older milestone,
+widen the window and add the Android versions old WebViews run on.
+
+<Steps>
+
+1. **Keep older milestones.** In `.env` next to `compose.yaml`:
+
+   ```ini title=".env"
+   CHROMIUM_MAX_AGE=0
+   CHROMIUM_ARCHES=x86_64
+   ```
+
+   `0` keeps every milestone from 83 on; one architecture halves the download. Check the disk first:
+   [How much disk Chromium takes](/start/get-started/#how-much-disk-chromium-takes).
+
+2. **Add older Android versions.** A prebuilt WebView with `targetSdk` 31 or 32 installs only on Android 11 and 12;
+   builds with `targetSdk` 30 or lower aren't offered at all
+   ([Prebuilt releases](/concepts/webview-versions/#prebuilt-releases)). Add the images to `provider-docker-config`:
+
+   ```yaml title="compose.yaml" ins={4,5}
+   redroid:
+     images:
+       "15": ghcr.io/holtdroid/holtdroid-redroid:15
+       "12": ghcr.io/holtdroid/holtdroid-redroid:12
+       "11": ghcr.io/holtdroid/holtdroid-redroid:11
+   ```
+
+   Android 11 exists only for `x86_64`. On Kubernetes the same list is `providers.emulator.redroid.versions`.
+
+3. **Apply it:**
+
+   ```sh
+   docker compose up -d
+   ```
+
+   The sync job downloads the extra builds on its next pass (`interval: 6h`).
+
+</Steps>
+
+## Reproduce the bug
+
+<Steps>
+
+1. **Open the launch dialog** for the app's build and keep **Virtual device** selected.
+
+2. **Pick the Android version first.** The **WebView** section lists only builds that run on it, newest first, with
+   their channels and release dates. The four newest are shown; **N older versions** opens the rest. If the milestone
+   you need isn't there, pick an older Android version.
+
+3. **Pick the WebView.** **Built-in** is the one in the Android image (Chromium 125 on Android 11 up to 128 on
+   Android 15); **Chromium WebView** cards are the catalog builds. Press **Launch**. The progress shows
+   "Installing WebView …" for a few seconds, and the session header then shows the installed version.
+
+4. **Open the DevTools tab** and pick the page in the target list. Console errors, failed requests in Network and the
+   computed styles in Elements are what you compare between versions.
+
+5. **Start a second session on a working version** and keep both open side by side. The first difference in Console
+   or Network is usually the bug: a missing JavaScript API, a CSS feature, a changed cookie rule.
+
+6. **Slow the network if the bug is timing-related.** The Device panel's **Network** row slows the whole device:
+   pick **3G** or the **Subway** scenario. DevTools' own throttling in its Network tab slows only that page.
+   See [Network](/session-tools/network/).
+
+</Steps>
+
+## Why this works
+
+The agent installs the chosen build as an update of the device's built-in WebView before the app starts, so the app
+gets that Blink and V8 without any change to the APK. The Docker Compose catalog comes from
+[prebuilt releases](/concepts/webview-versions/#prebuilt-releases). A catalog of Chromium snapshot builds holds
+main-branch builds of each milestone instead: page behaviour matches what users have, but fixes merged into the
+release branch later are missing
+([Where the snapshot builds come from](/concepts/webview-versions/#where-the-snapshot-builds-come-from)). DevTools
+gets the frontend that matches the WebView, so its panels fit the old protocol.
+
+## Tips
+
+- **Video doesn't play?** Chromium builds have no H.264 or AAC. Use **Built-in**, or a Chrome WebView card where the
+  portal has a Google WebView catalog.
+- **Chromium 149 and later** need Android 14 or 15; on Android 11 to 13 they abort when the app creates a WebView, so
+  the dialog doesn't offer them there.
+- **Switch during a session:** the **WebView provider** list in the Device panel's **Device** row switches it.
+  Restart the app after.
+- **Quick launch remembers** the WebView you launched with last, except Built-in.
+- **Leave evidence:** with recordings on, the recording's Device card names the WebView version, so the ticket shows
+  exactly what you tested on ([Recordings](/concepts/recordings/)).
+- **Automate the check:** a WebDriver test picks a catalog build with `holtdroid:options.webview`
+  ([WebDriver](/tools/webdriver/)).
+
+<Aside type="note">
+  Snapshot builds for `x86_64` go back to Chromium 129; prebuilt releases go back to 83. Anything older exists only as
+  the built-in WebView of some Android image.
+</Aside>
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="WebView versions"
+    href="/concepts/webview-versions/"
+    description="Catalogs, kinds of WebView and their limits."
+  />
+  <LinkCard
+    title="Chromium builds"
+    href="/sources/chromium/"
+    description="Chromium browsers and WebViews of many milestones."
+  />
+  <LinkCard
+    title="WebView DevTools"
+    href="/concepts/devtools/"
+    description="How DevTools reaches a release build's WebView."
+  />
+  <LinkCard
+    title="Guide: test on another WebView"
+    href="/guides/web/webview-version/"
+    description="The same flow with screenshots."
+  />
+</CardGrid>

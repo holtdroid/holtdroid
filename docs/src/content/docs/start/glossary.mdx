@@ -1,0 +1,99 @@
+---
+title: Glossary
+description: The words Holtdroid's portal and documentation use, from session and slot to sidecar, redroid, binder and NRI, each with a link to where it is explained.
+sidebar:
+  order: 7
+---
+
+## Devices and sessions
+
+- **Session** (also **device** in the portal): One device running one build for one user, from launch until it is stopped or reaped. Its state is `starting`
+  (provisioning, booting, installing, restoring app data, instrumenting), `ready`, `failed` or `stopping`. See [Sessions and slots](/concepts/sessions/).
+- **Slot**: A place where a session can run: one of a node's `slotsPerNode` places on Kubernetes, one of `slots` on Docker, or
+  one phone. A slot is `free`, `busy`, `offline` or `maintenance` (held with **Hold for maintenance** by an admin on the Inventory page).
+- **Queue**: When no slot is free, a launch waits in line and starts as soon as one frees up, first come first served. Leaving
+  the page gives up the place.
+- **Idle timeout**: How long a device may go unused before it is stopped (`sessions.idleTimeout`, 30 minutes by default). **Extend**
+  restarts the clock.
+- **Maximum lifetime**: How long a device may run at all, used or not (`sessions.maxTTL`, 8 hours by default).
+- **Quick launch**: **Launch** on an app tile: starts the latest build right away with the provider and location you used last time,
+  skipping the launch dialog. See [Quick launch](/guides/first-steps/quick-launch/).
+- **Launch dialog**: Where a device is put together before it starts: provider, Android version, screen, WebView, VPN location and app
+  data. See [Launch an app](/guides/first-steps/launch-app/).
+- **Location**: A VPN egress a device's traffic leaves through, switchable while the device runs. Each one is a sing-box outbound.
+  See [Per-session VPN](/concepts/vpn/).
+
+## Services
+
+- **api**: The portal itself: the web UI, its REST API, the APK cache, the session proxy and the reaper. Stateless; it keeps
+  its data in the database, storage and the providers. See [Architecture](/concepts/architecture/).
+- **Provider**: A service that owns devices and hands out slots, behind the Provider contract. `provider-emulator` runs redroid as
+  Kubernetes Pods, `provider-docker` as Docker containers, `provider-physical` drives real phones over USB, and
+  `provider-fake` simulates devices for development. See [Writing a provider](/extending/provider/).
+- **Agent**: The process next to each device that talks to it over ADB: it installs the app, starts Frida, forwards DevTools,
+  bridges the screen over scrcpy, syncs the clipboard and runs the traffic proxy.
+- **Session image**: `ghcr.io/holtdroid/holtdroid-session`, the container image with the agent, `adb`, `frida-server` and
+  `scrcpy-server`. Android itself comes from the `holtdroid-redroid` images.
+- **SSH gateway**: The service that the holtdroid client connects to. It checks certificates issued by the api and carries ADB and
+  published ports, never shells. See [SSH and ADB](/concepts/ssh/).
+- **Sync job**: A small program from [holtdroid-sync](https://github.com/holtdroid/holtdroid-sync) that copies builds from Slack,
+  GitHub releases, S3, Chromium's builds or browser release archives into a source or the WebView catalog. Holtdroid itself never talks to Slack.
+
+## Builds
+
+- **Source**: A folder or an S3 bucket (or a prefix in one) with `*.apk` files that the api lists. Uploads go to a source too.
+  See [Sources](/sources/overview/).
+- **Artifact**: One APK file in a source. Its **artifact ID** is the base64url of the file's key inside the source and appears in
+  launch links and the API.
+- **Sidecar** (`.meta.json`): An optional `app.apk.meta.json` next to `app.apk` with what the APK can't say: title, note, changelog, who posted
+  it, tags such as branch and commit, owner, visibility, `temporary`. See
+  [the sidecar](/sources/overview/#the-metajson-sidecar).
+- **Launch link**: `?source=…&launch=…` on the portal's address opens the launch dialog for one build; `&quick=1` starts it right
+  away. Sync jobs post them next to new builds. See [Launch links](/sources/overview/#launch-links).
+- **Temporary build**: An upload marked `temporary`, deleted once unused for `uploads.temporaryTTL` (7 days by default).
+- **WebView catalog**: The Chromium and Google WebView builds (`webview.storage`) that the launch dialog offers instead of the WebView built
+  into Android. See [WebView versions](/concepts/webview-versions/).
+- **APK cache**: Downloaded APKs and their parsed metadata (`cache`), refilled on demand and capped by `cache.maxSize`. See
+  [Storage](/configuration/storage/).
+
+## Android runtime
+
+- **redroid**: Android in a container on the host's Linux kernel rather than in an emulator VM, which is why devices boot fast and
+  why the host needs binder. Its images are rooted AOSP userdebug builds without Google services. See
+  [Emulator provider](/configuration/emulator/).
+- **Binder**: Android's IPC driver. It must be in the host kernel (`binder_linux`, `CONFIG_ANDROID_BINDERFS`). See
+  [Requirements](/start/requirements/#binder).
+- **NRI**: The Node Resource Interface of containerd and CRI-O. Holtdroid's `session-devices` plugin uses it to give an
+  unprivileged Android container the devices, capabilities and seccomp profile it needs. Without NRI, set
+  `redroid.privileged: true`. See [Session devices](/configuration/emulator/#session-devices).
+- **ARM translation**: On `x86_64` hosts, `arm64-v8a` apps run through Android's `libndk_translation`. 32-bit `armeabi-v7a`-only apps
+  don't run.
+- **Frida**: A dynamic instrumentation toolkit. The agent spawns the app under Frida to turn on WebView debugging without
+  touching the APK; you can also run your own [Frida scripts](/concepts/frida-scripts/).
+- **scrcpy**: The protocol and server that stream the device's screen and sound to the browser and send input back.
+
+## Working with devices
+
+- **Holtdroid client** (connect client): `holtdroid`, a small program for macOS and Linux that you run on your computer. It puts every device you run into
+  your `adb` and publishes your computer's ports on the devices as `localhost`. See
+  [Connecting your computer](/guides/developers/connect-computer/).
+- **Watch link** (session share link): `/watch/<token>`, made by **Share** in the session header. Anyone with it can open and control that device without
+  signing in; stopping and extending stay with the owner. See [Live share](/session-tools/live-share/).
+- **App data save**: A copy of the app's private data (and optionally its cache) taken when a session ends or with **Save app data**, offered at the next launch in the launch dialog's **App data** section, or as **With app data** on an app's quick launch menu. See [App data](/concepts/app-data/).
+- **Recording**: Video of a session with its network, console, WebSockets and Logcat on one timeline, played back in the portal or
+  downloaded as `.mp4` or a `.holtdroid` file. See [Recordings](/concepts/recordings/).
+- **Marker**: A pin with an icon and a short note on a recording's timeline, added while it records or in the player.
+- **Script**: A saved Frida hook, JavaScript automation, traffic rule set or DNS rewrite set, bound to apps by package and loaded
+  at launch or live. See [Frida scripts and automations](/concepts/frida-scripts/).
+- **Session CA**: The certificate authority each session makes for the [MITM](/session-tools/mitm/) proxy, installed on the device
+  while **Decrypt HTTPS** is on and kept only in the agent's memory.
+
+## Sign-in and admin
+
+- **Auth mode**: How people sign in (`auth.mode`): `anonymous` (the default), `password`, `oidc`, `header`, `users` (accounts with
+  passkeys and invite links) or `none`. See [Authentication](/configuration/authentication/).
+- **Access token**: An `hd_…` token for CI jobs, scripts and agents, made under **Account and passkeys → Access tokens** in the `users` mode and shown once. See
+  [Access tokens](/configuration/authentication/#access-tokens).
+- **Inventory**: The admin page with every slot: the device or node, its sensors, the session on it and **Hold for maintenance**.
+- **Audit log**: Who did what (launches, stops, uploads, shares, sign-ins), written as JSON lines, OTLP logs or webhooks. See
+  [Monitoring](/operations/monitoring/).

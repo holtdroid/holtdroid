@@ -1,0 +1,298 @@
+---
+title: Server CLI
+description: Every subcommand and flag of the holtdroid server binary, how its config file and HOLTDROID_* environment variables combine, and the operator commands for the users sign-in mode.
+sidebar:
+  order: 1
+---
+
+import { Aside, LinkCard, CardGrid } from "@astrojs/starlight/components"
+
+Every server-side component of Holtdroid is one binary, `holtdroid`, with a
+subcommand per component. The image `ghcr.io/holtdroid/holtdroid` has it as
+its entrypoint, so a container's `command` (Compose) or `args` (Helm) is just
+the subcommand and its flags:
+
+```yaml title="compose.yaml"
+services:
+  api:
+    image: ghcr.io/holtdroid/holtdroid:main
+    command: ["api", "--config", "/etc/holtdroid/config.yaml"]
+```
+
+This page is about the server. The program people run on their own
+computers is a different binary with the same command name, see
+[Client CLI](/reference/client/).
+
+## Global flags
+
+Every subcommand takes these:
+
+| Flag             | Default                              | What                                     |
+| ---------------- | ------------------------------------ | ---------------------------------------- |
+| `-c`, `--config` | none                                 | Path to the component's YAML config file |
+| `--log-level`    | `$HOLTDROID_LOG_LEVEL`, else `info`  | `debug`, `info`, `warn` or `error`       |
+| `--log-format`   | `$HOLTDROID_LOG_FORMAT`, else `json` | `json` or `text`; logs go to stderr      |
+| `--version`      |                                      | Print the version                        |
+| `-h`, `--help`   |                                      | Help for any command                     |
+
+Without `--config` a component runs on its built-in defaults plus whatever
+the environment sets.
+
+## Configuration and environment variables
+
+Each component reads its settings in three layers, later ones winning:
+
+1. built-in defaults;
+2. the YAML file from `--config`;
+3. environment variables starting with `HOLTDROID_`.
+
+An environment variable is `HOLTDROID_` followed by the key path, with `__`
+(two underscores) between levels. Matching is case-insensitive, so the
+camelCase keys of the file can be written in upper case:
+
+| YAML                                      | Environment                                  |
+| ----------------------------------------- | -------------------------------------------- |
+| `listen: ":9000"`                         | `HOLTDROID_LISTEN=:9000`                     |
+| `sessions:` `idleTimeout: 45m`            | `HOLTDROID_SESSIONS__IDLETIMEOUT=45m`        |
+| `auth:` `mode: users`                     | `HOLTDROID_AUTH__MODE=users`                 |
+| `uploads:` `maxSize: 2GiB`                | `HOLTDROID_UPLOADS__MAXSIZE=2GiB`            |
+| `telemetry:` `metrics:` `listen: ":9090"` | `HOLTDROID_TELEMETRY__METRICS__LISTEN=:9090` |
+
+Values are converted to the key's type: durations like `45m` or `168h`,
+sizes like `1GiB`, booleans, numbers. A list of plain strings takes a
+comma-separated value (`a,b`). Lists of objects, such as `sources` or
+`providers`, can only be set in the file.
+
+Credentials are never written as plain values: keys that hold them take a
+[secret reference](/configuration/secrets/) such as `env:SLACK_BOT_TOKEN`,
+`file:/run/secrets/key` or `openbao:secret/holtdroid#session_key`.
+
+Besides its own keys, every component reads the shared `secrets`
+(OpenBao), `telemetry` and `audit` sections of the same file. See
+[Configuration files](/configuration/overview/) for the api's keys and
+[Monitoring and audit](/operations/monitoring/) for the shared sections.
+
+## Components
+
+### `holtdroid api`
+
+The portal: web UI, REST API, session proxy, WebDriver gateway, MCP server
+and the reaper that stops idle sessions. It listens on `listen` (`:8080`)
+for users and on `internalListen` (`:8081`) for the ssh-gateway and other
+internal callers.
+
+```sh
+holtdroid api --config /etc/holtdroid/config.yaml
+```
+
+Keys: [Configuration files](/configuration/overview/).
+
+### `holtdroid provider-emulator`
+
+The device provider for Kubernetes: starts an Android Pod per session.
+Listens on `listen` (`:8080`).
+
+```sh
+holtdroid provider-emulator --config /etc/holtdroid/config.yaml
+```
+
+Keys: [Emulator provider](/configuration/emulator/).
+
+### `holtdroid provider-docker`
+
+The device provider for a single Docker host: starts redroid containers
+through the Docker Engine API. Listens on `listen` (`:8080`).
+
+```sh
+holtdroid provider-docker --config /etc/holtdroid/config.yaml
+```
+
+Keys: [Docker provider](/configuration/docker/).
+
+### `holtdroid provider-physical`
+
+The device provider for phones plugged into the host over USB, with or
+without root per phone. Listens on `listen` (`:8080`) and `tunnelListen`
+(`:8081`).
+
+```sh
+holtdroid provider-physical --config /etc/holtdroid/config.yaml
+```
+
+Keys: [Physical phones](/configuration/phones/).
+
+### `holtdroid provider-fake`
+
+A provider with simulated devices that stream a recorded screen. For
+development and tests only. Listens on `listen` (`:8080`) and
+`tunnelListen` (`:8081`).
+
+### `holtdroid node-info`
+
+Runs on each node and tells the emulator provider about the machine: CPU,
+memory, load and temperature sensors, read from `/proc` and `/sys`. Its only
+key is `listen` (`:8090`).
+
+### `holtdroid session-devices`
+
+The NRI plugin that gives unprivileged redroid containers on a node their
+devices and seccomp profile. The Helm chart runs it together with the
+emulator provider; see
+[Session devices](/configuration/emulator/#session-devices).
+
+### `holtdroid agent`
+
+The device agent inside every session: drives Android over ADB, starts the
+app (under Frida where available), and serves the screen stream, DevTools,
+clipboard and tunnels. Providers start it themselves; you don't run it by
+hand. It refuses to start without `artifactURL` and `package` in its config.
+
+### `holtdroid ssh-gateway`
+
+The SSH gateway that the [client](/reference/client/) connects to: ADB and
+published-port tunnels into sessions, never a shell. It listens for SSH on
+`listen` (`:2222`), serves its internal HTTP API on `httpListen` (`:8080`)
+and asks the api at `apiURL` (`http://localhost:8081`) who may do what. See
+[Connecting your computer](/concepts/ssh/).
+
+## Development
+
+### `holtdroid dev`
+
+The api, an in-process ssh-gateway and fake devices in one process, with no
+cluster or Docker needed. APKs are listed from a read-only directory
+(source `local`), uploads go to a second source (`uploads`), and MCP,
+recordings and app data are on. It ignores `--config`.
+
+```sh
+holtdroid dev --apks ~/Downloads --auth password --password pw
+```
+
+| Flag                 | Default                 | What                                                                             |
+| -------------------- | ----------------------- | -------------------------------------------------------------------------------- |
+| `--listen`           | `:8080`                 | Portal address                                                                   |
+| `--apks`             | `internal/apk/testdata` | Read-only directory with APKs to list                                            |
+| `--uploads`          | a temporary directory   | Directory for uploaded APKs                                                      |
+| `--cache`            | a temporary directory   | APK cache directory                                                              |
+| `--auth`             | `anonymous`             | `anonymous`, `password`, `users` (the first admin link is logged) or `none`      |
+| `--password`         |                         | Shared password for `--auth password`                                            |
+| `--slots`            | `4`                     | Number of fake devices                                                           |
+| `--idle-timeout`     | `30m`                   | Session idle timeout                                                             |
+| `--step-delay`       | `2s`                    | Delay between fake boot stages                                                   |
+| `--no-direct`        | `false`                 | Fake devices offer no direct (VPN-less) location                                 |
+| `--default-location` | the first offered       | Location fake sessions start in                                                  |
+| `--agents`           | `:8090`                 | Address of the fake device agents                                                |
+| `--tunnels`          | `:8091`                 | Address of the fake agents' tunnel endpoints                                     |
+| `--ssh`              | `:2222`                 | Address of the in-process ssh-gateway                                            |
+| `--ssh-api`          | `:8092`                 | Address of the in-process ssh-gateway's internal API                             |
+| `--connect-clients`  | `bin/connect`           | Directory with the client builds (`holtdroid-{os}-{arch}`) served by `tunnel.sh` |
+| `--metrics`          | off                     | Address for Prometheus metrics                                                   |
+
+`make dev` runs it with the test APKs; see
+[Local development](/start/local-development/).
+
+### `holtdroid openapi`
+
+Prints an OpenAPI 3.1 document as JSON: the portal API (`api`, the default)
+or the device agent API (`agent`). The web client's types are generated from
+it.
+
+```sh
+holtdroid openapi > portal.json
+holtdroid openapi agent > agent.json
+```
+
+A running portal serves the same document, see [REST API](/reference/api/).
+
+## Users
+
+`holtdroid users` manages accounts of the `users` sign-in mode. It needs
+`auth.mode: users` and `database.type: sqlite`, and it writes to the api's
+SQLite file, so run it **inside the api container** with the api's config:
+
+```sh
+kubectl -n holtdroid exec deploy/holtdroid-api -- \
+  holtdroid users list --config /etc/holtdroid/config.yaml
+```
+
+With Docker Compose, once you switched it from the stock `auth.mode: none` to `users`:
+
+```sh
+docker compose exec api holtdroid users list --config /etc/holtdroid/config.yaml
+```
+
+The running api keeps replicating the file, so changes reach the replica
+without a restart.
+
+### `users list`
+
+Prints every user, one per line, tab-separated: id, role (`pending` while
+waiting for approval), email (`(technical)` for accounts without one) and
+name.
+
+### `users create`
+
+Adds a person with an email but no passkey, for example a bot that calls the
+API with a cookie from [`users session`](#users-session). Admins can't issue
+access tokens for such an account: for a CI account that uses tokens, create
+a technical account on the **Technical accounts** tab of the Users page
+instead ([Authentication](/configuration/authentication/#users-and-passkeys)).
+
+```sh
+holtdroid users create --email ci@example.com --name "CI" --role user --max-sessions 4 \
+  --config /etc/holtdroid/config.yaml
+```
+
+| Flag             | Default    | What                                               |
+| ---------------- | ---------- | -------------------------------------------------- |
+| `--email`        | required   | The user's email                                   |
+| `--name`         |            | Display name                                       |
+| `--role`         | `user`     | `admin`, `user`, or empty for waiting for approval |
+| `--max-sessions` | the role's | Devices the user may run at once; `0` for no limit |
+
+### `users session`
+
+Prints the value of a session cookie for a user, to call the API as them.
+The cookie is named by `auth.cookieName` (`holtdroid_session` by default).
+
+```sh
+S=$(kubectl -n holtdroid exec deploy/holtdroid-api -- \
+  holtdroid users session --email ci@example.com --ttl 2h --config /etc/holtdroid/config.yaml)
+curl -s -b "holtdroid_session=$S" https://holtdroid.example.com/api/v1/sessions
+```
+
+| Flag      | Default           | What                       |
+| --------- | ----------------- | -------------------------- |
+| `--email` | required          | The user's email           |
+| `--ttl`   | `auth.sessionTTL` | How long the session lasts |
+
+For anything long-lived, prefer an
+[access token](/configuration/authentication/#access-tokens).
+
+### `users recover`
+
+Prints a single-use link that lets a user register a new passkey, for
+someone who lost theirs, and when it expires.
+
+```sh
+holtdroid users recover --email alice@example.com --ttl 48h --config /etc/holtdroid/config.yaml
+```
+
+| Flag      | Default  | What                                        |
+| --------- | -------- | ------------------------------------------- |
+| `--email` | required | The user's email                            |
+| `--ttl`   | `24h`    | How long the link stays valid, up to `720h` |
+
+<Aside type="tip">
+  While no admin exists at all, the api logs a first-admin link at startup; see
+  [Authentication](/configuration/authentication/).
+</Aside>
+
+<CardGrid>
+  <LinkCard
+    title="Client CLI"
+    href="/reference/client/"
+    description="The holtdroid program on your own computer: tunnels, MCP bridge, tokens, skills."
+  />
+  <LinkCard title="REST API" href="/reference/api/" description="Calling the portal from scripts and CI." />
+</CardGrid>

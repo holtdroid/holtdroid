@@ -76,7 +76,7 @@ docker compose up -d
 # open http://localhost:8080
 ```
 
-Both run with local storage, no sign-in, and the Chromium & Holtdroid WebView catalogs synced out of the box. See the [Docker Compose guide](https://holtdroid.dev/start/docker/) or the [Kubernetes / Helm installation guide](https://holtdroid.dev/start/installation/).
+Both run with local storage, no sign-in, Holtdroid WebView and the Stable Chromium builds of the last six months (browsers and WebView versions) synced out of the box. See [Get started](https://holtdroid.dev/start/get-started/) for macOS, Linux and Kubernetes.
 
 ### Local UI development (no containers needed)
 

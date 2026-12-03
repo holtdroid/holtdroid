@@ -1,0 +1,114 @@
+---
+title: Debug the WebView inside a native app
+description: Open Chrome DevTools on a release build's WebViews, reset only the web part while staying signed in, and watch the native API calls next to the page's.
+sidebar:
+  order: 3
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+**Who:** a developer of a hybrid app: native screens for sign-in and navigation, web pages for checkout, help or
+promos.
+
+**The problem:** the bug is in the web part, but the web part only works inside the app. It needs the native
+session token, it is opened by a native button, and the release build has WebView debugging turned off. On a laptop
+browser the page looks fine; in the app it doesn't.
+
+Holtdroid turns WebView debugging on at runtime, without touching the APK, and gives you DevTools, a traffic proxy
+for the native side and resets that keep the native login.
+
+## What you need
+
+- Virtual devices. They run the app under Frida, so **release builds** get DevTools too. A phone without root shows
+  DevTools only for debuggable builds ([phones](/configuration/phones/#what-works-without-root)).
+- VPN locations on the provider, for the **MITM** tab ([When the tab is there](/session-tools/mitm/#when-the-tab-is-there)).
+- `appData.enabled: true` for saves ([App data](/concepts/app-data/#configuration)). Docker Compose has it on.
+
+## Steps
+
+<Steps>
+
+1. **Launch the build** with **Decrypt HTTPS** on (the launch dialog's default) and, if you have one, a save of the
+   app's data under **App data**, so you start signed in.
+
+2. **Get to the web screen.** Tap through the native UI, or open the screen directly from the **Deep link** tab
+   (`myapp://checkout?id=42`) with **Only in this app** ticked.
+
+3. **Open the DevTools tab and pick the target.** The target list merges every debuggable WebView of every process:
+   pages and service workers, grouped by process. An app with a separate web process (`com.example:web`) shows
+   it as its own group. An iframe is not a target: open **Console** and choose it in the `top ▾` menu.
+
+4. **Read the page side.** Console errors, failed requests in Network, storage in Application. The address bar above
+   DevTools loads another URL into the same WebView, with the app's cookies, which is handy for a staging page.
+
+5. **Read the native side in MITM.** DevTools sees only what the WebView requests. The token exchange, the API call
+   that builds the checkout URL and the native analytics go through the native HTTP stack: the **MITM** tab shows them
+   with headers, bodies and timing, and exports a HAR. Copy a request as **cURL** to replay it on your machine.
+
+6. **Reset only the web part.** In the **App** row of the Device panel, **Clear WebView** empties the app's
+   `app_webview/` directory and its cache (cookies, local storage, IndexedDB, service workers) and restarts the app.
+   Native preferences and the login stay. **Clear data** wipes everything, as after a fresh install.
+
+7. **Save the signed-in state** with **Save app data** in the App row before you experiment, or tick **Save app data
+   when the session ends** at launch. The next session starts from that save, WebView storage included.
+
+</Steps>
+
+## Clear WebView or Clear data?
+
+| You want to test                                      | Use                                  |
+| ----------------------------------------------------- | ------------------------------------ |
+| The web page's first visit: no cookies, empty storage | **Clear WebView**                    |
+| A service worker or cached bundle that won't update   | **Clear WebView**                    |
+| Onboarding and the native sign-in again               | **Clear data**                       |
+| Going back to a known good state later                | **Save app data** first, then either |
+
+**Clear WebView** and **Clear cache** need root: virtual devices have it, phones only in
+[root mode](/configuration/phones/#root-mode). Clear data can't be undone.
+
+## Why this works
+
+The agent spawns the app under Frida with a small script that calls `setWebContentsDebuggingEnabled(true)` before
+the first WebView is created, then forwards each `webview_devtools_remote_<pid>` socket and merges their targets
+([WebView DevTools](/concepts/devtools/)). The MITM proxy sits in the session's VPN sidecar: the device's TCP 80 and
+443 go through it, and with **Decrypt HTTPS** on the session's own CA is installed into Android's system store, so
+native code trusts it without a rebuild ([MITM](/session-tools/mitm/)).
+
+## Tips
+
+- **Certificate pinning:** apps that pin their server certificates refuse the proxy while decryption is on. Turn
+  **Decrypt HTTPS** off for them; the [Routes](/session-tools/routes/) tab still lists their connections.
+- **Mock the backend:** traffic rules block, mock, delay or rewrite requests, for the native and the web side alike
+  ([traffic rules](/concepts/frida-scripts/#traffic-rules), [Mock a backend](/use-cases/mock-backend/)).
+- **WebSockets** of the page and of the native code show in the MITM tab's **WebSockets** view.
+- **Old WebView?** Launch on the user's milestone: [A bug on an old WebView](/use-cases/old-webview-bug/).
+- **App refuses to start:** some apps detect root, emulators or instrumentation. Try a phone without root and a
+  debuggable build.
+- **In tests:** `POST app/clear-webview` does the same reset between WebDriver tests
+  ([WebDriver](/tools/webdriver/#preserving-app-login-across-tests-with-appclear-webview)).
+
+<Aside type="note">
+  Apps that encrypt their data with Android Keystore keys may sign you out when a save is restored on another device:
+  those keys stay on the device the save came from.
+</Aside>
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="WebView DevTools"
+    href="/concepts/devtools/"
+    description="Targets, the address bar and frontend versions."
+  />
+  <LinkCard
+    title="MITM"
+    href="/session-tools/mitm/"
+    description="The device's traffic, HTTPS decryption and its limits."
+  />
+  <LinkCard title="App data" href="/concepts/app-data/" description="Saves, restores and their limits." />
+  <LinkCard
+    title="Deep links and push"
+    href="/use-cases/deep-links-push/"
+    description="Open the web screen straight from a link."
+  />
+</CardGrid>

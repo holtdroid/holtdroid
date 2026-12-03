@@ -1,0 +1,134 @@
+---
+title: A self-hosted alternative to BrowserStack, Appetize and Genymotion
+description: How Holtdroid compares with cloud device services, Appetize, Genymotion, DeviceFarmer STF, docker-android, redroid and an emulator on your own machine, and when another tool fits better.
+sidebar:
+  label: Overview
+  order: 0
+---
+
+import { Aside, CardGrid, LinkCard } from "@astrojs/starlight/components"
+
+There are many ways to put an Android device in front of a tester. This page shows where Holtdroid fits among them and
+when another tool is the better choice. Holtdroid is a self-hosted, open-source (Apache-2.0) portal: you run it with
+[Docker Compose](/start/docker/) on one Linux host or a Mac, or on your own [Kubernetes cluster](/start/installation/).
+There is no hosted service to sign up for.
+
+## At a glance
+
+|                                  | Holtdroid                   | Cloud device services            | DeviceFarmer STF | docker-android | Local emulator     |
+| -------------------------------- | --------------------------- | -------------------------------- | ---------------- | -------------- | ------------------ |
+| Where it runs                    | Your Docker host or cluster | The vendor's cloud               | Your hosts       | Your hosts     | Your computer      |
+| Builds leave your network        | No                          | Yes                              | No               | No             | No                 |
+| Price                            | Free, your hardware         | Per seat or minute               | Free             | Free           | Free               |
+| Virtual devices on demand        | Yes, redroid containers     | Yes                              | No               | Yes            | One at a time      |
+| Real phones                      | Yes, over USB               | Large catalogues                 | Yes              | No             | Over USB           |
+| Team portal with sign-in         | Yes                         | Yes                              | Yes              | No             | No                 |
+| WebView DevTools in the browser  | Yes, APK untouched          | Varies, often a debuggable build | No               | No             | `chrome://inspect` |
+| Decrypted HTTPS MITM and rules   | Yes (block, mock, rewrite)  | Logs only                        | No               | No             | External proxy     |
+| Native UI Inspector and Frida    | Yes, built in               | Basic inspector, no Frida        | No               | No             | Local ADB tools    |
+| VPN country per device           | Yes, switchable live        | Some offer geolocation           | No               | No             | A VPN app          |
+| Builds from Slack, S3, GitHub    | Yes                         | Upload or CI plugins             | No               | No             | Download by hand   |
+| Recordings with network and logs | Yes                         | Video and logs                   | No               | No             | No                 |
+| Automation and AI agents         | Appium (`/wd/hub`) and MCP  | Large cloud Appium grids         | No               | Appium         | Local Appium       |
+| iOS                              | No                          | Yes                              | No               | No             | Xcode              |
+
+## Detailed comparisons
+
+<CardGrid>
+  <LinkCard
+    title="BrowserStack, Sauce Labs and LambdaTest"
+    description="Commercial real-device clouds versus your own pool."
+    href="/compare/browserstack/"
+  />
+  <LinkCard
+    title="Appetize.io and Genymotion Cloud"
+    description="Hosted emulators streamed to a browser."
+    href="/compare/appetize/"
+  />
+  <LinkCard
+    title="DeviceFarmer STF, ws-scrcpy and docker-android"
+    description="Open-source device farms and single-device containers."
+    href="/compare/stf-docker-android/"
+  />
+  <LinkCard
+    title="Charles Proxy, Proxyman and mitmproxy"
+    description="Decrypting Android HTTPS without a proxy on your laptop."
+    href="/compare/mitm-charles-proxyman/"
+  />
+  <LinkCard
+    title="WebView debugging and old Chrome versions"
+    description="DevTools without patching the APK, any milestone."
+    href="/compare/webview-debugging/"
+  />
+</CardGrid>
+
+## BrowserStack, Sauce Labs, LambdaTest
+
+Commercial clouds of real and virtual devices. Pick them when you need hundreds of real phone models, iOS or large
+automated test grids, and you are fine with uploading builds to a third party and paying per seat or minute.
+
+Holtdroid covers the other case: a team that tests its own APKs, wants them to stay inside its network, and cares
+about what a WebView inside the app does. Every device gets [DevTools](/concepts/devtools/) without a debuggable
+build, a [VPN country](/concepts/vpn/) of its own, [network conditions](/session-tools/network/) and
+[recordings](/concepts/recordings/) that keep the network, console and Logcat next to the video.
+[More](/compare/browserstack/).
+
+## Appetize.io
+
+Appetize streams emulators to a browser and is good at embedding an app in a web page for demos and support. It is a
+hosted service. Holtdroid gives a similar browser tab on your own hardware and adds debugging tools around the screen:
+[Logcat](/session-tools/logcat/), [Files](/session-tools/files/), a [Terminal](/session-tools/terminal/),
+[DNS](/session-tools/dns/), [Routes](/session-tools/routes/), and ADB on your computer through the
+[holtdroid client](/concepts/ssh/). [More](/compare/appetize/).
+
+## Genymotion
+
+Genymotion's desktop emulator and cloud images are mature virtual devices for developers. Holtdroid is not an emulator
+itself: it runs Android in containers with [redroid](/configuration/emulator/) and puts a portal in front of them for
+a whole team, with [sign-in](/configuration/authentication/), a device pool, limits per person,
+[idle timeouts](/concepts/sessions/) and an audit log. [More](/compare/appetize/).
+
+## DeviceFarmer STF
+
+STF (formerly OpenSTF) is the classic open-source web UI for a farm of real phones on USB. Holtdroid can run
+[real phones](/configuration/phones/) too, and also starts virtual devices on demand, picks the
+[Android and WebView version](/concepts/webview-versions/) at launch, lists builds from your
+[sources](/sources/overview/) and keeps [app data](/concepts/app-data/) between sessions.
+[More](/compare/stf-docker-android/).
+
+## docker-android and redroid
+
+docker-android runs the Android emulator in a container with a noVNC screen; redroid runs Android itself in a
+container on the host's kernel. Both are building blocks for one device. Holtdroid uses redroid as its runtime and
+adds what a team needs around it: scheduling on Docker or Kubernetes, a session lifecycle, a scrcpy screen in the
+browser, DevTools, VPN and the portal. [More](/compare/stf-docker-android/).
+
+## Charles, Proxyman and mitmproxy
+
+Desktop proxies need the device pointed at your laptop and their CA trusted on it, which apps ignore unless they
+were built to trust user CAs. Holtdroid's [MITM tab](/session-tools/mitm/) proxies each device in its own session,
+installs a per-session CA into Android's system store, and lets you change block, mock and rewrite rules while the
+app runs. [More](/compare/mitm-charles-proxyman/).
+
+## Android Studio's emulator on your machine
+
+The best choice for the developer who writes the app. For testers, designers and support engineers it means installing
+Android Studio, a fast computer, and a cable or `chrome://inspect` for WebViews. Holtdroid needs only a browser, and
+the [holtdroid client](/guides/developers/connect-computer/) still puts the devices into `adb` and Android Studio
+when a developer wants them there.
+
+## When Holtdroid is not the right tool
+
+- You need iOS, or a specific real phone model you don't own.
+- Your app needs Google Play services and you have no real phone to plug in.
+- The app refuses to run on a rooted device or an emulator, and you can't get a build without those checks.
+- You can't dedicate a host or node to redroid containers: they share the host kernel, see
+  [emulator isolation](/operations/emulator-security/).
+- You want a hosted service with no server to manage.
+- Your main need is running automated suites across many devices in parallel.
+
+<Aside type="note" title="Disclaimer">
+  All product names and trademarks on this page belong to their owners and are used for identification and comparison
+  only; Holtdroid is not affiliated with or endorsed by any of them. Tools change quickly and some details here may be
+  out of date. If you spot a mistake, open an [issue](https://github.com/holtdroid/holtdroid/issues) or a pull request.
+</Aside>

@@ -1,0 +1,205 @@
+---
+title: Backup and restore
+description: Which Holtdroid data lives where, how to back up and restore the Docker volumes or the Kubernetes volume, and how Litestream replication keeps the database safe.
+sidebar:
+  order: 8
+---
+
+import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Holtdroid keeps little that can't be rebuilt. Devices are disposable, the APK cache refills itself and synced builds
+are copied again by their jobs. What's worth a backup is the database (accounts, passkeys, saved settings), uploads,
+recordings and saved app data.
+
+## What lives where
+
+| Data                                                                                               | Where by default                                                                          | Lost if gone?                             |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Database (`users` accounts, passkeys, access tokens, invite links, saved DNS sets, session events) | `database.path`, `/var/lib/holtdroid/holtdroid.db` (or memory)                            | Yes                                       |
+| Uploaded APKs                                                                                      | The upload source, `local`: `/var/lib/holtdroid/apks`                                     | Yes                                       |
+| Recordings                                                                                         | `recordings.storage`, else the shared `storage` under `recordings/`                       | Yes                                       |
+| Saved app data                                                                                     | `appData.storage`, else `storage` under `app-data/`                                       | Yes                                       |
+| Pixel perfect references, media library, Frida scripts, app descriptions                           | Their own `storage`, else `storage` under `pixel-perfect/`, `media/`, `scripts/`, `apps/` | Yes                                       |
+| APK cache, parsed metadata, DevTools frontends                                                     | `storage` (`/var/cache/holtdroid`)                                                        | No: refilled on demand                    |
+| Synced builds (Chromium, Holtdroid WebView, Slack, …)                                              | Wherever the sync jobs write                                                              | No: the jobs copy them again              |
+| Provider state                                                                                     | Docker: `stateFile`; Kubernetes: Pod labels                                               | No: running devices are found again       |
+| Running devices' `/data`                                                                           | One volume per device                                                                     | Deleted with the device anyway            |
+| Secrets (`auth.sessionKey`, `ssh.caKey`, SSH host key, S3 keys)                                    | Your environment, Secret or secret store                                                  | Losing the session key signs everyone out |
+
+<Aside type="caution" title="The shared storage is often a cache">
+  Recordings, app data and the other "else `storage`" rows land in the api's shared `storage`, which is
+  `/var/cache/holtdroid`. In `compose.yaml` that is the `holtdroid-cache` volume; in the Helm chart it is an `emptyDir`
+  (`api.cacheVolume`) that is wiped whenever the api pod is replaced. Give each of them a `storage` of its own (an S3
+  prefix or a persistent folder) if you want to keep them, and back that up.
+</Aside>
+
+## The in-memory database
+
+With `database.type: memory` (the default outside `compose.yaml`) the database is gone after every restart. There is
+nothing to back up, and nothing to restore: sessions keep running, but saved DNS sets and session history are lost,
+and in the `users` mode so is every account. Use `database.type: sqlite` for anything you'd miss; see
+[Database](/configuration/database/).
+
+## Docker Compose
+
+`compose.yaml` keeps everything in named volumes, prefixed with the project name (the folder's name, `holtdroid` if
+you followed [Get started](/start/get-started/)):
+
+```sh
+docker volume ls --filter name=holtdroid
+```
+
+| Volume                               | Holds                                                           | Back up?                        |
+| ------------------------------------ | --------------------------------------------------------------- | ------------------------------- |
+| `holtdroid_holtdroid-data`           | `holtdroid.db`, uploads (`apks/`)                               | Yes                             |
+| `holtdroid_holtdroid-cache`          | APK cache, and recordings, app data, references, media, scripts | Yes, unless you moved those out |
+| `holtdroid_holtdroid-sync`           | Synced Holtdroid WebView and Chromium builds                    | No                              |
+| `holtdroid_holtdroid-provider-state` | `docker-state.json`                                             | No                              |
+
+### Back up
+
+<Steps>
+
+1. **Stop the api** so the SQLite file is consistent:
+
+   ```sh
+   cd ~/holtdroid
+   docker compose stop api
+   ```
+
+2. **Archive the volumes** into the current folder:
+
+   ```sh
+   for v in holtdroid-data holtdroid-cache; do
+     docker run --rm -v "holtdroid_$v:/data:ro" -v "$PWD:/backup" alpine \
+       tar czf "/backup/$v-$(date +%F).tgz" -C /data .
+   done
+   ```
+
+3. **Start the api again:**
+
+   ```sh
+   docker compose start api
+   ```
+
+</Steps>
+
+Devices keep running while the api is stopped; only the portal is unavailable for those seconds. On macOS the
+commands run against the Lima VM through `DOCKER_HOST`, and the archives land on the Mac.
+
+### Restore
+
+<Steps>
+
+1. **Stop the api:**
+
+   ```sh
+   docker compose stop api
+   ```
+
+2. **Replace the volume's contents** with the archive (here from 2026-12-01):
+
+   ```sh
+   docker run --rm -v holtdroid_holtdroid-data:/data -v "$PWD:/backup" alpine \
+     sh -c 'rm -rf /data/* /data/.[!.]* 2>/dev/null; tar xzf /backup/holtdroid-data-2026-12-01.tgz -C /data'
+   ```
+
+   Repeat with `holtdroid-cache` if you backed it up.
+
+3. **Start it:**
+
+   ```sh
+   docker compose start api
+   ```
+
+</Steps>
+
+On a new machine, run `docker compose up -d` once to create the volumes, then `docker compose stop api` and restore.
+
+### Keep what matters on the data volume
+
+To have one volume to back up, move recordings and app data off the cache volume and onto `holtdroid-data`:
+
+```yaml title="compose.yaml" ins={4-7,10-13}
+recordings:
+  enabled: true
+  quota: 5GiB
+  storage:
+    type: filesystem
+    filesystem:
+      dir: /var/lib/holtdroid/recordings
+appData:
+  enabled: true
+  storage:
+    type: filesystem
+    filesystem:
+      dir: /var/lib/holtdroid/app-data
+```
+
+Existing recordings and saves stay where they were; move them over by hand or let retention expire them.
+
+## Kubernetes
+
+The chart mounts one `PersistentVolumeClaim`, `<release>-data` (`holtdroid-data` for a release named `holtdroid`), at
+`/var/lib/holtdroid`: the SQLite file and the `local` source's uploads. The chart marks it
+`helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place.
+
+Everything else should live in S3 (sources, recordings, app data, `cache.metadata`, `devTools.storage`) and be backed
+up the way you back up that bucket.
+
+### Copy the volume
+
+The api image has no shell or `tar`, so `kubectl cp` from it doesn't work. Stop the api and read the claim from a
+throwaway pod instead:
+
+```sh
+kubectl -n holtdroid scale deploy/holtdroid-api --replicas=0
+kubectl -n holtdroid run data-backup --rm -i --quiet --restart=Never --image=alpine \
+  --overrides='{"spec":{"volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"holtdroid-data"}}],
+  "containers":[{"name":"b","image":"alpine","stdin":true,"command":["tar","czf","-","-C","/data","."],
+  "volumeMounts":[{"name":"d","mountPath":"/data","readOnly":true}]}]}}' > holtdroid-data.tgz
+kubectl -n holtdroid scale deploy/holtdroid-api --replicas=1
+```
+
+If your storage class supports CSI snapshots, a `VolumeSnapshot` of the claim does the same without stopping the api
+for long.
+
+### Replicate the database with Litestream
+
+For the database alone, let the api stream it to S3 (or a second folder) continuously. Every change reaches the bucket
+within about a second, and an api that starts without the file restores it from there first:
+
+```yaml title="values.yaml"
+config:
+  database:
+    type: sqlite
+    path: /var/lib/holtdroid/holtdroid.db
+    replica:
+      type: s3
+      s3:
+        endpoint: https://s3.example.com
+        bucket: holtdroid
+        prefix: database
+        accessKey: env:DB_S3_ACCESS_KEY
+        secretKey: env:DB_S3_SECRET_KEY
+```
+
+With a replica the data volume can even be an `emptyDir`; the database comes back from the bucket on every start.
+All the keys are in [Database](/configuration/database/#replication-to-s3).
+
+To restore an older state, stop the api, delete the file **and** the replica's prefix, put the old file back, and start
+the api: deleting only the file restores it from the replica.
+
+## Secrets
+
+Back up the values your config references, wherever they live:
+
+- `auth.sessionKey`: a new one signs everybody out.
+- `ssh.caKey` and `sshGateway.hostKey`: new ones make every enrolled computer enroll again and see a new host key.
+- S3 and identity provider credentials.
+
+## Physical phones
+
+The phone provider keeps its state and adb's key in `stateFile`'s folder (`/var/lib/holtdroid` in the image,
+`/var/lib/holtdroid-physical` on the node with the chart). Keep that folder: with a new adb key every phone asks again
+to allow USB debugging.

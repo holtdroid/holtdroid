@@ -1,0 +1,156 @@
+---
+title: Test error, empty and slow states
+description: Make the real backend answer with 500s, empty lists, rewritten fields or long delays through MITM traffic rules and DNS rewrites, without a special build or a mock server.
+sidebar:
+  order: 6
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+The happy path is easy to test. The screens nobody sees in the office are harder: the order list when it is empty,
+the checkout when the payment API returns `500`, the spinner when a request takes eight seconds. With traffic rules
+the device's own proxy changes the backend's answers on the fly, so the same production or staging build shows all of
+them.
+
+## What you need
+
+- A session on a virtual device with the **MITM** tab. It is there when the server has
+  [VPN locations](/concepts/vpn/) configured and `vpn.mitm` isn't turned off; Docker Compose has none until you add
+  them ([Docker provider](/configuration/docker/), [Shared VPN gateway](/operations/vpn-gateway/)).
+- **Decrypt HTTPS** on, which the launch dialog does by default. Apps that pin their certificates refuse the proxy
+  while it decrypts; see [MITM](/session-tools/mitm/#https-and-the-sessions-ca).
+
+## Find the request first
+
+<Steps>
+
+1. Launch the app and open the **MITM** tab, view **Requests**.
+2. Go to the screen you want to break and find its request in the list: filter by URL, pick it, and look at
+   **Response**. Note the host, the path and the method.
+3. Open the **Scripts** tab, then **Traffic rules**. Every rule you add there applies to new requests in order once
+   you press **Apply**.
+
+</Steps>
+
+## Recipes
+
+Each rule matches by **Host** (`api.example.com`, or `*.example.com` for every name under it), **Path and query**
+(`*` matches anything, `/` included) and **Methods**. Empty fields match everything.
+
+| You want                     | Action           | Settings                                                                                |
+| ---------------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| A server error               | **Mock**         | Status `500`, a body your backend would send                                            |
+| An empty list                | **Mock**         | Status `200`, Content type `application/json`, Body `{"items":[]}`                      |
+| A forbidden or expired token | **Block**        | Status `401` (Block answers `403` when the status is empty)                             |
+| A slow API                   | **Delay**        | Applies to **Response**, Milliseconds `8000`                                            |
+| A timeout                    | **Delay**        | Milliseconds `60000`, the longest a rule waits; the app's own timeout should fire first |
+| One field changed            | **Replace text** | Applies to **Response**, Find `"stock":12`, Replace with `"stock":0`                    |
+| A missing header             | **Headers**      | Applies to **Response**, Remove `Cache-Control`                                         |
+| Staging instead of prod      | **Redirect**     | To `https://staging.example.com`; the path stays, and the app never sees the change     |
+
+A request a rule changed lists the rule's name in **Requests**, so you can tell a mocked answer from a real one.
+**Replace text** works on bodies up to 8 MiB, decompressing a response first, and on each event of a server-sent
+event stream (**Each SSE event**).
+
+<Aside type="tip">
+  Tick **Regular expression ($1 for groups)** to make **Find** a pattern: `"price":\s*[0-9.]+` matches any price, and
+  `$1` in **Replace with** refers to a group.
+</Aside>
+
+## Do it from a test
+
+The same rules go into `POST /api/v1/sessions` as an inline script, so a test run starts with the backend already
+broken. Launching with rules turns HTTPS decryption on by itself:
+
+```json title="launch.json"
+{
+  "source": "local",
+  "artifactId": "…",
+  "scripts": [
+    {
+      "name": "empty-orders",
+      "rules": [
+        {
+          "name": "No orders",
+          "enabled": true,
+          "match": { "host": "api.example.com", "path": "/v1/orders*", "methods": ["GET"] },
+          "action": "mock",
+          "status": 200,
+          "contentType": "application/json",
+          "body": "{\"items\":[]}"
+        },
+        {
+          "name": "Slow payments",
+          "enabled": true,
+          "match": { "host": "api.example.com", "path": "/v1/payments*" },
+          "action": "delay",
+          "side": "response",
+          "delayMs": 8000
+        }
+      ]
+    }
+  ]
+}
+```
+
+```sh
+curl -H "Authorization: Bearer $HOLTDROID_TOKEN" -H 'Content-Type: application/json' \
+  -d @launch.json https://holtdroid.example.com/api/v1/sessions
+```
+
+Access tokens exist in the `users` sign-in mode; see [Authentication](/configuration/authentication/#access-tokens).
+
+## Keep a set for the team
+
+Rules you built in a session are worth keeping. Type a name into **Name for the library** under the rules and press
+**Save as a script**: it lands under **Mine** in **Scripts** in the dock, where you can add `{{NAME}}` parameters
+(a host, an id) and bind it to the app's package. Next time, tick it in the launch dialog or pick it under **Add
+rules from the library…** in a running session. Admins can publish a set under **Everyone's**. See
+[Scripts](/concepts/frida-scripts/#traffic-rules).
+
+## Break a whole service with DNS
+
+Some failures are about a host, not a request:
+
+- **A third-party SDK is down.** On the **DNS** tab, rewrite its domain to **Doesn't exist** or **Block**, and check
+  that the app still opens instead of hanging on a spinner.
+- **A different backend.** Rewrite `api.example.com` to the staging server's IPv4 address. With TTL 0 (the
+  default) turning the rewrite off takes effect at once; restart the app when it has to apply everywhere.
+
+[DNS log and rewrites](/session-tools/dns/) has the details; DNS sets save the same way under **Sets**.
+
+## Add a bad network on top
+
+A slow API and a slow network fail differently. Pick **3G**, **Weak 4G** or the **Subway** scenario in the
+**Network** row of the Device panel to see how retries behave while the whole device is slow; see
+[Network](/session-tools/network/).
+
+## Tips
+
+- Record the session, so the developer sees the screen next to the mocked response: the recording's Network tab shows
+  the proxy's traffic under **Device traffic**.
+- Download a **HAR** from the MITM tab to attach the exact responses to the ticket.
+- Rules apply to the next request. A screen that already loaded keeps its data until it asks again: pull to refresh or
+  press **Restart app**.
+- Only TCP to ports 80 and 443 goes through the proxy. Other ports show up in [Routes](/session-tools/routes/) only.
+
+## Related
+
+<CardGrid>
+  <LinkCard title="MITM" description="The proxy, the session CA and what it can't see." href="/session-tools/mitm/" />
+  <LinkCard
+    title="Scripts and traffic rules"
+    description="The library, parameters and the launch API."
+    href="/concepts/frida-scripts/"
+  />
+  <LinkCard
+    title="Develop against a local backend"
+    description="Point the device at a server on your laptop."
+    href="/use-cases/local-backend/"
+  />
+  <LinkCard
+    title="Verify analytics events"
+    description="Read what the app sends to trackers."
+    href="/use-cases/analytics-events/"
+  />
+</CardGrid>

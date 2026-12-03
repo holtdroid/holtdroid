@@ -1,0 +1,197 @@
+---
+title: QA team on nightly builds from Slack
+description: Turn the APKs your CI posts to Slack into one-click devices for testers, with pinned apps, descriptions, per-person limits and recordings attached to bug reports.
+sidebar:
+  order: 1
+---
+
+import { Aside, LinkCard, CardGrid, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+**Who:** a QA team of a few people and the CI that posts a fresh APK to a Slack channel every night.
+
+**The problem:** testers download the APK from Slack, look for a free phone, install it, and when a bug shows up
+they write "it crashed on checkout" without logs. Builds pile up in the channel and nobody knows which one to test.
+
+With Holtdroid the nightly build appears in the portal minutes after it lands in Slack, a tester launches it in one
+click, and the bug report carries a recording with the screen, logcat and every request.
+
+## What you need
+
+- A running portal: [Docker Compose](/start/docker/) or [Kubernetes (Helm)](/start/installation/).
+- A Slack workspace where you may create an app, and the ID of the channel the builds go to.
+- For per-person limits: the `users` sign-in mode with `database.type: sqlite`
+  ([Authentication](/configuration/authentication/#users-and-passkeys)).
+
+## Steps
+
+<Steps>
+
+1. **Create the Slack app and invite it.** Create it from the manifest as described in
+   [Slack → Create the Slack app](/sources/slack/#1-create-the-slack-app), copy the bot token (`xoxb-…`) and run
+   `/invite @Holtdroid` in the builds channel. Note the channel ID from the channel details (**About**, at the
+   bottom).
+
+2. **Run the Slack sync job** next to Holtdroid. It polls the channel and writes every APK with a `.meta.json`
+   sidecar (message text as the changelog, poster, permalink) into a folder or S3 prefix.
+
+</Steps>
+
+<Tabs syncKey="deploy">
+<TabItem label="Docker Compose" icon="seti:docker">
+
+Add a service and its config to `compose.yaml`, next to the existing `sync` service, and put the token into `.env`:
+
+```yaml title="compose.yaml"
+services:
+  sync-slack:
+    image: ghcr.io/holtdroid/holtdroid-sync:main
+    command: ["holtdroid-slack-sync", "--config", "/etc/holtdroid-sync/config.yaml"]
+    restart: unless-stopped
+    environment:
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN}
+    configs:
+      - source: sync-slack-config
+        target: /etc/holtdroid-sync/config.yaml
+    volumes:
+      - holtdroid-sync:/var/lib/holtdroid/sync
+    networks:
+      - holtdroid
+
+configs:
+  sync-slack-config:
+    content: |
+      interval: 1m
+      slack:
+        token: env:SLACK_BOT_TOKEN
+        channels: [C0123ABCD]
+        lookback: 168h
+      target:
+        type: filesystem
+        filesystem:
+          dir: /var/lib/holtdroid/sync/slack
+```
+
+```ini title=".env"
+SLACK_BOT_TOKEN=xoxb-...
+```
+
+</TabItem>
+<TabItem label="Kubernetes" icon="seti:yml">
+
+Install the `holtdroid-sync` chart with `job: slack`; the values are on [Slack → Deploy the job](/sources/slack/#2-deploy-the-job).
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+3. **Add the read-only source** to the api's config, pointing at the same place. On Docker Compose it goes into
+   `api-config` under `sources`:
+
+   ```yaml title="compose.yaml" ins={4-9}
+   sources:
+     - name: local
+       # …
+     - name: slack
+       type: filesystem
+       readOnly: true
+       pollInterval: 1m
+       filesystem:
+         dir: /var/lib/holtdroid/sync/slack
+   ```
+
+   Run `docker compose up -d`. The next APK posted in the channel shows up in the build list, with the Slack
+   message as its changelog and a link back to the message.
+
+4. **Pin the apps the team tests.** On the Apps page hover an app tile and click the pin (**Pin for everyone**).
+   Pinned apps move into a **Pinned** section at the top for every user. Anyone signed in may pin and unpin.
+
+5. **Describe each app.** Click the app tile to open its builds, then **Add a description**: what the app is for,
+   test accounts, where the staging backend is. The text shows above the builds for everyone. Descriptions live in
+   the api's `storage`; if that is a cache volume a restart may wipe, point `apps.storage` somewhere durable
+   ([api options](/configuration/overview/)).
+
+6. **Limit how many devices each person runs**, so one tester can't take the whole pool:
+
+   ```yaml title="config.yaml"
+   auth:
+     mode: users
+     users:
+       limits:
+         user: { maxSessions: 2, maxSessionTTL: 4h }
+   ```
+
+   An admin can override any person's limits on the **Users** page. Outside the `users` mode,
+   `sessions.maxPerUser` sets one limit for everybody. See [Limits](/configuration/authentication/#limits).
+
+7. **Record sessions for bug reports.** Turn recordings on; with `mode: always` (the default) every session is
+   recorded from the moment it is ready:
+
+   ```yaml title="config.yaml"
+   recordings:
+     enabled: true
+     mode: always
+     maxAge: 168h
+     quota: 20GiB
+   ```
+
+   Docker Compose already has `recordings.enabled: true`. All keys are in [Recordings](/concepts/recordings/#configuration).
+
+</Steps>
+
+## A tester's day
+
+1. Open the pinned app and press **Launch** on the newest build, or the **Quick launch** link if the sync job
+   announces builds ([notify](/sources/slack/#2-deploy-the-job)).
+2. When something goes wrong, click the clock in the session header (or **Add a marker here** in the Recording row of the Device panel)
+   to pin a marker on the recording.
+3. In the Device panel's **Device** row, under **Bug report**, press **Bundle** for a zip with a screenshot, logcat
+   and device details.
+4. Open **Recordings** in the dock, find the marker, press **Share** and paste the link into the ticket. The link
+   opens without signing in, at that moment.
+
+The step-by-step guides with screenshots: [Record a session and share it](/guides/recordings/record-share/) and
+[A bug report in a minute](/guides/recordings/bug-report/).
+
+## Tips
+
+- **Shared recordings stay.** Sharing a recording keeps it, so retention (`recordings.maxAge`) skips it and the
+  link in the ticket doesn't die. Press **Keep** on any other recording you want to hold on to.
+- **Short runs are dropped.** A recording under `recordings.minDuration` (20 seconds) is deleted when it ends,
+  unless it is kept or has a marker.
+- **Save the login.** With `appData.enabled: true`, testers save the app's data once and start the next session
+  signed in ([App data](/concepts/app-data/)).
+- **Old builds.** `slack.retention` in the sync job deletes synced builds older than a given age, which must be
+  longer than `lookback`; `0s` (the default) keeps them.
+- **Devices that sit idle go back to the pool** after `sessions.idleTimeout` (30 minutes). Testers press **Extend**
+  before a meeting ([Time limits](/guides/first-steps/limits/)).
+
+<Aside type="note">
+  Thread replies whose parent message is older than `lookback` (7 days by default) aren't picked up. Post builds as new
+  messages, or raise `lookback`.
+</Aside>
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="Slack source"
+    href="/sources/slack/"
+    description="The Slack app, the job's config and what lands in the source."
+  />
+  <LinkCard
+    title="Authentication"
+    href="/configuration/authentication/"
+    description="Users, invite links, roles and limits."
+  />
+  <LinkCard
+    title="Recordings"
+    href="/concepts/recordings/"
+    description="What a recording keeps, sharing and retention."
+  />
+  <LinkCard
+    title="Bug reports from customers"
+    href="/use-cases/customer-report/"
+    description="Reproduce what a user saw, on their version and in their country."
+  />
+</CardGrid>

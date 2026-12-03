@@ -1,0 +1,229 @@
+---
+title: Run a server for a small team
+description: One Linux machine with Docker Compose, passkey sign-in with invite links, HTTPS through Caddy, nightly backups and controlled upgrades, end to end.
+sidebar:
+  order: 13
+---
+
+import { Aside, CardGrid, FileTree, LinkCard, Steps } from "@astrojs/starlight/components"
+
+Five testers and three developers want Android devices in the browser, behind a real domain, each with their own
+account. No cluster, no S3, no SSO provider: one Linux box under a desk or a VM in your cloud is enough. This recipe
+takes the stock `compose.yaml` and turns it into something you can leave running: sign-in with passkeys, HTTPS,
+backups and upgrades on your schedule.
+
+## What you need
+
+- A Linux machine (`x86_64` or `arm64`) with Docker Engine 25+, Compose 2.23+ and binder in the kernel. About a core
+  and 1.5 GB of memory per device at once; see [Requirements](/start/requirements/).
+- A domain name pointing at the machine, here `holtdroid.example.com`, and ports 80 and 443 reachable from your team.
+  Passkeys work only over HTTPS on a fixed host name.
+- Holtdroid running from [Get started](/start/get-started/) (a Linux tab). This page uses `/opt/holtdroid` instead of
+  `~/holtdroid`; the folder's name, `holtdroid` in both, becomes the prefix of the volume names:
+
+<FileTree>
+
+- /opt/holtdroid/
+  - compose.yaml
+  - .env
+
+</FileTree>
+
+## 1. Turn on accounts
+
+<Steps>
+
+1. **Make a session signing key.** It signs everyone's sign-in cookie, so it must stay the same across restarts:
+
+   ```sh
+   cd /opt/holtdroid
+   echo "SESSION_KEY=$(openssl rand -base64 48)" >> .env
+   chmod 600 .env
+   ```
+
+2. **Hand it to the api and keep the port local**, so only Caddy reaches it:
+
+   ```yaml title="compose.yaml" del={4} ins={5-7}
+   services:
+     api:
+       ports:
+         - "8080:8080"
+         - "127.0.0.1:8080:8080"
+       environment:
+         SESSION_KEY: ${SESSION_KEY}
+   ```
+
+3. **Switch the sign-in mode to `users`** in the api's config. `publicURL` is the address people open; passkeys are
+   bound to its host:
+
+   ```yaml title="compose.yaml" ins={4,7-12} del={6}
+   configs:
+     api-config:
+       content: |
+         publicURL: https://holtdroid.example.com
+         auth:
+           mode: none
+           mode: users
+           sessionKey: env:SESSION_KEY
+           users:
+             allowedDomains: [example.com]
+             limits:
+               user: { maxSessions: 2 }
+   ```
+
+   `allowedDomains` limits who may sign up by email domain; leave it out to accept any address on an invite.
+   `maxSessions` is how many devices one person runs at once. Compose already keeps the database in a SQLite file on
+   the `holtdroid-data` volume, which the `users` mode needs.
+
+4. **Raise the device count** to what the machine holds:
+
+   ```yaml title="compose.yaml" {5}
+   provider-docker-config:
+     content: |
+       listen: ":8080"
+       network: holtdroid
+       slots: 6
+   ```
+
+5. **Apply:**
+
+   ```sh
+   docker compose up -d
+   ```
+
+</Steps>
+
+## 2. HTTPS with Caddy
+
+[Caddy](https://caddyserver.com) gets a Let's Encrypt certificate by itself and passes WebSockets through, which the
+device screen and DevTools need.
+
+<Steps>
+
+1. **Install it** (Debian and Ubuntu; other systems in [Caddy's docs](https://caddyserver.com/docs/install)):
+
+   ```sh
+   sudo apt install caddy
+   ```
+
+2. **Point it at the portal:**
+
+   ```text title="/etc/caddy/Caddyfile"
+   holtdroid.example.com {
+   	reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+3. **Reload and check:**
+
+   ```sh
+   sudo systemctl reload caddy
+   curl -s https://holtdroid.example.com/api/v1/auth   # {"mode":"users"}
+   ```
+
+</Steps>
+
+[Exposing the portal](/operations/exposing/) covers other reverse proxies and setups.
+
+## 3. The first admin and the team
+
+<Steps>
+
+1. **Take the first admin link from the log.** While there is no admin, the api logs a single-use link with the
+   admin role, valid for 24 hours; every restart replaces it:
+
+   ```sh
+   docker compose logs api | grep "first admin"
+   ```
+
+2. **Open it**, enter your name and email, and register a passkey (Touch ID, Face ID, Windows Hello, a security key or
+   a password manager).
+3. **Invite the team.** Open **Users** in the dock, tab **Invite links**, and press **New invite**: pick the
+   **Role of new users**, when it **Expires**, whether it is **Single use**, and optionally **Email domains**. Send the
+   link in your team chat. A reusable link with **Waiting for approval** is an open sign-up page whose newcomers you
+   approve by hand.
+4. **Add a second admin.** Someone has to let you back in if you lose your passkey: an admin creates a recovery link
+   for another user on the Users page.
+
+</Steps>
+
+<Aside type="caution">
+  The email domain check is not a verification: nothing sends mail. Treat invite links like passwords, and revoke one in
+  the list if it leaks. Locked out with no other admin? Run `docker compose exec api holtdroid --config
+  /etc/holtdroid/config.yaml users recover --email you@example.com` for a recovery link.
+</Aside>
+
+For CI, create a **technical account** with an access token instead of sharing a person's login; see
+[Authentication](/configuration/authentication/#users-and-passkeys).
+
+## 4. Nightly backups
+
+The accounts and passkeys are in `holtdroid.db` on `holtdroid-data`, next to uploaded APKs. Recordings, saved app
+data, Pixel perfect references and the script library go to `storage`, which `compose.yaml` puts on
+`holtdroid-cache` together with the APK cache. Back up both:
+
+```sh title="/usr/local/bin/holtdroid-backup"
+#!/bin/sh
+set -e
+cd /opt/holtdroid
+mkdir -p /var/backups/holtdroid
+docker compose stop api
+for v in data cache; do
+  docker run --rm -v "holtdroid_holtdroid-$v:/data:ro" -v /var/backups/holtdroid:/backup alpine \
+    tar czf "/backup/holtdroid-$v-$(date +%F).tgz" -C /data .
+done
+docker compose start api
+find /var/backups/holtdroid -name '*.tgz' -mtime +14 -delete
+```
+
+```sh
+sudo chmod +x /usr/local/bin/holtdroid-backup
+echo '0 3 * * * root /usr/local/bin/holtdroid-backup' | sudo tee /etc/cron.d/holtdroid-backup
+```
+
+The portal is unreachable for the minute the copy takes; running devices aren't stopped. Volume names start with the project
+name, the folder's name (`docker volume ls` shows them). Copy `/var/backups/holtdroid` and `.env` off the machine:
+without the session key everyone has to sign in again. Restoring is in [Backup and restore](/operations/backup/).
+
+## 5. Upgrades on your schedule
+
+The stock images follow `main`, rebuilt on every commit. On a team server, pin a commit and move it when you choose:
+
+```sh
+SHA=$(git ls-remote https://github.com/holtdroid/holtdroid refs/heads/main | cut -f1)
+sudo /usr/local/bin/holtdroid-backup
+sed -i "s|holtdroid/holtdroid:[^\" ]*|holtdroid/holtdroid:$SHA|; s|holtdroid-session:[^\" ]*|holtdroid-session:$SHA|" compose.yaml
+docker compose pull && docker compose up -d
+```
+
+Images for a commit are published a few minutes after it lands on `main`; if `docker compose pull` can't find the tag yet,
+try again later. Running devices survive the restart, and the database is upgraded by migrations when the api starts. Read
+[Upgrading](/operations/upgrading/) before a jump over many commits.
+
+## What's next
+
+- Network tools ([MITM](/session-tools/mitm/), DNS, Routes, network conditions) need VPN locations: see the
+  [Docker provider](/configuration/docker/) and [Shared VPN gateway](/operations/vpn-gateway/).
+- Your own builds: mount a folder of APKs as a source ([Docker Compose](/start/docker/#common-changes)) or sync them
+  from [Slack](/sources/slack/) or [GitHub](/sources/github/).
+- Devices are root on this machine's kernel. Give accounts only to people you trust with it; see
+  [Emulator security](/operations/emulator-security/).
+
+<CardGrid>
+  <LinkCard
+    title="Docker Compose in depth"
+    description="Every service, .env, updating and removing."
+    href="/start/docker/"
+  />
+  <LinkCard
+    title="Authentication"
+    description="Users, passkeys, invites, tokens and limits."
+    href="/configuration/authentication/"
+  />
+  <LinkCard
+    title="Disk usage"
+    description="Where the space goes and how to get it back."
+    href="/operations/disk-usage/"
+  />
+  <LinkCard title="Monitoring" description="Metrics and the audit log." href="/operations/monitoring/" />
+</CardGrid>

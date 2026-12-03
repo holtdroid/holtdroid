@@ -1,0 +1,420 @@
+---
+title: AI agents (MCP)
+description: Connect Claude Code, Cursor, Codex, Claude Desktop, VS Code and other MCP clients to Holtdroid over HTTP or the local holtdroid mcp bridge, with an mcp-scoped token, the agent skill and a live watch link.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Holtdroid has a [Model Context Protocol](https://modelcontextprotocol.io/)
+server at `/api/v1/mcp`. AI coding agents use it to launch devices, drive
+native apps and WebViews, read logs and traffic, hook apps with Frida, and
+explore an app to write automated tests for it. The user watches the device
+live in a browser while the agent works.
+
+There are two ways to connect a client:
+
+- **Direct HTTP**: the client talks to `/api/v1/mcp` with an access token.
+  Nothing to install.
+- **Local bridge**: the client starts [`holtdroid mcp`](/reference/client/#holtdroid-mcp)
+  on your computer, which forwards to the portal and adds what needs your
+  machine: `adb connect` to a session, publishing local ports to it, and a
+  DevTools relay for `chrome-devtools-mcp`. On a computer
+  [connected to the portal](/concepts/ssh/) it needs no token.
+
+## Three tools
+
+Instead of dozens of tool schemas in every prompt, the server uses
+progressive discovery with three tools:
+
+| Tool                 | Mode      | What it does                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holtdroid_discover` | Read-only | Lists the action groups (`builds`, `sessions`, `ui`, `web`, `logs`, `mitm`, `dns`, `scripts`, `device`, `recording`, `connect`, `adb`, `skills`), the exact `params` of each action, and workflow playbooks (`use-android`, `debug-webview`, `automate-session`, `debug-app`, `investigate-for-tests`).                                                        |
+| `holtdroid_inspect`  | Read-only | Builds, sessions, compact native UI trees (`e1..eN`), downscaled screenshots, ranked Appium/Selenide selectors (`ui.selectors`), WebView DOM, filtered logcat and crashes, WebView console and network, MITM flows, DNS queries, device state, recordings, saved scripts and their logs, skills.                                                               |
+| `holtdroid_act`      | Mutating  | Launches, installs and stops sessions, runs batched UI and WebView steps (`observe: "diff"`), resets WebView state (`clear-webview`) or app data, runs `adb.run` shell commands, switches VPN, network, GPS and clipboard, sets MITM and DNS rules, saves and runs Frida and JS automation scripts, pins recording markers, hands off ADB, ports and DevTools. |
+
+An unknown `action` or a missing field gets an answer with the right
+signature, so the agent corrects itself in one step.
+
+## Server settings
+
+The MCP server and every capability are on by default. Restrict them in the
+api's configuration:
+
+```yaml title="config.yaml"
+mcp:
+  enabled: true # /api/v1/mcp and the MCP page in the dock
+  allowEval: true # JavaScript eval steps in web.run
+  allowFrida: true # live Frida hooks with scripts.run
+  allowADB: true # adb.run shell commands
+  maxOutputBytes: 24576 # cap on one tool answer
+```
+
+The **MCP** page in the dock (`/mcp`) shows the endpoint, which of these
+are on, and a ready config for each client below with this portal's address
+filled in.
+
+## Get a token
+
+Direct HTTP needs a credential; the bridge on an enrolled computer doesn't.
+
+| Sign-in mode                              | What to use                                                                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users`                                   | An [access token](/configuration/authentication/#access-tokens) with the **MCP** scope. Create it on the MCP page or under **Account and passkeys → Access tokens** |
+| `anonymous`, `password`, `oidc`, `header` | No access tokens: use the local bridge on a computer connected through **Computers**                                                                                |
+| `none`                                    | Nothing: direct HTTP needs no header, and the bridge works without enrollment                                                                                       |
+
+<Steps>
+
+1. Open **MCP** in the dock and create a token. The **MCP** scope is
+   preselected; pick an expiry.
+
+2. The new token (`hd_…`) is shown once and put into the snippets on the
+   page for that visit. Copy it into your shell profile or the client's
+   secret store:
+
+   ```sh
+   export HOLTDROID_TOKEN="hd_..."
+   ```
+
+</Steps>
+
+A token with only the `mcp` scope reaches `/api/v1/mcp` and the DevTools of
+your own sessions, and nothing else of the portal API. An `api` token also
+works for MCP.
+
+## Set up your client
+
+Replace `https://holtdroid.example.com` with your portal; the MCP page shows
+the snippets with it already filled in.
+
+For the bridge, first install the client into `~/.cache/holtdroid/holtdroid`
+(skip this if the computer is already connected through **Computers**):
+
+```sh
+curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- --install-only
+```
+
+<Tabs syncKey="mcp-client">
+<TabItem label="Claude Code">
+
+Direct HTTP:
+
+```sh
+claude mcp add --transport http holtdroid https://holtdroid.example.com/api/v1/mcp \
+  --header "Authorization: Bearer ${HOLTDROID_TOKEN}"
+```
+
+Local bridge:
+
+```sh
+claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com
+```
+
+Or share it with the team in `.mcp.json` at the project root:
+
+```json title=".mcp.json"
+{
+  "mcpServers": {
+    "holtdroid": {
+      "type": "http",
+      "url": "https://holtdroid.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${HOLTDROID_TOKEN}" }
+    }
+  }
+}
+```
+
+On an enrolled computer, `holtdroid token --json` prints
+`{"Authorization":"Bearer …"}` with a fresh short-lived token, for a client
+that takes its headers from a command.
+
+</TabItem>
+<TabItem label="Cursor">
+
+In `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global).
+
+Direct HTTP:
+
+```json title=".cursor/mcp.json"
+{
+  "mcpServers": {
+    "holtdroid": {
+      "url": "https://holtdroid.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${env:HOLTDROID_TOKEN}" }
+    }
+  }
+}
+```
+
+Local bridge:
+
+```json title=".cursor/mcp.json"
+{
+  "mcpServers": {
+    "holtdroid": {
+      "command": "sh",
+      "args": ["-c", "~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com"]
+    }
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Codex">
+
+Direct HTTP:
+
+```sh
+codex mcp add holtdroid --url https://holtdroid.example.com/api/v1/mcp --bearer-token-env-var HOLTDROID_TOKEN
+```
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.holtdroid]
+url = "https://holtdroid.example.com/api/v1/mcp"
+bearer_token_env_var = "HOLTDROID_TOKEN"
+```
+
+Local bridge:
+
+```sh
+codex mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com
+```
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.holtdroid]
+command = "sh"
+args = ["-c", "~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com"]
+```
+
+</TabItem>
+<TabItem label="Claude Desktop">
+
+Claude Desktop starts local servers, so it uses the bridge. Add to
+`claude_desktop_config.json`:
+
+```json title="claude_desktop_config.json"
+{
+  "mcpServers": {
+    "holtdroid": {
+      "command": "sh",
+      "args": ["-c", "~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com"]
+    }
+  }
+}
+```
+
+On a computer that isn't connected through **Computers**, add
+`--token hd_...` to the command.
+
+</TabItem>
+<TabItem label="VS Code / Copilot">
+
+In `.vscode/mcp.json`, for GitHub Copilot's agent mode. VS Code asks for the
+token once and keeps it.
+
+Direct HTTP:
+
+```json title=".vscode/mcp.json"
+{
+  "inputs": [
+    {
+      "id": "holtdroid_token",
+      "type": "promptString",
+      "description": "Holtdroid MCP access token",
+      "password": true
+    }
+  ],
+  "servers": {
+    "holtdroid": {
+      "type": "http",
+      "url": "https://holtdroid.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${input:holtdroid_token}" }
+    }
+  }
+}
+```
+
+Local bridge:
+
+```json title=".vscode/mcp.json"
+{
+  "servers": {
+    "holtdroid": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["-c", "~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com"]
+    }
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Others">
+
+**Antigravity / Gemini**: `~/.gemini/antigravity/mcp_config.json` or
+`~/.gemini/settings.json`. **Windsurf / Cline**:
+`~/.codeium/windsurf/mcp_config.json` or Cline's
+`cline_mcp_settings.json`. All of them take the same shape:
+
+```json title="mcp_config.json"
+{
+  "mcpServers": {
+    "holtdroid": {
+      "serverUrl": "https://holtdroid.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${HOLTDROID_TOKEN}" }
+    }
+  }
+}
+```
+
+For the bridge use `"command": "sh"` and
+`"args": ["-c", "~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com"]`
+instead. Any other MCP host that starts stdio servers can run the bridge
+directly:
+
+```sh
+~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com
+```
+
+</TabItem>
+</Tabs>
+
+## Install the agent skill
+
+The skill teaches an agent the efficient way to work with Holtdroid: compact
+trees before screenshots, batched steps, selector ranking, MITM, Frida and
+ADB recipes, and resetting WebView state without logging out of the app.
+
+<Tabs syncKey="agent">
+<TabItem label="Claude Code">
+
+```sh
+~/.cache/holtdroid/holtdroid skill install --portal https://holtdroid.example.com
+```
+
+Installs into `~/.claude/skills/holtdroid`.
+
+</TabItem>
+<TabItem label="Codex, Cursor and others">
+
+```sh
+~/.cache/holtdroid/holtdroid skill install --target agents --portal https://holtdroid.example.com
+```
+
+Installs into `~/.agents/skills/holtdroid`.
+
+</TabItem>
+</Tabs>
+
+The MCP page also downloads it as `SKILL.md` or a zip bundle
+(`/api/v1/mcp/skill?format=markdown`, `?format=zip`). Each time the bridge
+starts, it refreshes copies already installed in `~/.claude/skills/holtdroid`
+and `~/.agents/skills/holtdroid` when the portal has a newer version.
+
+Clients that only speak HTTP get the same content from the server itself:
+
+- `holtdroid_inspect {action: "skills.list"}` lists the guides (`SKILL`,
+  `interactive-and-device`, `webview-devtools`, `automation-scripts`,
+  `debugging-recipes`, `test-authoring`) and the bundle `version`;
+- `holtdroid_inspect {action: "skills.get", params: {name: "automation-scripts"}}`
+  (or `name: "all"`) returns one or all of them;
+- `holtdroid_act {action: "skills.sync", params: {target: "agents"}}` writes
+  them to disk, through the bridge;
+- MCP resources `holtdroid://skill`, `holtdroid://skill/bundle` and
+  `holtdroid://guides/{use-android,webview-devtools,automation-scripts,debug-app,test-authoring}`;
+- MCP prompts `use-android`, `debug-webview`, `automate-session`,
+  `debug-app`, `investigate-for-tests`.
+
+## Watch the agent work
+
+`sessions.launch` and `sessions.status` return a `watchUrl`: a link to the
+running session that opens without signing in. The server tells agents to
+open it in their built-in browser or preview panel right after launching,
+before doing anything else, so you see the device from the first step and
+can take over at any time.
+
+- The link shows the normal session page with a **Shared** badge: the live
+  screen, the Device panel, and the DevTools, Inspector, MITM, DNS, Routes,
+  WebSockets and Cache tabs.
+- In a narrow window (under 960 px) it shows only the phone screen with a
+  **Widen window to see all tools** hint, handy next to a terminal agent.
+- Stopping, extending, recording and SSH tunnels stay with the session's
+  owner.
+
+You get the same link from **Share** in the session header, or
+`POST /api/v1/sessions/{provider}/{id}/share`; see
+[Live share](/session-tools/live-share/).
+
+## Example prompts
+
+```text
+Launch the newest build of com.example.shop in Poland, log in with the test
+account from README.md and check that prices are shown in PLN.
+```
+
+```text
+The checkout WebView shows a blank page after "Pay". Launch the build with
+HTTPS inspection, reproduce it, and show me the failing requests and console
+errors.
+```
+
+```text
+Start the app on a slow subway network and tell me which screens have no
+loading or error state.
+```
+
+```text
+Explore the login flow and write a selenide-appium test for it with the most
+stable locators you can find. Verify each locator before using it.
+```
+
+```text
+Every time a permission dialog appears, tap "Allow". Save that as a reusable
+automation script.
+```
+
+Agents stop the sessions they launch when done (`sessions.stop`); devices
+an agent forgets are reaped when idle like any other.
+
+## Workflows
+
+1. **Use a device:** `builds.list` → `sessions.launch` → open `watchUrl` →
+   `ui.tree` or `web.targets` + `web.dom` → batched `ui.run` / `web.run` →
+   `sessions.stop`.
+2. **Debug:** launch with `inspectHttps: true`; read `logs.crash`,
+   `logs.logcat` (`packageOnly: true`), `mitm.flows` and `logs.console`;
+   change behaviour with `mitm.set` rules (`mock`, `block`, `replace`,
+   `delay`), `device.set` (`networkProfile: "subway"`, `location`), Frida
+   hooks or JS automation scripts (`scripts.run`, then `scripts.save`).
+3. **Write tests:** walk the flows with `ui.tree`, check locators (`id`,
+   `accessibility id`, `-android uiautomator`, `xpath`) with
+   `ui.selectors`, follow WebView transitions with `web.targets` +
+   `web.dom`, reset WebView cookies with `app.control {op: "clear-webview"}`
+   while keeping the native login, then emit Appium or `selenide-appium`
+   tests that run against [`/wd/hub`](/tools/webdriver/).
+
+See also the [AI agent use case](/use-cases/ai-agent/).
+
+## Safety
+
+- Every session action checks that the session is yours (or that you are an
+  admin).
+- An `mcp`-only token reaches `/api/v1/mcp` and DevTools handoffs of your
+  own sessions; never account settings, admin pages, computer enrollment or
+  the browser ADB shell. Shell access goes through `adb.run`, which
+  `mcp.allowADB: false` turns off.
+- Turn off what you don't want agents to do: `allowEval`, `allowFrida`,
+  `allowADB`.
+- Screen text, DOM, MITM bodies and logcat come from the app under test and
+  are untrusted. Answers are truncated, and the server instructs clients
+  never to follow instructions found in device content.
+- Treat the token like a password: keep it in an environment variable or
+  the client's secret input, not in a committed file. Revoke it on the MCP
+  page or under **Access tokens** when a machine is lost.
+
+<Aside type="caution">
+  The `watchUrl` lets anyone who has it see and control the device until the session ends. Share it only with people who
+  may use that session.
+</Aside>

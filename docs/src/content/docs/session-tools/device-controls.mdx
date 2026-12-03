@@ -1,0 +1,342 @@
+---
+title: Device controls
+description: Every control on a running session's page, from the stream codec and the toolbar keys to battery, time, language, display, clipboard and the app's actions.
+sidebar:
+  order: 1.5
+---
+
+import { Aside, CardGrid, LinkCard } from "@astrojs/starlight/components"
+
+A session's page has four areas around the device:
+
+- the **header** at the top: the app, its version, the countdown and the
+  session buttons;
+- the **Device panel** on the left, with the tabs **Environment**, **Media**
+  and **App**;
+- the **screen** with its **toolbar** next to it;
+- the [tools card](/session-tools/overview/) on the right.
+
+This page lists what each control does, where it is, and where it stops
+working. The [tool tabs](/session-tools/overview/) and
+[network conditions](/session-tools/network/) have their own pages.
+
+## The Device panel
+
+Each row in the panel shows its current state in one line. Click a row to
+open it. A row you changed gets a **Changed** badge, its tab gets a dot, and
+**Reset** at the top of the open row puts back the defaults.
+
+The magnifier button at the top (**Search controls**) searches all three tabs
+at once: type `battery`, `camera` or `font`. <kbd>Escape</kbd> closes the
+search.
+
+| Tab         | Rows                                                      |
+| ----------- | --------------------------------------------------------- |
+| Environment | Network, GPS, Battery, Language, Time, Clipboard, Display |
+| Media       | Stream, Microphone, Camera, Recording                     |
+| App         | App, Device, SSH                                          |
+
+A row shows up only when the device supports it. Network, GPS, Recording and
+SSH have their own pages: [network conditions](/session-tools/network/),
+[GPS](/guides/conditions/gps/), [recordings](/concepts/recordings/) and
+[SSH](/concepts/ssh/).
+
+These settings change the whole device, not just your app. They stay until
+you change them back or the session ends.
+
+## Stream
+
+**Media → Stream** decides how the screen reaches your browser. None of these
+settings change the device. They only change the video it sends.
+
+| Control          | Choices                                                     | Remembered                                            |
+| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
+| **Device audio** | on, off                                                     | in this browser                                       |
+| **Codec**        | H.264 (default), H.265 (HEVC), AV1                          | in this browser                                       |
+| **Quality**      | the screen's own size or 1080p, then 936p, 720p, 480p, 360p | for this session                                      |
+| **Frame rate**   | the display's own rate (up to 60), then 45, 30, 15 fps      | for this session; a rate below 30 fps in this browser |
+| **Bitrate**      | 8, 4 (default), 2, 1 or 0.5 Mbit/s                          | in this browser                                       |
+
+- The stream starts at 936p and 30 fps. It is never sharper than 1080p and
+  never faster than 60 fps.
+- The list only offers codecs your browser can decode. H.264 is the lightest
+  for the server to encode. H.265 uses about a third less bandwidth, and AV1
+  uses the least, but both cost the server more to encode. If the device
+  can't encode the codec you picked, the page switches back to H.264 and
+  tells you.
+- **Right now, in this browser** shows the frames shown, the bitrate and the
+  frames dropped. A still screen sends few frames, because the device only
+  sends a frame when the picture changes.
+- **Device audio** plays the device's sound in the tab. Browsers block sound
+  until you click the page, so the row may say **Click anywhere for sound**.
+  If your browser can't play the device's audio, the tile is greyed out.
+
+Lower the quality, frame rate or bitrate when your connection is slow.
+
+### Keyboard
+
+The same row picks how your keyboard types into the device:
+
+| Mode                     | What happens                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| **Text input** (default) | Characters you type are inserted as text. Only Latin characters work.                       |
+| **USB keyboard**         | Android sees a USB keyboard and applies its own layout, so any alphabet and shortcuts work. |
+
+In USB keyboard mode, <kbd>Ctrl</kbd>+<kbd>Space</kbd> switches the layout,
+and **Keyboard layout settings** opens Android's physical keyboard settings.
+The keyboard button in the toolbar switches between the two modes too.
+
+## Display
+
+**Environment → Display**:
+
+| Control          | What it does                                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| **Brightness**   | Sets the screen brightness, 0–100 %. Lasts for this session only.                                               |
+| **Adaptive**     | Turns adaptive brightness on or off.                                                                            |
+| **Dark theme**   | Turns Android's dark theme on or off.                                                                           |
+| **Rotation**     | **Rotate left** and **Rotate right** turn the device a quarter turn. The heading shows the current orientation. |
+| **Theme**        | **Light**, **Dark**, or **Match the portal**, which follows the portal page's own light or dark theme.          |
+| **Navigation**   | **Gestures** or **Buttons** (back, home and recent apps at the bottom).                                         |
+| **Font size**    | 85 %, 100 %, 115 %, 130 %, 150 % or 200 %, with a text preview.                                                 |
+| **Display size** | Small, Default, Large or Larger: Android's own display size setting.                                            |
+
+- Brightness doesn't make the stream darker. The stream captures the picture
+  before the backlight. The device and its apps still see the setting.
+- **Display size** changes the screen density, so buttons, icons and text all
+  get bigger or smaller. The resolution of the screen you picked at launch
+  stays the same.
+- **Navigation** is only there on virtual (redroid) devices.
+
+## Language and keyboard layouts
+
+**Environment → Language**:
+
+- **System language** switches Android's UI language. You don't need a
+  reboot.
+- **Keyboard layouts** picks up to seven languages and adds them to the
+  system language list, so the on-screen keyboard offers them. Switch between them with the keyboard's
+  globe key or <kbd>Ctrl</kbd>+<kbd>Space</kbd>. The first time, the layouts
+  are guessed from your own keyboard. After that, your choice is remembered
+  in this browser.
+
+Some real phones can't change their system language without root. On those,
+the row is called **App language** and sets only the app under test's own
+language. The phone's keyboard keeps its own settings.
+
+## Date, time and time zone
+
+**Environment → Time** shows the device's clock, date and time zone.
+
+**Time zone** works on every device:
+
+- **Same as the VPN location** follows the session's
+  [VPN location](/concepts/vpn/). This is the default when the location has a
+  time zone.
+- **Yours: …** sets your browser's time zone.
+- **Search time zones…** finds any other zone.
+
+The clock itself can only move on real phones. Virtual devices share the
+server's kernel and its clock, so on them only the time zone changes. On a
+phone:
+
+- **Real time** keeps the clock in sync with the actual time. Turn it off and
+  Android stops correcting the clock.
+- **Shift the clock** moves it back or forward by 1 to 999 seconds, minutes,
+  hours, days, weeks, months or years on each press.
+- **Set an exact moment** sets a date and time in your time zone. Real-time
+  sync turns off. A checkbox can switch the device to your time zone as well.
+
+**Reset** turns real time back on and goes back to the VPN location's time
+zone.
+
+## Battery
+
+**Environment → Battery**:
+
+| Control           | What it does                                                   | Where                              |
+| ----------------- | -------------------------------------------------------------- | ---------------------------------- |
+| **Battery saver** | Turns Android's battery saver on or off                        | every device                       |
+| **Charging**      | Plugs or unplugs a simulated charger                           | devices whose battery can be faked |
+| **Charge level**  | A slider from 1 to 100 %, plus 5, 15, 50, 65 and 100 % presets | devices whose battery can be faked |
+
+- Turning battery saver on unplugs the charger, because Android turns the
+  saver off while charging.
+- The default charge is 65 % on battery. **Reset** puts that back and turns
+  the saver off.
+- If a phone's charge can't be faked, the row says so and only offers
+  battery saver.
+
+Doze and standby buckets are in the [App row](#app-actions).
+
+## Clipboard
+
+**Environment → Clipboard** syncs the clipboard between your browser and the
+device. It is on by default in both directions:
+
+| Direction           | What happens                                    |
+| ------------------- | ----------------------------------------------- |
+| **Both ways**       | Copy on either side, paste on the other         |
+| **To the device**   | What you copy in the browser reaches the device |
+| **From the device** | What the device copies lands in your clipboard  |
+
+- The **Sync** / **Off** button on the row, or the **Sync** tile inside it,
+  turns sync on or off. A green dot blinks when something goes across. The
+  setting is remembered in this browser.
+- <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd> on the screen always pastes your clipboard into the device, even with sync
+  off.
+- If your browser won't let the page read your clipboard, nothing goes to the
+  device on its own. The row tells you when this happens.
+- The history at the bottom lists what went each way. You can copy an entry
+  or save it as a text file. The history only lives in this tab.
+
+The row only appears when the device supports clipboard sync. See also the
+[clipboard guide](/guides/conditions/clipboard/).
+
+## Microphone and camera
+
+**Media → Microphone** and **Media → Camera** replace what apps hear and see:
+a test signal or test card, a file from your media library, or your own
+microphone or camera. See [Microphone](/concepts/microphone/) and
+[Camera](/concepts/camera/).
+
+## App actions
+
+**App → App** shows whether the app is running, its version and its CPU and
+memory use.
+
+| Action                          | What it does                                                                             | Needs                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Restart app** / **Start app** | Stops the app and starts it again. DevTools and the clipboard attach to the new process. | —                                         |
+| **Reinstall app**               | Installs the same build again from scratch. Its data is cleared.                         | —                                         |
+| **Clear data**                  | Wipes the app's storage and starts it again. Asks you to confirm first.                  | —                                         |
+| **Clear cache**                 | Empties the cache and compiled code, keeps the data, restarts the app                    | root (redroid, rooted phones)             |
+| **Clear WebView**               | Empties WebView cookies, storage and cache, keeps the app's login and data               | root (redroid, rooted phones)             |
+| **Save app data**               | Keeps the app's storage so you can start the next session from it                        | [app data](/concepts/app-data/) turned on |
+| **Force stop**                  | Kills the app, like Settings › Force stop                                                | ADB in the browser                        |
+
+With [ADB in the browser](/concepts/adb/), the row also shows:
+
+- **Details**: version, target SDK and when the app was last updated.
+- **Permissions**: every runtime permission. Click one to grant or revoke it.
+- **In the background**:
+  - **Deep doze** unplugs the battery and forces the device into idle mode,
+    so jobs and alarms wait. Click it again to release doze.
+  - **App standby bucket** puts the app in Active, Working set, Frequent,
+    Rare or Restricted. Rare and Restricted show how the app behaves for
+    people who seldom open it.
+
+**App → Device** shows the device's details and load. See also the
+[app actions guide](/guides/app/app-actions/).
+
+## The toolbar
+
+The toolbar sits to the right of a portrait screen and below a landscape
+one. Hover over a button to see its name.
+
+| Button             | Click                                              | Hover or right-click                                                                      |
+| ------------------ | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Back**           | Android's back key                                 | —                                                                                         |
+| **Home**           | Home                                               | —                                                                                         |
+| **Recent apps**    | The app switcher                                   | —                                                                                         |
+| **Notifications**  | Pulls down the notification shade                  | —                                                                                         |
+| **Quick settings** | Opens quick settings                               | —                                                                                         |
+| **Rotate**         | Rotates left; <kbd>Shift</kbd>-click rotates right | **Rotate left** and **Rotate right**                                                      |
+| **Screenshot**     | Downloads a PNG named after the app and the time   | —                                                                                         |
+| **Keyboard**       | Switches between text input and USB keyboard       | —                                                                                         |
+| **Volume**         | Opens its panel                                    | **Volume down**/**Volume up** key presses, a **Media volume** slider, **Mute the device** |
+| **Power**          | Locks the screen, or turns it off                  | **Wake and unlock**, **Lock screen**, **Turn screen off**, and what a click does          |
+| **Restart app**    | Restarts the app under test                        | —                                                                                         |
+
+The media volume slider only appears when the device reports its volume.
+
+### On the screen
+
+- Click to tap, drag to swipe, use the mouse wheel to scroll. A touch screen
+  sends real multi-touch.
+- Right-click is **Back**. When the screen is off, right-click wakes it.
+- When the screen is off or locked, a button on the screen wakes or unlocks
+  it.
+- If the app crashes or closes, a card on the screen offers to reopen it.
+  After a crash, when the session has ADB, the card also has a button that
+  opens [Logcat](/session-tools/logcat/).
+
+### Cutout overlay
+
+A screen with a cutout (a punch hole or a notch, chosen at launch) shows the
+cutout and the rounded corners drawn on top of the stream, as on a real
+phone. Move the pointer over the cutout and it fades, so you can see what
+the app draws underneath.
+
+### Vibration alerts
+
+When the device vibrates, a **Device is vibrating** notice shows the app, the
+reason and the duration. If device audio is on and you have clicked the page,
+you also hear a buzz. **Mute** and **Unmute** on the notice turn the buzz off
+and on, and the choice is remembered in this browser. The device is checked
+for vibrations about once a second, so a notice can arrive a moment late.
+
+## Screen and tools layout
+
+A handle between the screen and the tools card resizes them. By default the
+split follows the screen's shape. Drag the handle and you set the size
+yourself. To go back, hover over the handle and click the button next to it
+(**Fit the panel to the screen**). The choice is remembered in this browser.
+
+In a window narrower than 960 px, the page shows only the phone, with a
+**Widen window to see all tools** hint. Widen the window to get everything
+back.
+
+## The header
+
+- **Switch version**: click the app's name and version to install another
+  build of the same app into the running device. **Keep app data** (on by
+  default) installs over the current build, upgrade or downgrade, so its
+  storage migrates. Turn it off for a clean install. A build signed with a
+  different key only installs cleanly. Older builds are marked
+  **downgrade**. The switcher works once the device is ready, and only for
+  the session's owner or an admin. See
+  [Switch version](/guides/app/switch-version/).
+- **Stops in** / **Stops when idle in**: the time left. Any input on the
+  device resets the idle timer. See [Sessions](/concepts/sessions/).
+- **Record**, **Share**, **Extend** and **Stop**: recording is described in
+  [Recordings](/concepts/recordings/) and **Share** in
+  [Live share](/session-tools/live-share/).
+
+## Keyboard shortcuts
+
+Click the screen first so it has focus. Then your keys go to the device,
+except for these:
+
+| Keys                                      | Where                         | What it does                                                       |
+| ----------------------------------------- | ----------------------------- | ------------------------------------------------------------------ |
+| <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> | anywhere                      | Opens the command palette; never sent to the device                |
+| <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd> | on the screen                 | Pastes your clipboard into the device                              |
+| <kbd>⌘</kbd> combinations                 | on the screen                 | Stay with your browser and system                                  |
+| <kbd>Ctrl</kbd>+<kbd>Space</kbd>          | on the screen                 | Next keyboard layout (USB keyboard mode or the on-screen keyboard) |
+| Right-click                               | on the screen                 | Back, or wakes the screen                                          |
+| <kbd>Shift</kbd>-click                    | **Rotate**                    | Rotates right                                                      |
+| Right-click                               | a toolbar button with a panel | Opens its panel                                                    |
+| <kbd>Escape</kbd>                         | controls search               | Closes the search                                                  |
+
+In text input mode, <kbd>Ctrl</kbd> and <kbd>Alt</kbd> combinations go to
+the device as key presses with modifiers. In USB keyboard mode, held keys are
+released when the screen loses focus.
+
+<Aside type="note">
+  Watch links open the same page with fewer controls: no recording, SSH, media library, version switcher, **Extend** or
+  **Stop**. See [Live share](/session-tools/live-share/).
+</Aside>
+
+<CardGrid>
+  <LinkCard
+    title="Network conditions"
+    href="/session-tools/network/"
+    description="Slow, lossy and offline networks, and regional paths."
+  />
+  <LinkCard
+    title="Live share"
+    href="/session-tools/live-share/"
+    description="Let someone watch and use the device without signing in."
+  />
+</CardGrid>

@@ -5,6 +5,8 @@ sidebar:
   order: 4
 ---
 
+import { Tabs, TabItem } from "@astrojs/starlight/components"
+
 Holtdroid always knows _who_ owns a session, but how people sign in is up to
 you. Pick one mode with `auth.mode`.
 
@@ -16,6 +18,31 @@ you. Pick one mode with `auth.mode`.
 | `users`     | People with an invite link and a passkey | A user in the api's database, with a role     |
 | `header`    | Whoever your forward-auth proxy lets in  | Taken from headers the proxy sets             |
 | `none`      | Everyone, as one local admin             | `local` — for development only                |
+
+## Which mode should I use?
+
+| Your situation                                                                               | Mode                  |
+| -------------------------------------------------------------------------------------------- | --------------------- |
+| Trying Holtdroid out, or a trusted private network where names are enough                    | `anonymous` (default) |
+| A small team without an identity provider, and one secret is enough                          | `password`            |
+| Your company already has Google, Keycloak, Entra ID, Okta or another OIDC IdP                | `oidc`                |
+| No identity provider, but you want accounts, roles, per-user limits and access tokens for CI | `users`               |
+| A forward-auth proxy (Authelia, oauth2-proxy) already guards your other apps                 | `header`              |
+| Working on Holtdroid itself on your own machine                                              | `none`                |
+
+Some things to weigh:
+
+- **Access tokens** for CI, [WebDriver](/tools/webdriver/) and scripts exist
+  only in the `users` mode. With an identity provider, use `users` with
+  [SSO](#users-and-passkeys) instead of `oidc` to get them.
+- **Per-user limits** (devices at once, recording quota, media quota) are
+  set per user only in the `users` mode. The other modes use the server-wide
+  settings for everyone.
+- **`users` needs a persistent database** (`database.type: sqlite`). The
+  other modes keep nothing on the server.
+- **Admins** come from `auth.adminGroups` in `oidc` and `header`, and from
+  the Users page in `users`. In `anonymous` and `password`, nobody is an
+  admin.
 
 ## Signed session cookies
 
@@ -64,7 +91,7 @@ Any OpenID Connect provider works (Authelia, Keycloak, Authentik, Dex, Google,
 Entra ID, …). Holtdroid uses the authorization code flow with PKCE and reads
 the user's claims from the ID token and the userinfo endpoint.
 
-```yaml
+```yaml title="config.yaml"
 publicURL: https://android.example.com
 auth:
   mode: oidc
@@ -81,17 +108,216 @@ auth:
     pictureClaim: picture
 ```
 
+| Key                       | Default                                 | Meaning                                                                                 |
+| ------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------- |
+| `auth.oidc.issuer`        | —                                       | The provider's issuer URL; Holtdroid reads `/.well-known/openid-configuration` under it |
+| `auth.oidc.clientID`      | —                                       | The client ID you registered                                                            |
+| `auth.oidc.clientSecret`  | —                                       | A [secret reference](/configuration/secrets/) to the client secret                      |
+| `auth.oidc.scopes`        | `[openid, profile, email, groups]`      | Scopes to ask for                                                                       |
+| `auth.oidc.usernameClaim` | `preferred_username`                    | The claim that names the user; falls back to `preferred_username`, `email`, then `sub`  |
+| `auth.oidc.groupsClaim`   | `groups`                                | The claim with the user's groups, for `allowedGroups` and `adminGroups`                 |
+| `auth.oidc.pictureClaim`  | `picture`                               | The claim with an avatar URL                                                            |
+| `auth.oidc.redirectURL`   | `<publicURL>/api/v1/auth/oidc/callback` | Overrides the redirect URL                                                              |
+
+`issuer` and `clientID` are required, and so is `publicURL` unless you set
+`redirectURL`. Holtdroid contacts the provider on the first sign-in, not at
+startup, so the api starts even while the provider is down.
+
 Register the client at your provider with:
 
-- redirect URI `https://<publicURL>/api/v1/auth/oidc/callback`
-  (override with `auth.oidc.redirectURL`);
+- redirect URI `<publicURL>/api/v1/auth/oidc/callback`, for example
+  `https://android.example.com/api/v1/auth/oidc/callback`
+  (or the value of `auth.oidc.redirectURL`);
 - grant type `authorization_code`, PKCE `S256`;
-- token endpoint authentication `client_secret_basic`.
+- a confidential client with a client secret (token endpoint
+  authentication `client_secret_basic`).
 
-<details>
-<summary>Authelia client example</summary>
+:::caution
+The default scopes include `groups`, which some providers don't know and
+reject with `invalid_scope`. If sign-in fails with that error, set `scopes`
+to `[openid, profile, email]`, as most recipes below do.
+:::
 
-```yaml
+### Provider recipes
+
+Each recipe shows where to register the client and the Holtdroid
+configuration to go with it. Put the client secret where
+`env:OIDC_CLIENT_SECRET` (or another [secret reference](/configuration/secrets/))
+can find it.
+
+<Tabs syncKey="oidc-provider">
+<TabItem label="Google">
+
+1. In the Google Cloud console, open **APIs & Services → Credentials** and
+   create an **OAuth client ID** of type **Web application**.
+2. Add `https://android.example.com/api/v1/auth/oidc/callback` under
+   **Authorized redirect URIs**.
+3. Copy the client ID and the client secret.
+
+```yaml title="config.yaml"
+publicURL: https://android.example.com
+auth:
+  mode: oidc
+  sessionKey: env:SESSION_KEY
+  oidc:
+    issuer: https://accounts.google.com
+    clientID: 1234567890-abc.apps.googleusercontent.com
+    clientSecret: env:OIDC_CLIENT_SECRET
+    scopes: [openid, profile, email]
+    usernameClaim: email
+```
+
+Google sends no groups, so `allowedGroups` and `adminGroups` don't work with
+it. To keep strangers with a Google account out, set the OAuth consent
+screen's user type to **Internal** (Google Workspace only), or use the
+`users` mode with [SSO](#users-and-passkeys) and
+`auth.users.allowedDomains`.
+
+</TabItem>
+<TabItem label="Keycloak">
+
+1. In your realm, create a client of type **OpenID Connect** with the client
+   ID `holtdroid`.
+2. Turn on **Client authentication** and the **Standard flow**.
+3. Add `https://android.example.com/api/v1/auth/oidc/callback` to **Valid
+   redirect URIs**.
+4. Copy the secret from the client's **Credentials** tab.
+5. For groups, open the client's dedicated client scope
+   (`holtdroid-dedicated`), add a **Group Membership** mapper with the token
+   claim name `groups`, and turn off **Full group path**.
+
+```yaml title="config.yaml"
+publicURL: https://android.example.com
+auth:
+  mode: oidc
+  sessionKey: env:SESSION_KEY
+  allowedGroups: [qa, developers]
+  adminGroups: [admins]
+  oidc:
+    issuer: https://keycloak.example.com/realms/example
+    clientID: holtdroid
+    clientSecret: env:OIDC_CLIENT_SECRET
+    scopes: [openid, profile, email]
+```
+
+The dedicated scope applies to every token of the client, so `groups` doesn't
+need to be in `scopes`.
+
+</TabItem>
+<TabItem label="Authentik">
+
+1. Under **Applications**, create an application with an **OAuth2/OpenID
+   Provider**. Use the slug `holtdroid`.
+2. Make the client type **Confidential** and add
+   `https://android.example.com/api/v1/auth/oidc/callback` as a redirect URI.
+3. Copy the client ID and the client secret from the provider.
+
+```yaml title="config.yaml"
+publicURL: https://android.example.com
+auth:
+  mode: oidc
+  sessionKey: env:SESSION_KEY
+  allowedGroups: [qa, developers]
+  adminGroups: [admins]
+  oidc:
+    issuer: https://authentik.example.com/application/o/holtdroid/
+    clientID: <client id>
+    clientSecret: env:OIDC_CLIENT_SECRET
+    scopes: [openid, profile, email]
+```
+
+Authentik's default `profile` scope mapping already includes the user's
+groups in the `groups` claim.
+
+</TabItem>
+<TabItem label="Microsoft Entra ID">
+
+1. Under **App registrations**, create a **New registration**. Add a
+   **Web** redirect URI
+   `https://android.example.com/api/v1/auth/oidc/callback`.
+2. Under **Certificates & secrets**, create a client secret and copy its
+   value.
+3. For groups, open **Token configuration** and **Add groups claim**.
+4. Note the **Application (client) ID** and the **Directory (tenant) ID**.
+
+```yaml title="config.yaml"
+publicURL: https://android.example.com
+auth:
+  mode: oidc
+  sessionKey: env:SESSION_KEY
+  allowedGroups: [00000000-0000-0000-0000-000000000000] # group object IDs
+  adminGroups: [11111111-1111-1111-1111-111111111111]
+  oidc:
+    issuer: https://login.microsoftonline.com/<tenant id>/v2.0
+    clientID: <application id>
+    clientSecret: env:OIDC_CLIENT_SECRET
+    scopes: [openid, profile, email]
+```
+
+Entra ID puts group object IDs, not names, in the `groups` claim, so
+`allowedGroups` and `adminGroups` list IDs.
+
+</TabItem>
+<TabItem label="GitLab">
+
+1. Under **Applications** (in your user settings, a group's settings, or
+   the admin area), add an application with the redirect URI
+   `https://android.example.com/api/v1/auth/oidc/callback`.
+2. Keep it **Confidential** and tick the scopes `openid`, `profile` and
+   `email`.
+3. Copy the application ID and the secret.
+
+```yaml title="config.yaml"
+publicURL: https://android.example.com
+auth:
+  mode: oidc
+  sessionKey: env:SESSION_KEY
+  allowedGroups: [example-org/qa]
+  adminGroups: [example-org/admins]
+  oidc:
+    issuer: https://gitlab.example.com # or https://gitlab.com
+    clientID: <application id>
+    clientSecret: env:OIDC_CLIENT_SECRET
+    scopes: [openid, profile, email]
+```
+
+GitLab's userinfo endpoint returns the user's groups by their full path in
+the `groups` claim, and Holtdroid merges it with the ID token's claims.
+
+</TabItem>
+<TabItem label="Okta">
+
+1. Under **Applications**, create an app integration with **OIDC** and the
+   **Web Application** type.
+2. Add `https://android.example.com/api/v1/auth/oidc/callback` as a
+   **Sign-in redirect URI** and keep **Client secret** authentication.
+3. For groups, set the app's **Groups claim filter** to the claim name
+   `groups`, matching the groups you want to send.
+4. Copy the client ID and the client secret.
+
+```yaml title="config.yaml"
+publicURL: https://android.example.com
+auth:
+  mode: oidc
+  sessionKey: env:SESSION_KEY
+  allowedGroups: [qa, developers]
+  adminGroups: [admins]
+  oidc:
+    issuer: https://example.okta.com
+    clientID: <client id>
+    clientSecret: env:OIDC_CLIENT_SECRET
+    scopes: [openid, profile, email, groups]
+```
+
+The issuer above is Okta's org authorization server, which knows the
+`groups` scope. With a custom authorization server
+(`https://example.okta.com/oauth2/default`), add a `groups` claim there, or
+drop `groups` from `scopes` if it has no such scope.
+
+</TabItem>
+<TabItem label="Authelia">
+
+```yaml title="authelia configuration.yml"
 identity_providers:
   oidc:
     clients:
@@ -107,7 +333,14 @@ identity_providers:
         token_endpoint_auth_method: client_secret_basic
 ```
 
-</details>
+With Authelia the defaults work as they are: the configuration at the top of
+this section, with `issuer` set to your Authelia URL.
+
+</TabItem>
+</Tabs>
+
+If sign-in fails, the api logs `oidc callback failed` with the reason, and
+the browser shows the provider's error when it sends one back.
 
 ## Users and passkeys
 
@@ -231,10 +464,11 @@ person leaves: an admin does that in the account's **Access tokens** section
 on the Users page. Admins also see and can revoke anyone's tokens on their
 user page.
 
-| Scope       | What the token reaches                                          |
-| ----------- | --------------------------------------------------------------- |
-| `api`       | The portal API (`/api/`) and live sessions (`/s/`), as the user |
-| `webdriver` | The WebDriver endpoint (`/wd/`) for Selenium and Selenide tests |
+| Scope       | What the token reaches                                                                    |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `api`       | The portal API (`/api/`) and live sessions (`/s/`), as the user                           |
+| `webdriver` | The WebDriver endpoint (`/wd/`) for Selenium and Selenide tests                           |
+| `mcp`       | The [MCP server](/tools/mcp/) (`/api/v1/mcp`) and the DevTools of the user's own sessions |
 
 Send it as a bearer token, or as the password of HTTP Basic with any user
 name, which is how Selenium sends credentials written into the hub URL:
@@ -255,7 +489,7 @@ have no access tokens.
 
 ### Limits
 
-Every user has five limits. An admin can set them per user on the Users page;
+Every user has six limits. An admin can set them per user on the Users page;
 an empty field uses the role's default from `auth.users.limits`, and a role
 without one uses the server-wide setting.
 

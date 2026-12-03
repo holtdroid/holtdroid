@@ -1,0 +1,300 @@
+---
+title: CI pipelines
+description: Upload every Android build to Holtdroid from GitHub Actions or GitLab CI, post a launch link on the pull request, run a WebDriver smoke test on a real device and keep its recording link and screenshot as job artifacts.
+sidebar:
+  order: 4
+---
+
+import { Aside, FileTree, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+A pipeline that builds an APK can hand it straight to Holtdroid: every pull
+request gets a link that opens the build on a device in one click, and a
+smoke test proves the app starts before anyone looks at it.
+
+The recipes below use plain `curl` and `jq` against the
+[REST API](/reference/api/) and the [WebDriver gateway](/tools/webdriver/),
+so they work the same in any CI system.
+
+## Before you start
+
+<Steps>
+
+1. **A portal in `users` mode.** Access tokens exist only there
+   ([Authentication](/configuration/authentication/)). The WebDriver smoke
+   test also needs `webdriver.enabled: true`.
+
+2. **A technical account for CI.** An admin opens the Users page, goes to
+   the **Technical accounts** tab and clicks **Technical account**: a name
+   such as `GitLab CI`, the role `User`, and **Devices at once** set to what
+   your pipelines run in parallel. Technical accounts never sign in; they
+   work only through access tokens
+   ([Authentication](/configuration/authentication/#users-and-passkeys)).
+
+3. **An access token for it** with the scopes `api` (uploads) and
+   `webdriver` (the smoke test). The admin issues it in the technical
+   account's **Access tokens** section on the Users page.
+
+4. **Two CI variables:**
+
+   | Variable          | Value                               |
+   | ----------------- | ----------------------------------- |
+   | `HOLTDROID_URL`   | `https://holtdroid.example.com`     |
+   | `HOLTDROID_TOKEN` | the token (`hd_…`), masked / secret |
+
+</Steps>
+
+## The scripts
+
+Keep two small scripts in the repository. Both CI systems below call them.
+
+<FileTree>
+  - ci/ - holtdroid-upload.sh uploads the APK, writes upload.json and the launch link - holtdroid-smoke.sh starts the
+  app on a device over WebDriver
+</FileTree>
+
+### Upload a build
+
+```sh title="ci/holtdroid-upload.sh"
+#!/bin/sh
+# usage: holtdroid-upload.sh <apk> <title> <note>
+set -eu
+
+curl -sS --fail-with-body \
+  -H "Authorization: Bearer $HOLTDROID_TOKEN" \
+  -F "file=@$1" \
+  --form-string "title=$2" \
+  --form-string "note=$3" \
+  "$HOLTDROID_URL/api/v1/uploads" > upload.json
+
+source=$(jq -r .source upload.json)
+id=$(jq -r .id upload.json)
+echo "$HOLTDROID_URL/?source=$source&launch=$id" > launch-url.txt
+echo "$HOLTDROID_URL/?source=$source&launch=$id&quick=1" > quick-url.txt
+jq -r '"\(.app.package) \(.app.versionName // "")"' upload.json
+```
+
+The build lands in the portal's uploads source, owned by the CI account and
+visible to everyone (`visibility` is `public` by default). Uploads are
+**temporary**: Holtdroid deletes one once nobody has launched it for
+`uploads.temporaryTTL` (7 days by default), which suits per-PR builds. For a
+release build you want to keep, add `--form-string "temporary=false"`.
+
+The launch link opens the launch dialog for the build; the `quick=1` link
+starts a device right away with the user's last choices
+([Launch links](/sources/overview/#launch-links)).
+
+<Aside type="note">
+  The upload API takes a title, a note and a changelog, but no `tags` or `link`. If you want builds searchable by branch
+  and commit with a button back to the pipeline, write the APK and a `.meta.json` sidecar into a source instead ([Custom
+  sync jobs](/sources/custom/)).
+</Aside>
+
+### Smoke-test it on a device
+
+The test asks the WebDriver gateway for a session with the uploaded build
+(`target: native` drives the app's Android UI through UiAutomator2), waits
+until a window of the app's package is on screen, saves a screenshot and the
+view tree, pins a `pass` marker on the recording, shares the recording and
+stops the device.
+
+```sh title="ci/holtdroid-smoke.sh"
+#!/bin/sh
+# usage: holtdroid-smoke.sh <run name>   (reads upload.json)
+set -eu
+
+WD="$HOLTDROID_URL/wd/hub"
+AUTH="Authorization: Bearer $HOLTDROID_TOKEN"
+JSON="Content-Type: application/json"
+pkg=$(jq -r .app.package upload.json)
+
+jq -n --arg s "$(jq -r .source upload.json)" --arg a "$(jq -r .id upload.json)" --arg n "$1" '{
+  capabilities: { alwaysMatch: {
+    platformName: "Android",
+    "appium:automationName": "UiAutomator2",
+    "holtdroid:options": { target: "native", source: $s, artifact: $a, record: true, name: $n }
+  } }
+}' > caps.json
+
+curl -sS --fail-with-body --max-time 600 -H "$AUTH" -H "$JSON" -d @caps.json "$WD/session" > session.json
+sid=$(jq -r .value.sessionId session.json)
+jq -r '.value.capabilities["holtdroid:session"].url' session.json > session-url.txt
+trap 'curl -sS -X DELETE -H "$AUTH" "$WD/session/$sid" > /dev/null' EXIT
+
+X="$WD/session/$sid/holtdroid"
+curl -sS --fail-with-body -H "$AUTH" -H "$JSON" -d '{"implicit": 30000}' "$WD/session/$sid/timeouts" > /dev/null
+
+status=pass
+if ! curl -sS --fail-with-body -H "$AUTH" -H "$JSON" \
+  -d "{\"using\":\"xpath\",\"value\":\"//*[@package='$pkg']\"}" "$WD/session/$sid/element" > element.json; then
+  status=fail
+fi
+
+curl -sS -H "$AUTH" "$X/screenshot" -o screenshot.png || true
+curl -sS -H "$AUTH" "$X/ui" -o ui.json || true
+curl -sS -H "$AUTH" -H "$JSON" -d "{\"kind\":\"$status\",\"label\":\"smoke: $pkg\"}" "$X/markers" > /dev/null || true
+curl -sS -H "$AUTH" -H "$JSON" -d '{"share": true}' "$X/recording" > recording.json || true
+
+echo "smoke test: $status"
+[ "$status" = pass ]
+```
+
+The device stops when the script exits, also on failure. The files it
+leaves behind are what the jobs below keep as artifacts:
+
+| File              | What                                                                       |
+| ----------------- | -------------------------------------------------------------------------- |
+| `screenshot.png`  | The whole screen at the end of the test, system dialogs included           |
+| `ui.json`         | The native views on screen                                                 |
+| `recording.json`  | `{active, id, url, share}`: `share` opens the recording without signing in |
+| `session-url.txt` | The session in the portal (works while it runs)                            |
+
+The session and recording links are full URLs only when the api's
+`publicURL` is set; otherwise they are paths on the portal.
+
+A recording exists only where the server records sessions
+([Recordings](/concepts/recordings/)); otherwise `recording.json` holds an
+error and the rest still works. The video itself stays in Holtdroid: CI
+keeps the link, and the shared recording is kept past the server's
+retention.
+
+For real test suites in Java, Kotlin or Python, point your existing Appium
+or Selenium client at `$HOLTDROID_URL/wd/hub` with the same
+`holtdroid:options`; see [WebDriver](/tools/webdriver/) for every option,
+markers per test and a JUnit extension that links each failure to the moment
+in the recording.
+
+## Pipelines
+
+<Tabs syncKey="ci">
+<TabItem label="GitHub Actions" icon="github">
+
+```yaml title=".github/workflows/android.yml"
+name: android
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HOLTDROID_URL: ${{ vars.HOLTDROID_URL }}
+      HOLTDROID_TOKEN: ${{ secrets.HOLTDROID_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - run: ./gradlew assembleDebug
+
+      - name: Upload to Holtdroid
+        run: |
+          sh ci/holtdroid-upload.sh app/build/outputs/apk/debug/app-debug.apk \
+            "${{ github.head_ref || github.ref_name }}" \
+            "${{ github.sha }} · run ${{ github.run_number }}"
+
+      - name: Smoke test
+        run: |
+          sh ci/holtdroid-smoke.sh "${{ github.repository }} run ${{ github.run_number }}"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Holtdroid"
+            echo "- [Open on a device]($(cat launch-url.txt))"
+            [ -f recording.json ] && jq -r '"- [Smoke test recording](\(.share // .url))"' recording.json || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment ${{ github.event.pull_request.number }} --body \
+            "Build ready: [open on a device]($(cat launch-url.txt)) · [start right away]($(cat quick-url.txt))"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: holtdroid-smoke
+          path: |
+            screenshot.png
+            ui.json
+            recording.json
+            session-url.txt
+            launch-url.txt
+          if-no-files-found: ignore
+```
+
+Set `HOLTDROID_URL` under **Settings → Secrets and variables → Actions →
+Variables** and `HOLTDROID_TOKEN` under **Secrets**. Pull requests from
+forks don't get secrets, so the Holtdroid steps fail there; guard them with
+`if: github.event.pull_request.head.repo.full_name == github.repository` if
+you take outside contributions.
+
+</TabItem>
+<TabItem label="GitLab CI" icon="gitlab">
+
+```yaml title=".gitlab-ci.yml"
+stages: [build, device]
+
+assemble:
+  stage: build
+  image: eclipse-temurin:21-jdk
+  script:
+    - ./gradlew assembleDebug
+  artifacts:
+    paths: [app/build/outputs/apk/debug/app-debug.apk]
+
+holtdroid:
+  stage: device
+  image: alpine:3
+  needs: [assemble]
+  before_script:
+    - apk add --no-cache curl jq
+  script:
+    - sh ci/holtdroid-upload.sh app/build/outputs/apk/debug/app-debug.apk
+      "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-$CI_COMMIT_REF_NAME}"
+      "$CI_COMMIT_SHORT_SHA · pipeline $CI_PIPELINE_IID"
+    - |
+      if [ -n "${CI_MERGE_REQUEST_IID:-}" ] && [ -n "${GITLAB_API_TOKEN:-}" ]; then
+        curl -sS --fail-with-body -H "PRIVATE-TOKEN: $GITLAB_API_TOKEN" \
+          --data-urlencode "body=Build ready: [open on a device]($(cat launch-url.txt)) · [start right away]($(cat quick-url.txt))" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes" > /dev/null
+      fi
+    - sh ci/holtdroid-smoke.sh "$CI_PROJECT_PATH pipeline $CI_PIPELINE_IID"
+  artifacts:
+    when: always
+    paths: [screenshot.png, ui.json, recording.json, session-url.txt, launch-url.txt]
+    expose_as: holtdroid smoke
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
+Add `HOLTDROID_URL` and `HOLTDROID_TOKEN` (masked) under **Settings → CI/CD
+→ Variables**. The job token can't write merge request comments, so the
+comment needs a project access token with the `api` scope in
+`GITLAB_API_TOKEN`; without it the job skips the comment.
+
+</TabItem>
+</Tabs>
+
+## Troubleshooting
+
+| What you see                               | Why                                                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `401 unauthenticated`                      | The token is missing, expired or revoked                                                         |
+| `403 this access token can't be used here` | The token lacks a scope: `api` for uploads, `webdriver` for `/wd/hub`                            |
+| `413` from the upload                      | The APK is larger than the server's `uploads.maxSize`                                            |
+| `422 … not a valid APK`                    | The path points at something else, e.g. an `.aab` bundle                                         |
+| `session not created … no free slot`       | Every device stayed busy past `webdriver.startTimeout`; raise the CI account's limit or the pool |
+| The smoke step times out                   | Starting a device takes about half a minute plus the queue; keep `--max-time` generous           |
+
+More: [WebDriver errors](/tools/webdriver/#errors),
+[REST API errors](/reference/api/#errors).

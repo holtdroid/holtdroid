@@ -12,7 +12,7 @@ is case-insensitive.
 
 ```sh
 HOLTDROID_SESSIONS__IDLETIMEOUT=45m
-HOLTDROID_AUTH__PROVIDER=none
+HOLTDROID_AUTH__MODE=none
 ```
 
 Logging is configured with flags or environment, not the file:

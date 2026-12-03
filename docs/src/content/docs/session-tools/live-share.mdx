@@ -1,0 +1,114 @@
+---
+title: Live share
+description: Send a /watch/ link that lets anyone open a running session, watch the screen and use the device without signing in, until the session ends or the link expires.
+sidebar:
+  order: 1.6
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components"
+
+A watch link opens a running session in any browser, with no sign-in
+needed. Use one to show a bug to a developer who has no account, to pair on
+a device, or to let an AI agent's user follow what it does.
+
+<Aside type="caution">
+  A watch link gives access, not just a view. Anyone who has the link can use the device: tap, type, change its settings
+  and open the tools. Treat it like a password for the session.
+</Aside>
+
+## Share a session
+
+<Steps>
+
+1. Open the session. You need to own it or be an admin.
+2. Click **Share** in the header. Holtdroid copies the link to your
+   clipboard and shows **Session link copied**.
+3. Send the link. It looks like
+   `https://android.example.com/watch/eyJhbGciOi…`.
+
+</Steps>
+
+The **Share** next to a recording's timer is a different button. It shares
+the [recording](/concepts/recordings/), not the live device.
+
+### From the API
+
+`POST /api/v1/sessions/{provider}/{id}/share` makes a link for a session you
+own (or any session, as an admin):
+
+```sh
+curl -X POST -H "Authorization: Bearer $HOLTDROID_TOKEN" \
+  https://android.example.com/api/v1/sessions/emulator/abc123/share
+```
+
+```json
+{
+  "token": "eyJhbGciOi…",
+  "url": "https://android.example.com/watch/eyJhbGciOi…",
+  "expiresAt": "2026-12-03T18:30:00Z"
+}
+```
+
+`url` is absolute when `publicURL` is set. Without it, `url` is a path
+(`/watch/<token>`). Every call returns a new token.
+
+The [MCP server](/tools/mcp/) adds the same link as `watchUrl` to the result
+of `sessions.launch` and `sessions.status`.
+
+## What the viewer gets
+
+The link opens the normal session page with a **Shared** badge:
+
+- the live screen, the toolbar and the keyboard;
+- the Device panel: network and VPN location, GPS, battery, language, time,
+  clipboard, display, the stream settings, and test signals or their own
+  microphone and camera;
+- the tool tabs: DevTools, Inspector, MITM, DNS, Routes, WebSockets and
+  Cache. Logcat, Files and Deep link need ADB. Viewers only get ADB when
+  `adb.browser` is on and `adb.ownerOnly` is off. Viewers never get the
+  Terminal, Scripts or Pixel perfect;
+- **Copy link**, plus **Open in portal** when the viewer is signed in.
+
+The owner's account stays out of reach. A viewer can't stop or extend the
+session, record it, switch the app's version, save or restore app data,
+reach SSH tunnels, or play files from anyone's media library.
+
+A viewer who is signed in sees the page inside the portal. Anyone else gets
+the page on its own. In a window narrower than 960 px, the page shows only
+the phone, with a **Widen window to see all tools** hint.
+
+While a viewer uses the device, the session counts as active, so it doesn't
+stop for being idle. It still stops at its maximum lifetime.
+
+## Expiry and revocation
+
+A watch link is a signed token for one session. The server stores nothing
+about it.
+
+| The link stops working when…   | What the viewer sees             |
+| ------------------------------ | -------------------------------- |
+| the session stops or is reaped | **Session ended or unavailable** |
+| the link expires               | **Session ended or unavailable** |
+| `auth.sessionKey` changes      | **Session ended or unavailable** |
+
+- **Expiry.** A link expires at the session's maximum lifetime, as it stood
+  when the link was made, and lasts at least five minutes. If you
+  **Extend** the session later, make a new link.
+- **No single revoke.** There is no way to cancel one link. To cut off a
+  leaked link, stop the session. Changing `auth.sessionKey` also invalidates
+  every watch link at once, but it signs everybody out too.
+
+## Security
+
+- Watch tokens are signed with a key derived from `auth.sessionKey`. Set
+  that key (see [Authentication](/configuration/authentication/)). Without
+  it, the api uses a random key, so every restart breaks all links and each
+  replica rejects links made by the others.
+- The link works in every [sign-in mode](/configuration/authentication/),
+  including `oidc`, `users` and `header`. A forward-auth proxy that guards
+  the whole host also guards `/watch/`. Viewers then have to get past it.
+- Changing the VPN location and pushing a clipboard through a watch link are
+  recorded in the [audit log](/operations/monitoring/#audit-log) like any
+  other session's.
+- Send links over a private channel. Anyone who gets one can type into the
+  app as you would, including into logged-in accounts on the device.

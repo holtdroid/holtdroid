@@ -1,0 +1,226 @@
+---
+title: Upgrading
+description: Move a Docker Compose or Helm installation of Holtdroid to a newer build, pin versions, refresh the Android and session images, and know what a rollback can and can't undo.
+sidebar:
+  order: 7
+---
+
+import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Holtdroid is developed in the open and moves fast. Upgrading is usually "pull the new images and restart", but read
+this page once so you know which images move, what the database does and why you take a backup first.
+
+## Which tag to run
+
+Every image is published under several tags:
+
+| Tag             | Example                                     | Moves when                               |
+| --------------- | ------------------------------------------- | ---------------------------------------- |
+| `main`          | `ghcr.io/holtdroid/holtdroid:main`          | Every commit to `main`                   |
+| full commit SHA | `ghcr.io/holtdroid/holtdroid:<40-char sha>` | Never: one image per commit              |
+| release `X.Y.Z` | `ghcr.io/holtdroid/holtdroid:1.0.0`         | Never                                    |
+| release `X.Y`   | `ghcr.io/holtdroid/holtdroid:1.0`           | Each patch release of that minor version |
+| `latest`        | `ghcr.io/holtdroid/holtdroid:latest`        | Each stable release tag                  |
+
+The same tags exist for `holtdroid-session` (the device agent) and `holtdroid-physical` (the phone provider). The
+Android images, `ghcr.io/holtdroid/holtdroid-redroid`, come from their own repository and are tagged by Android version
+(`15`, …), so those tags move whenever that repository publishes.
+
+`compose.yaml` uses `main`. Pin a commit SHA or a release when you want a setup that only changes when you decide;
+[GitHub releases](https://github.com/holtdroid/holtdroid/releases) list the release tags.
+
+<Aside type="caution" title="Compatibility is best effort">
+  Holtdroid is in active development. Config keys, HTTP APIs, the contracts between services and the database schema may
+  still change between versions. The project tries not to break existing setups (stored data is upgraded with
+  migrations, not dropped), but there are no long deprecation periods. Before a big jump, read the
+  [Configuration](/configuration/overview/) pages for the keys you use.
+</Aside>
+
+## What happens on upgrade
+
+- **The database is migrated on start.** With `database.type: sqlite` the api applies any new schema migrations to
+  `holtdroid.db` before it serves requests. Migrations only go forward.
+- **Running devices survive.** Sessions live in the provider (container labels on Docker, Pod labels and annotations
+  on Kubernetes), so restarting the api or the provider finds them again.
+- **Sign-ins survive** as long as `auth.sessionKey` stays the same.
+- **The launch queue doesn't.** People waiting for a free device lose their place when the api restarts.
+
+## Back up first
+
+A newer api may migrate the database to a schema an older api can't use. Copy the data before every upgrade; see
+[Backup and restore](/operations/backup/). That copy is your rollback.
+
+## Docker Compose
+
+<Steps>
+
+1. **Back up** the data volumes ([how](/operations/backup/#docker-compose)).
+
+2. **Check what changed in `compose.yaml`** upstream. New features sometimes come with new services or config keys:
+
+   ```sh
+   cd ~/holtdroid
+   curl -fsSL https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml | diff compose.yaml -
+   ```
+
+   Carry over what you want, keeping your own edits (`publicURL`, sign-in, slots, sources).
+
+3. **Pull and restart** the Compose services:
+
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. **Refresh the device images.** `provider-docker` starts devices from images it pulls itself, with
+   `imagePullPolicy: IfNotPresent` by default, so `docker compose pull` doesn't touch them and a moved tag isn't noticed. Pull
+   them by hand (one line per Android version in `redroid.images`):
+
+   ```sh
+   docker pull ghcr.io/holtdroid/holtdroid-session:main
+   docker pull ghcr.io/holtdroid/holtdroid-redroid:15
+   ```
+
+   New devices use the new images; devices already running keep theirs until they stop.
+
+5. **Check the version** the api reports and its log:
+
+   ```sh
+   docker compose exec api holtdroid --version
+   docker compose logs --tail=50 api
+   ```
+
+6. **Free the space** the old images took:
+
+   ```sh
+   docker image prune
+   ```
+
+</Steps>
+
+### Pinning a version
+
+Replace `main` in all three places: the `api` and `provider-docker` images, and the session image in the
+`provider-docker-config` block. Keep the api and the session image on the same build.
+
+```yaml title="compose.yaml" del={2,6,11} ins={3,7,12}
+api:
+  image: ghcr.io/holtdroid/holtdroid:main
+  image: ghcr.io/holtdroid/holtdroid:1.0.0
+# …
+provider-docker:
+  image: ghcr.io/holtdroid/holtdroid:main
+  image: ghcr.io/holtdroid/holtdroid:1.0.0
+# …
+provider-docker-config:
+  content: |
+    image: ghcr.io/holtdroid/holtdroid-session:main
+    image: ghcr.io/holtdroid/holtdroid-session:1.0.0
+```
+
+Use a full commit SHA instead of `1.0.0` to pin a build from `main`. The sync images
+(`ghcr.io/holtdroid/holtdroid-sync`) are versioned separately and can stay on `main`.
+
+To pick up moved tags automatically instead, set `imagePullPolicy: Always` in `provider-docker-config`: every launch
+then checks the registry, which slows launches a little.
+
+### The Lima VM on macOS
+
+The VM keeps running the template it was created from. Updates inside it are ordinary Ubuntu updates:
+
+```sh
+brew upgrade lima
+limactl shell holtdroid sudo apt-get update
+limactl shell holtdroid sudo apt-get -y upgrade
+limactl stop holtdroid && limactl start holtdroid
+```
+
+The template's provisioning script runs again when the VM starts and installs `linux-modules-extra` for the running
+kernel if `binder_linux` is missing, so a kernel update doesn't lose binder.
+
+To move to a newer [template](https://github.com/holtdroid/holtdroid/blob/main/deploy/docker/lima-holtdroid.yaml)
+(new CPU, memory or disk defaults, new kernel modules), recreate the VM. Its disk holds the Docker volumes, so
+[back them up](/operations/backup/#docker-compose) first and restore them afterwards:
+
+```sh
+limactl delete --force holtdroid
+limactl start --yes --name=holtdroid \
+  https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/lima-holtdroid.yaml
+```
+
+## Helm
+
+<Steps>
+
+1. **Back up** the api's volume or the database replica ([how](/operations/backup/#kubernetes)).
+
+2. **Upgrade the release** to a chart version:
+
+   ```sh
+   helm upgrade holtdroid oci://ghcr.io/holtdroid/charts/holtdroid -n holtdroid -f values.yaml --version 1.0.0
+   ```
+
+   The chart's `image.tag` defaults to its `appVersion`, and the session image follows `image.tag` unless you set
+   `providers.emulator.session.image.tag`. Charts are published for release tags only; to run a commit from `main`, install
+   from a git checkout and set the tag to that commit:
+
+   ```sh
+   git -C holtdroid pull
+   helm upgrade holtdroid holtdroid/deploy/helm/holtdroid -n holtdroid -f values.yaml \
+     --set image.tag="$(git -C holtdroid rev-parse HEAD)"
+   ```
+
+3. **Watch the rollout:**
+
+   ```sh
+   kubectl -n holtdroid rollout status deploy/holtdroid-api
+   kubectl -n holtdroid logs deploy/holtdroid-api --tail=50
+   ```
+
+</Steps>
+
+With `database.type: sqlite` the api runs as one replica on a `ReadWriteOnce` volume, so the old pod stops before the
+new one starts: expect a few seconds without the portal. Running devices are not restarted by an api upgrade.
+
+### Android and session images on Kubernetes
+
+The pre-pull DaemonSet keeps the session and redroid images on every session node, so the first launch after an
+upgrade doesn't wait for a download. With a moving tag (such as `main`) and `providers.emulator.session.image.pullPolicy: Always`,
+`providers.emulator.prepull.refresh` (on by default) makes the provider
+notice moved tags (including new `holtdroid-redroid` builds) within `providers.emulator.prepull.refresh.interval` (`5m`) and roll them out to the
+nodes in the background. The details are in [Emulator provider](/configuration/emulator/#helm-chart).
+
+### Argo CD
+
+An Application that tracks `main` and uses `$ARGOCD_APP_REVISION` as `image.tag` upgrades on every commit; see
+[Tracking `main` with Argo CD](/start/installation/#tracking-main-with-argo-cd). Point `targetRevision` at a release tag
+instead (`v1.0.0`) to upgrade only when you change it.
+
+## Rolling back
+
+Rolling the images back is easy; rolling the database back is not.
+
+- **No new migrations in between:** go back to the previous tag (`helm rollback holtdroid -n holtdroid`, or the old tag
+  in `compose.yaml` and `docker compose up -d`).
+- **The newer version migrated the database:** running an older api on a newer schema isn't supported. Stop the api,
+  restore the backup you took before the upgrade, then start the older version. Changes made since the upgrade
+  (new users, passkeys, saved DNS sets) are lost.
+
+With `database.type: memory` there is nothing to roll back: the database starts empty on every restart anyway.
+
+## Other components
+
+- **Sync jobs** ([holtdroid-sync](https://github.com/holtdroid/holtdroid-sync)) have their own image and chart. With
+  Compose, `docker compose pull` updates them with the rest. On Kubernetes upgrade their releases the same way as at
+  install, with a new `image.tag`.
+- **The phone provider** container: pull and recreate it, keeping its state volume so phones don't ask to allow USB
+  debugging again:
+
+  ```sh
+  docker pull ghcr.io/holtdroid/holtdroid-physical:main
+  docker rm -f phones
+  # then the same docker run command as before
+  ```
+
+- **The `holtdroid` client** on users' computers checks the portal for a newer build on every start and offers to
+  update; see [Connect your computer](/concepts/ssh/).

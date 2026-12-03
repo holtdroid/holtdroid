@@ -1,0 +1,135 @@
+---
+title: Test deep links and notification taps
+description: Open custom-scheme and https links, start activities with intent extras the way a push notification would, and know when a real phone with Play services is needed.
+sidebar:
+  order: 8
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+A marketing email links to `https://shop.example.com/product/42`, a push notification should open the order screen,
+and a QR code carries `myapp://promo?code=SPRING`. Each of them is a way into the app that skips the home screen, and
+each breaks quietly: the wrong screen, a crash on a missing parameter, a login wall that forgets where you were going.
+This recipe goes through all of them on a virtual device.
+
+## What you need
+
+- A session with your app. The tools below use the device's ADB, which the session page opens by itself; by default
+  only the session's owner and admins get it ([ADB tools](/concepts/adb/#configuration)).
+- The links and the intents to test: ask the developers for the schemes, hosts and activity names, or read them from
+  the app's manifest.
+
+## Open a deep link
+
+<Steps>
+
+1. Open the **Deep link** tab next to DevTools.
+2. Type the link, for example `myapp://promo?code=SPRING` or `https://shop.example.com/product/42`, and press
+   **Open**. The tab shows the output of `am start`, which names the activity that took the link.
+3. Tick **Only in this app** to send the link to your app directly. Leave it off to see what a tap in another app
+   would do: Android picks the app itself, and may offer a chooser or open the browser.
+4. Check the screen, then try the same link with the app closed (**Force stop** in the App row of the Device panel)
+   and after **Clear data**, when the user isn't signed in yet.
+
+</Steps>
+
+Links you opened stay in the tab's history in your browser, so the next round is one click per link.
+
+<Aside type="tip">
+  An `https` link that opens the browser without **Only in this app** but your app with it means Android hasn't verified
+  the app's domain (App Links). That is a configuration bug worth a ticket of its own.
+</Aside>
+
+## Test what a notification tap does
+
+Virtual devices have no Google Play services, so the app can't get a Firebase Cloud Messaging token there and real
+pushes never arrive. What a push does on a tap is still testable: a notification only starts an activity with a
+deep link or a few extras, and you can start the same activity yourself.
+
+<Steps>
+
+1. **Grant the permission.** On Android 13 and newer an app needs the notifications permission to show anything. In
+   the **App** row of the Device panel, click the notifications permission to grant it; click again to test the
+   refused case.
+2. **Connect your computer** with the `holtdroid` client, so `adb` on your machine reaches the device; see
+   [Connect your computer](/guides/developers/connect-computer/). The Computers page shows the device's port. This
+   needs the server's SSH gateway; without a **Computers** button in the dock, ask whoever runs Holtdroid.
+3. **Start the activity the notification would start**, with the extras your push payload carries:
+
+   ```sh
+   adb -s 127.0.0.1:15555 shell am start -W \
+     -n com.example.app/.MainActivity \
+     --es screen order --es orderId 1042
+   ```
+
+   Or with the deep link the notification opens:
+
+   ```sh
+   adb -s 127.0.0.1:15555 shell am start -W -a android.intent.action.VIEW \
+     -d "myapp://orders/1042" com.example.app
+   ```
+
+4. **Repeat in every app state:** in the foreground, in the background (**Home** first) and killed (**Force stop**
+   first). Apps often handle the three in different code paths.
+
+</Steps>
+
+`am` runs under the default shell policy of virtual devices; other shell commands may be refused there
+([ADB tools](/concepts/adb/#configuration)). Logcat shows the intent Android delivered and any crash it caused; see
+[The app crashed: find out why](/guides/app/crash/).
+
+## Automate it
+
+A [JS automation](/concepts/frida-scripts/#js-automations-and-watchers) can open a link at every start, for example
+to land on the screen under test right after an auto-login:
+
+```js title="open-order.js"
+function onStart({ app, ui, params }) {
+  ui.wait({ text: "Home", timeoutMs: 15000 })
+  app.open("myapp://orders/" + params.ORDER_ID)
+}
+```
+
+Save it in **Scripts** in the dock as a **JS automation** with an `ORDER_ID` parameter, and tick it in the launch
+dialog.
+
+## When you need a real phone
+
+Receiving a real push (the FCM token, delivery, the notification as Android draws it, a tap from the shade) needs Google
+Play services, so it needs a [real phone](/configuration/phones/) connected to Holtdroid over USB. On phones the
+default `adb.shell: allowlist` still allows `am`, so the commands above work there too, and the Deep link tab works the
+same way.
+
+## Tips
+
+- Deep links with query parameters: try them with a parameter missing, empty and URL-encoded. A crash on
+  `?id=` is a common find.
+- Record the session while you go through the links and pin a marker on each failure; the developer gets the screen,
+  logcat and the moment in one link ([Record a session and share it](/guides/recordings/record-share/)).
+- The session's [VPN location](/guides/conditions/vpn/) and **Language** row matter for links that redirect by
+  country or locale.
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="Deep links, permissions and a clean slate"
+    description="The App row and the Deep link tab, step by step."
+    href="/guides/app/app-actions/"
+  />
+  <LinkCard
+    title="ADB tools"
+    description="What the session page runs over ADB, and the shell policy."
+    href="/concepts/adb/"
+  />
+  <LinkCard
+    title="Phone provider"
+    description="Real phones over USB, with Play services."
+    href="/configuration/phones/"
+  />
+  <LinkCard
+    title="Connecting your computer"
+    description="adb and published ports on your machine."
+    href="/concepts/ssh/"
+  />
+</CardGrid>

@@ -1,0 +1,115 @@
+---
+title: Review a screen against the design
+description: A designer checks a build against its Figma frame with the Pixel perfect overlay, on the screen sizes and densities that matter, and hands back one annotated picture or a recording link.
+sidebar:
+  order: 9
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+The build is ready and the designer wants to know whether it matches the mockup: spacing, colours, the button that
+"looks a bit low". Instead of comparing two screenshots side by side, lay the Figma frame over a live picture of the
+device, let the **Difference** blend show what is off, and send the developer one picture with every problem
+numbered and measured.
+
+## What you need
+
+- An account on the portal and the build on the Apps page. Nothing to install.
+- The Figma frame of the screen, ideally for the same width in dp as the device you test on.
+
+## Pick a screen that matches the frame
+
+Mockups are drawn in dp, devices are measured in pixels: dp = px × 160 / density. Choose the screen in the launch
+dialog whose dp width matches the frame:
+
+| Frame width | Built-in screen            | Pixels and density   |
+| ----------- | -------------------------- | -------------------- |
+| 360 dp      | **Classic 16:9** (default) | 1080×1920 at 480 dpi |
+| 360 dp      | **Compact 18:9**           | 720×1440 at 320 dpi  |
+| 411 dp      | **FHD+ 20:9** and others   | 1080×2400 at 420 dpi |
+| 800 dp      | **Tablet**                 | 1200×1920 at 240 dpi |
+
+**All devices** in the launch dialog adds nearly sixty real phones and tablets with their sizes in px and dp and
+their cutouts; search by model. The operator may offer other screens; see
+[Screens and Android versions](/configuration/emulator/#screens-and-android-versions).
+
+## Compare
+
+<Steps>
+
+1. **Launch the build** on the chosen screen and go to the screen under review.
+2. **Open the Pixel perfect tab** next to DevTools. It takes a lossless picture of the device about once a second.
+3. **Add the mockup.** In Figma, select the frame and use **Copy as → Copy as SVG**, then paste it into the tab with
+   ⌘V / Ctrl+V. SVG stays sharp at any size; if a frame can't be SVG, export a PNG at 3× and drop the file on the tab.
+4. **Check the padding.** The reference is fitted between the status and navigation bars, drawn as hatched bands. A
+   mockup that already contains a status bar sits too low: set the top padding to 0.
+5. **Switch the blend to Difference.** Everything that matches turns black; what still glows is off.
+6. **Pause** with the **Live** button to keep the current picture still, for a toast or an animation.
+7. **Measure.** Press <kbd>R</kbd> and drag the ruler across a gap: it shows pixels, and dp when the density is known.
+   The loupe shows the colour of the pixel under the pointer, for a shade that is almost right.
+8. **Mark each problem.** Drag over the picture to draw a numbered area and write what is wrong next to it.
+9. **Export.** **Export** downloads one JPEG with the device, the reference, the difference, the overlay at several
+   opacities and every marked area magnified with its note. Attach it to the ticket.
+
+</Steps>
+
+<Aside type="tip">
+  Mockups taller than the screen (a whole scrolling page) fit better with **Width**, which fills the width from the top
+  instead of fitting the whole frame.
+</Aside>
+
+## Check other sizes and settings
+
+A screen that matches at 360 dp may break at 411 dp or with a larger font. Without relaunching:
+
+- **Display** row of the Device panel: **Font size** and **Display size** (Small, Default, Large, Larger) change what
+  users change in Android's settings; **Dark theme** checks the dark variant of the mockup.
+- **Language** row: long German or Finnish words in buttons.
+- Rotate the device from the stage toolbar for landscape layouts.
+
+For another width, launch a second session on another screen and keep both open. References belong to you, not to
+the session, so the same mockup is ready in every session; the current app's references come first, and the
+**Pixel perfect** page in the dock lists all of them.
+
+## Hand it over
+
+- **Save to recording** keeps the comparison in the session's recording at that moment, with the marks. Share the
+  recording, and the developer opens the comparison on its **Pixel perfect** tab, without an account if you send a
+  share link; see [Record a session and share it](/guides/recordings/record-share/).
+- **Screenshot** in the stage toolbar downloads a PNG of the screen for a quick message; the Pixel perfect export is
+  the one to use when pixels matter.
+- To review together in a call, send a read-only live view of the session: see
+  [Live share](/session-tools/live-share/).
+
+## Good to know
+
+- Nothing is drawn over the device itself: the app keeps working while you compare.
+- References are kept for 30 days after you last compared with them, within a quota of 1 GiB per person by default
+  (`pixelPerfect.maxAge`, `pixelPerfect.quota`).
+- Screens are approximations of real phones, good for layout and cutouts; colours depend on the real panel. For a
+  final check on hardware, use a [real phone](/configuration/phones/) if your portal has one.
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="Pixel perfect"
+    description="Every control, the export and the settings."
+    href="/session-tools/pixel-perfect/"
+  />
+  <LinkCard
+    title="Compare the screen with the design mockup"
+    description="The interactive guide."
+    href="/guides/design/pixel-perfect/"
+  />
+  <LinkCard
+    title="Language, time, theme and battery"
+    description="Device settings in the Device panel."
+    href="/guides/conditions/device-settings/"
+  />
+  <LinkCard
+    title="Reproduce a customer's bug report"
+    description="Match a user's exact device."
+    href="/use-cases/customer-report/"
+  />
+</CardGrid>

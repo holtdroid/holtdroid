@@ -1,0 +1,110 @@
+---
+title: Verify analytics events
+description: Check that each tap sends the right tracking request with the right fields, using the MITM request list, DevTools for WebViews and a recording as evidence for the ticket.
+sidebar:
+  order: 7
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+A product manager asks whether `add_to_cart` is really sent with the price and the currency, and only once. The
+answer is in the requests the app sends to its analytics service. Holtdroid shows them for the native code and the
+WebViews alike, decrypted, and keeps them in the session's recording so the answer is a link instead of a
+screenshot of a log.
+
+## What you need
+
+- A session with the **MITM** tab and **Decrypt HTTPS** on (the launch dialog's default). The tab needs
+  [VPN locations](/concepts/vpn/) on the server; see [MITM](/session-tools/mitm/#when-the-tab-is-there).
+- The list of events you expect and the analytics host the app sends them to, for example
+  `events.analytics.example.com`. If you don't know the host, the [DNS](/session-tools/dns/) tab lists every name the
+  app looks up.
+- Recording on, if you want evidence: see [Recordings](/concepts/recordings/#recording-a-session).
+
+## Check the events
+
+<Steps>
+
+1. **Launch the app** and open the **MITM** tab, view **Requests**.
+2. **Filter by the analytics host** (type it into the URL filter). Leave the filter on while you work: only tracking
+   requests stay in the list.
+3. **Do one action at a time.** Tap **Add to cart**, then look at the newest row. With a recording running, click
+   the recording's clock in the header first: it pins a marker at that moment, so the event is easy to find later.
+4. **Open the request.** **Payload** shows the body the app sent, **Pretty** lays out minified JSON one field a line,
+   **Headers** the user agent and any API key header. Check the event name, its properties and the user or device id.
+5. **Count.** One tap should be one event. Two rows for one tap is a duplicate; no row may mean the SDK batches
+   events and sends them later. Wait for the batch, or send the app to the background with **Home**, which makes many
+   SDKs flush.
+6. **Copy what you found.** **cURL** or **fetch** on a request copies it to replay against a debug endpoint; **HAR**
+   in the tab's toolbar downloads every kept request with its body.
+
+</Steps>
+
+<Aside type="note">
+  The proxy keeps the last 2000 requests and up to 64 MB of bodies, and doesn't keep a body over 1 MB. Events sent over
+  a socket show in the **WebSockets** view instead of **Requests**.
+</Aside>
+
+## Events from a WebView
+
+Pages inside the app's WebView send their tags (a tag manager, a pixel) through the same proxy, so they are in
+**Requests** too. The **DevTools** tab adds what a proxy can't know: the page and the script that started each
+request, and requests that never reached the network. Open DevTools, select its **Network** panel and filter by the
+analytics host; the **Console** shows a tag manager's own debug output. See [DevTools](/concepts/devtools/).
+
+## Keep the evidence
+
+<Steps>
+
+1. **Open the recording.** Pick it under **Recordings** in the dock, or use **…** next to the clock in the session header.
+2. **Jump to your marker.** The **Network** tab lists the requests up to the playhead; pick **Device traffic** in its
+   menu to see the proxy's requests for the whole device, and click the tracking request for its **Payload**.
+3. **Share it.** **Share** in the player's header copies a link that opens the recording at that moment, without
+   signing in. Paste it into the ticket next to the expected payload.
+
+</Steps>
+
+A shared recording carries the requests' bodies, tokens included: share it with people who may see them. Share links
+can be turned off on the server; then download the `.holtdroid` file with **Export**. See
+[Sharing](/concepts/recordings/#sharing).
+
+## Test the app without analytics
+
+Tracking must never block the app. Two quick checks:
+
+- **The service is unreachable.** On the **DNS** tab, rewrite the analytics domain to **Doesn't exist**. The app
+  should open and work as usual.
+- **The service is slow or failing.** Add a traffic rule on the **Scripts** tab → **Traffic rules**: **Delay** the
+  analytics host by `10000` ms, or **Block** it with status `503`. Screens must not wait for it.
+
+[Test error, empty and slow states](/use-cases/mock-backend/) has more rules.
+
+## Check events in every country
+
+Consent banners and events often differ by country. Switch the session's [VPN location](/guides/conditions/vpn/)
+during the session and repeat the flow: the IP address the analytics service sees changes with it. The **Language**
+row of the Device panel changes the locale the SDK reports.
+
+## Tips
+
+- Clear the app's data (**Clear data** in the App row) to test first-launch events such as `first_open` or an
+  install attribution request again.
+- An AI agent connected over [MCP](/tools/mcp/) can read the same request list and compare it with your spec;
+  see [Let an AI agent drive devices](/use-cases/ai-agent/).
+
+## Related
+
+<CardGrid>
+  <LinkCard title="MITM" description="Requests, the session CA, HAR and limits." href="/session-tools/mitm/" />
+  <LinkCard title="Recordings" description="The player, markers and share links." href="/concepts/recordings/" />
+  <LinkCard
+    title="Record a session and share it"
+    description="The step-by-step guide."
+    href="/guides/recordings/record-share/"
+  />
+  <LinkCard
+    title="Test error, empty and slow states"
+    description="Change the backend's answers."
+    href="/use-cases/mock-backend/"
+  />
+</CardGrid>

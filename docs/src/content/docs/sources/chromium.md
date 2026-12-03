@@ -17,10 +17,14 @@ them into a folder or S3 prefix. It takes a release only when all four APKs
 are uploaded, and shows the date Google released that version to Android,
 not the date the build was published.
 
-```yaml
+```yaml title="chromium-builds-sync.yaml"
 job: chromium-builds
 existingSecret: holtdroid-chromium-builds-sync # S3_ACCESS_KEY, S3_SECRET_KEY
 config:
+  maxAge: 4380h # releases of the last six months; 0 keeps all
+  stableOnly: true # skip Beta releases
+  newestPerMilestone: true # one build per milestone, the newest
+  arches: [x86_64] # or [arm64]; the default is both
   target:
     type: s3
     s3:
@@ -33,7 +37,18 @@ config:
 
 Then list `chromium-builds/browser` as a read-only source and
 `chromium-builds/webview` as `webview.storage`, as in
-[Installation](/start/installation/). All releases take about 55 GB.
+[Kubernetes (Helm)](/start/installation/). The Docker Compose setup does the same
+on a local volume, with the window and architectures in `.env`
+([Get started](/start/get-started/)).
+
+| Settings                                                | Size  |
+| ------------------------------------------------------- | ----- |
+| six months, Stable, one per milestone, one arch         | ~7 GB |
+| six months, Stable, one per milestone, both arches      | 13 GB |
+| every milestone, Stable, one per milestone, both arches | 62 GB |
+| everything (no filters)                                 | 76 GB |
+
+Sizes are from December 2026.
 
 Without a job in the cluster, run one pass from any computer with Docker,
 with the `config:` part above in `config.yaml` and the S3 keys in the

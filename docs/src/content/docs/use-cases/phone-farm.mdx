@@ -1,0 +1,189 @@
+---
+title: A phone farm in the office
+description: Plug real Android phones into one machine over USB and offer each as a session slot next to virtual devices, with an inventory, maintenance holds and optional root.
+sidebar:
+  order: 12
+---
+
+import { Aside, CardGrid, LinkCard, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+**Who:** a team that already has a drawer of test phones, and an operator who looks after them.
+
+**The problem:** the phones sit on someone's desk. Remote testers can't use them, nobody knows which one is free,
+and each comes back with a stranger's account, half-installed builds and a PIN nobody remembers.
+
+`provider-physical` turns the phones plugged into one host into session slots: one phone, one slot. Users launch
+them from the same portal as virtual devices, get the screen, ADB and DevTools in the browser, and the phone is
+cleaned before and after every session.
+
+## What you need
+
+- A Linux host with free USB ports. A **powered** USB hub keeps several phones charged; each phone stays plugged in
+  all the time.
+- Android phones with **Developer options** and **USB debugging** on. No SIM card (see the caution below).
+- The `ghcr.io/holtdroid/holtdroid-physical` image (linux/amd64), which carries `adb`, the scrcpy server, sing-box and
+  the Holtdroid Tunnel app. Only one adb server may run on the host.
+- A running portal that can reach the host.
+
+## Steps
+
+<Steps>
+
+1. **Prepare each phone.** Plug it in, accept the host's key on the phone (tick _Always allow_), turn on
+   **Stay awake** in Developer options and remove the lock screen PIN. Set it up the way every session should see it:
+   the first time the provider sees a phone free it records that state as the **baseline** it cleans back to.
+
+2. **Note the serials:**
+
+   ```sh
+   adb devices
+   ```
+
+3. **Write the inventory and run the provider.**
+
+</Steps>
+
+<Tabs syncKey="deploy">
+<TabItem label="Docker" icon="seti:docker">
+
+```yaml title="physical.yaml"
+listen: ":8080"
+tunnelListen: ":8081"
+publicURL: http://phones.office.example:8080
+tunnelURL: http://phones.office.example:8081
+adb:
+  shell: allowlist
+stateFile: /var/lib/holtdroid/physical.json
+phones:
+  - serial: R92X632WPYV
+    label: Galaxy A05
+  - serial: 1A2B3C4D5E6F
+    label: Pixel 7
+```
+
+```sh
+docker run -d --name phones --restart unless-stopped --network host \
+  --device /dev/bus/usb --group-add "$(getent group adbusers | cut -d: -f3)" \
+  -v phones:/var/lib/holtdroid -v "$PWD/physical.yaml:/etc/holtdroid/physical.yaml:ro" \
+  ghcr.io/holtdroid/holtdroid-physical:main provider-physical -c /etc/holtdroid/physical.yaml
+```
+
+The container needs the host network (adb learns about reconnected phones from hotplug events) and a group that
+may open the USB devices, here `adbusers` from a udev rule; or run it as root. Keep the `phones` volume: it holds
+adb's key, and a new key makes every phone ask to allow USB debugging again.
+
+Then add it to the api's `providers`, **before** the others so **Any** takes a free phone first:
+
+```yaml title="compose.yaml" ins={2,3}
+providers:
+  - name: phones
+    url: http://phones.office.example:8080
+  - name: docker
+    url: http://provider-docker:8080
+```
+
+</TabItem>
+<TabItem label="Kubernetes" icon="seti:yml">
+
+Plug the phones into one node and enable the provider in the chart. The api gets it as a provider, ahead of the
+emulators:
+
+```yaml title="values.yaml"
+providers:
+  physical:
+    enabled: true
+    name: phones
+    nodeName: office-node-1
+    phones:
+      - { serial: R92X632WPYV, label: Galaxy A05 }
+      - { serial: 1A2B3C4D5E6F, label: Pixel 7 }
+    config:
+      adb: { shell: allowlist }
+```
+
+The pod runs on the node's host network, privileged, with `/dev/bus/usb` and `stateDir`
+(`/var/lib/holtdroid-physical`) from the node.
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+4. **Firewall the ports.** `listen` and `tunnelListen` (18580 and 18581 in the chart) are open on the host's
+   interfaces with no authentication of their own. Allow only the api and the ssh-gateway to reach them.
+
+5. **Check the inventory.** Admins open **Inventory** in the dock: each phone is a tile with its model, Android
+   version, battery, temperatures and what sessions on it get (root, DevTools, ADB, shell, app data). A phone adb
+   doesn't list as `device` (unplugged, unauthorized, booting) shows as offline in the launch dialog.
+
+6. **Launch one.** In the launch dialog pick **Physical phone**, then a phone or **Any available phone**.
+
+</Steps>
+
+## Looking after the phones
+
+- **Hold a phone** on the Inventory page (**Hold for maintenance**) before you swap a cable or update it. A running
+  session finishes; no new one starts on it.
+- **Cleaning** runs before and after every session: new packages uninstalled, app data and shared storage wiped,
+  settings put back to the baseline, Wi-Fi networks forgotten when VPN locations are set. Then the phone is parked
+  with the screen off ([Cleaning a phone](/configuration/phones/#cleaning-a-phone)).
+- **To record a new baseline**, stop the provider and remove the phone from `baselines` in the state file.
+- **Settings, stores and account apps are suspended** so sessions can't open them (`phone.suspend`). To use Settings
+  yourself: `adb shell pm unsuspend com.android.settings`; the next cleanup suspends it again.
+- **Batteries:** `phone.protectBattery` (on by default) turns on Samsung's charging limit, so phones can stay plugged
+  in for months.
+- **Device owner:** make Holtdroid Tunnel the phone's device owner to block accounts, factory reset, the power menu
+  and new Wi-Fi networks, and run sessions in a soft kiosk ([Device owner](/configuration/phones/#device-owner)).
+
+## What users get without root
+
+Screen, audio, keyboard and clipboard, installs and other builds, logcat and ADB through a filtering proxy, and VPN
+locations over the USB cable through Holtdroid Tunnel. DevTools work only for **debuggable** builds, app data saves
+aren't available, and fake GPS, battery level and network emulation are emulator-only
+([What works without root](/configuration/phones/#what-works-without-root)).
+
+## Root is optional
+
+A Magisk-rooted phone marked `root: true` adds Frida, so **release builds get DevTools**, plus app data saves, the
+system language and clock, battery simulation, and GPS and time zone that follow the VPN location when each
+location has a `geo` and a `timezone`:
+
+```yaml title="physical.yaml" ins={3}
+phones:
+  - serial: R92X632WPYV
+    root: true
+```
+
+Root mode still grants `su` to the shell uid, so keep `adb.shell: allowlist` (the default) and give root phones only
+to people you trust. [Rooting a phone](/configuration/rooting/) records what rooting cost on one device.
+
+<Aside type="caution">
+  Android lets nothing block emergency calls, not even a device owner. The only real guarantee that a session can't dial
+  112 or 911 is a phone with **no SIM and no usable cellular signal**. Run farm phones that way.
+</Aside>
+
+## Tips
+
+- **One host per USB tree.** The provider runs next to its adb server; for more phones than one host takes, run a
+  second provider on another host, with its own name, and add it to `providers`.
+- **WebView versions on phones:** only Google WebView builds for ARM, newer than the phone's own
+  ([On phones](/concepts/webview-versions/#on-phones)).
+- **Phones are early stage:** a deeper cleanup check and power cycling through the USB hub are still missing
+  ([What is still missing](/configuration/phones/#what-is-still-missing)).
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="Phone provider"
+    href="/configuration/phones/"
+    description="Every key, ADB on phones, VPN, sound and root mode."
+  />
+  <LinkCard title="Rooting a phone" href="/configuration/rooting/" description="What rooting takes and costs." />
+  <LinkCard
+    title="A server for the team"
+    href="/use-cases/team-server/"
+    description="Sign-in, limits and devices for a whole team."
+  />
+  <LinkCard title="Troubleshooting" href="/operations/troubleshooting/" description="When a device doesn't start." />
+</CardGrid>

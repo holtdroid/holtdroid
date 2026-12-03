@@ -44,8 +44,12 @@ Implemented and covered by unit/contract tests:
   Engine API v1.44 over plain `net/http` (Unix socket or TCP), tested against
   an `httptest` fake Engine + contract round-trip test.
 - `holtdroid provider-docker`, `deploy/docker/compose.yaml` (local volumes,
-  `auth.mode: none`, preconfigured Chromium + Holtdroid WebView sync) and
-  public docs (`start/docker.mdx` in EN/RU/UK, `configuration/docker.md`).
+  `auth.mode: none`, Holtdroid WebView through `holtdroid-github-sync` and
+  the Stable Chromium builds of the last six months, one per milestone,
+  through `holtdroid-chromium-builds-sync` with `CHROMIUM_ARCHES` and
+  `CHROMIUM_MAX_AGE` in `.env`, filling a source and the WebView catalog) and
+  public docs (`start/get-started.mdx`, `start/docker.mdx`,
+  `configuration/docker.md`).
 
 ### 2. Check macOS before building for it — done (decision #208)
 

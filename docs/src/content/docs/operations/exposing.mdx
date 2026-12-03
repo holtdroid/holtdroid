@@ -1,0 +1,311 @@
+---
+title: Exposing the portal
+description: Put Holtdroid behind HTTPS on a domain or your LAN with Caddy, nginx, Traefik or a Kubernetes Ingress, and set publicURL so cookies, passkeys and share links work.
+sidebar:
+  order: 6
+---
+
+import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Out of the box the portal listens on plain HTTP, port `8080`. That is fine on `localhost`. As soon as other people open
+it from their own computers, put it behind HTTPS: browsers only allow the screen decoder, passkeys and the clipboard on
+a secure origin.
+
+<Aside type="caution">
+  The Compose setup ships with `auth.mode: none`: everyone who reaches the port is signed in as the admin `local`. Turn
+  on [sign-in](/configuration/authentication/) before the portal is reachable from any network.
+</Aside>
+
+## Why plain HTTP isn't enough
+
+Browsers treat `http://localhost` as secure, but not `http://192.168.1.20:8080` or `http://holtdroid.lan:8080`.
+Opened over plain HTTP from another machine:
+
+- the device screen shows "This browser can't decode the screen stream (WebCodecs is missing)", because WebCodecs only
+  exists on secure origins;
+- passkeys (the `users` sign-in mode) can't be registered or used;
+- clipboard sync with your computer doesn't work.
+
+So "reachable on the LAN" still means HTTPS, with a certificate the browsers trust.
+
+## What the reverse proxy must pass
+
+Everything is served from one origin, on one port. Route the whole host (`/`) to the api's port `8080`; don't split
+paths between backends.
+
+| Need                       | Why                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| WebSocket upgrades         | The screen, ADB, DevTools, camera, microphone and live share run over WebSockets under `/s/…`, `/api/v1/watch/…` and `/wd/cdp/…`      |
+| No response buffering      | `/api/v1/events` is a server-sent event stream that keeps the session and build lists live                                            |
+| Long timeouts              | A screen or DevTools socket stays open for the whole session, and a queued launch holds its request open until a device frees up      |
+| Large request bodies       | APK uploads up to `uploads.maxSize` (1 GiB by default)                                                                                |
+| `Host` and `X-Forwarded-*` | Without `publicURL` the connect command is built from `Host` and `X-Forwarded-Proto`; the audit log records `X-Forwarded-For` as sent |
+
+Never route anything to the internal port `8081` (`internalListen`). Only device agents call it, and it has no sign-in.
+
+## Set `publicURL`
+
+Tell the api the address people use:
+
+```yaml title="config.yaml"
+publicURL: https://holtdroid.example.com
+```
+
+It decides:
+
+- whether the session cookie is marked `Secure` (when `publicURL` starts with `https://`);
+- the host passkeys are bound to in the `users` mode (the mode refuses to start without `publicURL`);
+- the OIDC redirect URI (`<publicURL>/api/v1/auth/oidc/callback`);
+- the links the api hands out: recording share links (`/r/…`), [live share](/session-tools/live-share/) links, the
+  [connect](/concepts/ssh/) command, [WebDriver](/tools/webdriver/) and [MCP](/tools/mcp/) URLs.
+
+<Tabs syncKey="deploy">
+<TabItem label="Docker Compose" icon="seti:docker">
+
+Add it to the `api-config` block of `compose.yaml` and restart:
+
+```yaml title="compose.yaml" ins={4}
+api-config:
+  content: |
+    listen: ":8080"
+    publicURL: https://holtdroid.example.com
+    internalListen: ":8081"
+```
+
+```sh
+docker compose up -d
+```
+
+</TabItem>
+<TabItem label="Helm" icon="seti:yml">
+
+`publicURL` is a top-level chart value:
+
+```yaml title="values.yaml"
+publicURL: https://holtdroid.example.com
+```
+
+```sh
+helm upgrade holtdroid oci://ghcr.io/holtdroid/charts/holtdroid -n holtdroid -f values.yaml
+```
+
+</TabItem>
+</Tabs>
+
+<Aside type="caution">
+  Passkeys are bound to the host name in `publicURL`. Changing it later means everyone registers a new passkey; see
+  [Troubleshooting](/operations/troubleshooting/#passkeys-stop-working-after-a-hostname-change).
+</Aside>
+
+## Reverse proxy recipes
+
+On a single host, first stop publishing `8080` on every interface, so the only way in is the proxy. Docker writes its
+own firewall rules for published ports, which `ufw` doesn't filter; binding to `127.0.0.1` is what actually keeps
+the port private:
+
+```yaml title="compose.yaml" del={3} ins={4}
+api:
+  ports:
+    - "8080:8080"
+    - "127.0.0.1:8080:8080"
+```
+
+Then pick your proxy:
+
+<Tabs syncKey="proxy">
+
+<TabItem label="Caddy">
+
+Caddy gets a Let's Encrypt certificate on its own and passes WebSockets and event streams without extra settings:
+
+```text title="/etc/caddy/Caddyfile"
+holtdroid.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+```sh
+sudo systemctl reload caddy
+```
+
+The host name must resolve to this machine and ports `80` and `443` must be reachable for the ACME challenge.
+
+</TabItem>
+
+<TabItem label="nginx">
+
+nginx needs the WebSocket upgrade headers, buffering off and long timeouts spelled out:
+
+```nginx title="/etc/nginx/conf.d/holtdroid.conf"
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name holtdroid.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/holtdroid.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/holtdroid.example.com/privkey.pem;
+
+    client_max_body_size 1100m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+
+server {
+    listen 80;
+    server_name holtdroid.example.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Raise `client_max_body_size` if you raise `uploads.maxSize`.
+
+</TabItem>
+
+<TabItem label="Traefik (Docker labels)">
+
+With Traefik already running on the same Docker host (Docker provider, a `websecure` entrypoint and a certificate
+resolver), label the `api` service and drop its published port. Traefik has to be attached to the `holtdroid`
+network that `compose.yaml` creates:
+
+```yaml title="compose.yaml" del={3,4} ins={5-11}
+api:
+  image: ghcr.io/holtdroid/holtdroid:main
+  ports:
+    - "8080:8080"
+  labels:
+    - traefik.enable=true
+    - traefik.docker.network=holtdroid
+    - traefik.http.routers.holtdroid.rule=Host(`holtdroid.example.com`)
+    - traefik.http.routers.holtdroid.entrypoints=websecure
+    - traefik.http.routers.holtdroid.tls.certresolver=letsencrypt
+    - traefik.http.services.holtdroid.loadbalancer.server.port=8080
+```
+
+Replace `letsencrypt` with the name of your resolver. Traefik passes WebSockets and streams as they are. If large
+uploads fail, raise the entrypoint's `transport.respondingTimeouts.readTimeout` in Traefik's own configuration.
+
+```sh
+docker compose up -d
+```
+
+</TabItem>
+
+<TabItem label="Kubernetes Ingress">
+
+The chart renders one Ingress for `/` to the api Service. Annotations depend on your controller; this is
+ingress-nginx with cert-manager:
+
+```yaml title="values.yaml"
+publicURL: https://holtdroid.example.com
+ingress:
+  enabled: true
+  className: nginx
+  host: holtdroid.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  tls:
+    - hosts: [holtdroid.example.com]
+      secretName: holtdroid-tls
+```
+
+```sh
+helm upgrade holtdroid oci://ghcr.io/holtdroid/charts/holtdroid -n holtdroid -f values.yaml
+```
+
+With Traefik as the ingress controller, `className: traefik` and the `tls` block are usually enough. Extra objects
+such as a Traefik `Middleware` go into the chart's `extraObjects`. The internal Service (`<release>-api-internal`)
+must never get an Ingress.
+
+</TabItem>
+
+</Tabs>
+
+## LAN only, without a public domain
+
+Without a public DNS name you can't get a Let's Encrypt certificate over HTTP, so use a local certificate authority:
+
+<Steps>
+
+1. **Give the machine a name** every client resolves, in your router's DNS or each client's hosts file, e.g.
+   `holtdroid.lan` pointing to `192.168.1.20`.
+
+2. **Let Caddy issue the certificate from its own CA:**
+
+   ```text title="/etc/caddy/Caddyfile"
+   holtdroid.lan {
+   	tls internal
+   	reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+3. **Trust Caddy's root certificate on every client.** It is at
+   `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` for the packaged Caddy service; import it into
+   the system or browser trust store of each computer.
+
+4. **Set `publicURL: https://holtdroid.lan`** and restart the api.
+
+</Steps>
+
+A DNS name you own with a DNS-01 challenge (Caddy and Traefik both support it) gets a real certificate for a host
+that only resolves inside your network, and spares you step 3.
+
+### macOS with Lima
+
+Lima forwards the VM's port `8080` to `127.0.0.1:8080` on the Mac only. To reach a Mac-hosted portal from other
+machines, run the reverse proxy on the Mac itself (for example `brew install caddy`) and point it at
+`127.0.0.1:8080`.
+
+## Firewall checklist
+
+| Port             | Open to                      | What                                                                                                  |
+| ---------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `443`, `80`      | Your users                   | The reverse proxy (`80` only for redirects and ACME)                                                  |
+| `8080`           | The proxy only (`127.0.0.1`) | The api                                                                                               |
+| `8081`           | Device agents only           | The api's internal listener; never public                                                             |
+| `2222` (Helm)    | Users of the connect client  | The [SSH gateway](/concepts/ssh/), when `sshGateway.enabled`; a raw TCP port, not HTTP                |
+| `18580`, `18581` | The api and the ssh-gateway  | The [phone provider](/configuration/phones/#helm-chart) on its node's host network; no authentication |
+
+The SSH gateway is not HTTP, so the HTTP proxy can't carry it: expose it with `sshGateway.service.type`
+(`LoadBalancer` or `NodePort`) or a TCP route such as a Traefik `IngressRouteTCP`, and set `sshGateway.publicHost`
+and `sshGateway.publicPort` to the address clients use.
+
+## Check it
+
+```sh
+curl -sI https://holtdroid.example.com/healthz
+curl -s https://holtdroid.example.com/api/v1/auth
+```
+
+Then open a device: if the screen appears and the session list updates when you stop it from another tab, WebSockets
+and the event stream both get through.
+
+## Related
+
+- [Authentication](/configuration/authentication/): pick a sign-in mode before going public.
+- [Security](/operations/security/): what an exposed portal gives its users.
+- [Troubleshooting](/operations/troubleshooting/): blank screens, cookies and TLS errors.

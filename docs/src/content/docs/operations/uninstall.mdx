@@ -1,0 +1,203 @@
+---
+title: Uninstall
+description: Remove Holtdroid completely, from a Docker Compose host, the Lima VM on macOS, a Kubernetes cluster or a phone host, including the devices, volumes and node labels it leaves behind.
+sidebar:
+  order: 10
+---
+
+import { Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Devices are started by a provider, not by Compose or Helm, so removing the stack alone can leave them behind. Follow
+the steps for your setup in order. [Back up](/operations/backup/) anything you want to keep first.
+
+<Tabs syncKey="deploy">
+
+<TabItem label="Docker Compose" icon="seti:docker">
+
+<Steps>
+
+1. **Stop the stack** (data is kept):
+
+   ```sh
+   cd ~/holtdroid
+   docker compose down
+   ```
+
+2. **Remove devices that are still running.** Each one is an Android container and an agent container labelled
+   `holtdroid.session`, plus a data volume:
+
+   ```sh
+   docker ps -a --filter label=holtdroid.session --format '{{.ID}}' | xargs -r docker rm -f
+   docker volume ls --filter label=holtdroid.session --format '{{.Name}}' | xargs -r docker volume rm
+   ```
+
+3. **Delete the data volumes and the images** of the Compose services:
+
+   ```sh
+   docker compose down --volumes --rmi all
+   ```
+
+4. **Delete the device images**, which the provider pulled itself:
+
+   ```sh
+   docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^ghcr.io/holtdroid/' | xargs -r docker image rm
+   ```
+
+5. **Remove the folder** with `compose.yaml` and `.env`:
+
+   ```sh
+   cd ~ && rm -r ~/holtdroid
+   ```
+
+6. **Optional: stop loading binder at boot**, if nothing else on the host needs it:
+
+   ```sh
+   sudo rm /etc/modules-load.d/holtdroid.conf
+   ```
+
+</Steps>
+
+If `docker compose down` complains that the `holtdroid` network has active endpoints, a device was still attached:
+run step 2, then step 1 again.
+
+</TabItem>
+
+<TabItem label="macOS (Lima)" icon="apple">
+
+Everything, devices and volumes included, lives inside the VM. Deleting it frees its whole disk:
+
+<Steps>
+
+1. **Delete the VM:**
+
+   ```sh
+   limactl delete --force holtdroid
+   ```
+
+2. **Remove the folder and the `DOCKER_HOST` line** you added to `~/.zshrc`:
+
+   ```sh
+   rm -r ~/holtdroid
+   sed -i '' '/\.lima\/holtdroid\/sock\/docker.sock/d' ~/.zshrc
+   ```
+
+3. **Optional: remove the tools** if you installed them only for Holtdroid:
+
+   ```sh
+   brew uninstall lima docker docker-compose
+   rm ~/.docker/cli-plugins/docker-compose
+   ```
+
+</Steps>
+
+</TabItem>
+
+<TabItem label="Kubernetes (Helm)" icon="seti:yml">
+
+<Steps>
+
+1. **Stop the devices** while the provider still runs, from the portal or the API, or delete their Pods directly.
+   Session Pods carry the label `holtdroid/session`; their VPN Secrets go away with them:
+
+   ```sh
+   kubectl -n holtdroid delete pod -l holtdroid/session
+   ```
+
+2. **Uninstall the release.** This removes the api, the providers, the SSH gateway and the DaemonSets (image pre-pull,
+   node info and the session-devices NRI plugin):
+
+   ```sh
+   helm uninstall holtdroid -n holtdroid
+   ```
+
+3. **Delete the data volume.** The chart keeps it on uninstall (`helm.sh/resource-policy: keep`):
+
+   ```sh
+   kubectl -n holtdroid delete pvc holtdroid-data
+   ```
+
+4. **Uninstall the sync jobs** you installed from the holtdroid-sync chart:
+
+   ```sh
+   helm -n holtdroid list
+   helm uninstall holtdroid-chromium-builds-sync -n holtdroid
+   ```
+
+5. **Delete the namespace**, which also removes what the provider created outside the chart (the
+   `<release>-provider-emulator-maintenance` ConfigMap, leftover Pods) and your Secret:
+
+   ```sh
+   kubectl delete namespace holtdroid
+   ```
+
+6. **Remove the node label** you set for session nodes, if you used one in `providers.emulator.nodeSelector`:
+
+   ```sh
+   kubectl label node <session-node> holtdroid/sessions-
+   ```
+
+   Remove any taint you added for them the same way (`kubectl taint node <session-node> <key>-`).
+
+7. **Optional: free the images on the session nodes.** The kubelet's garbage collection removes unused images over
+   time; to do it now, on each node:
+
+   ```sh
+   sudo crictl images | grep holtdroid
+   sudo crictl rmi ghcr.io/holtdroid/holtdroid-redroid:15
+   ```
+
+</Steps>
+
+The chart installs no CRDs. The NRI plugin only talks to the runtime's socket while its DaemonSet runs and leaves
+nothing on the node. If you added an Argo CD Application, delete it first, or it recreates everything:
+
+```sh
+kubectl -n argocd delete application holtdroid
+```
+
+Also remove the bucket prefixes, OpenBao paths or other external storage your config pointed at, and DNS records or
+firewall rules you opened for the portal and the SSH gateway.
+
+</TabItem>
+
+<TabItem label="Phone host" icon="laptop">
+
+The [phone provider](/configuration/phones/) runs on the machine the phones are plugged into.
+
+<Steps>
+
+1. **Stop and remove the container** and its state volume (the names from the `docker run` command):
+
+   ```sh
+   docker rm -f phones
+   docker volume rm phones
+   docker image rm ghcr.io/holtdroid/holtdroid-physical:main
+   ```
+
+   With the Helm chart, `helm uninstall` removes the pod; delete the host folder on that node yourself:
+
+   ```sh
+   sudo rm -r /var/lib/holtdroid-physical
+   ```
+
+2. **Remove Holtdroid Tunnel from each phone**, if you used VPN locations:
+
+   ```sh
+   adb -s <serial> uninstall io.github.kriakiku.holtdroid.tunnel
+   ```
+
+3. **Revoke USB debugging** for that host on each phone in **Developer options → Revoke USB debugging
+   authorizations**, if the phones stay in use elsewhere.
+
+</Steps>
+
+</TabItem>
+
+</Tabs>
+
+## Users' computers
+
+People who used [Connect your computer](/concepts/ssh/) have the `holtdroid` client and a key per portal. They remove
+the client's builds in `~/.cache/holtdroid` and its keys and settings in the `holtdroid` folder of their config
+directory (`~/Library/Application Support/holtdroid` on macOS, `~/.config/holtdroid` on Linux). To forget one portal
+only, delete its folder under `holtdroid/connect/`.

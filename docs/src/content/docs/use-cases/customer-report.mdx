@@ -1,0 +1,113 @@
+---
+title: Reproduce a customer's bug report
+description: A support engineer rebuilds a customer's device (Android version, WebView, screen, language, country and app version), reproduces the bug on a recording and hands developers a link and a bug report bundle.
+sidebar:
+  order: 10
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+"The payment page is blank on my phone." Support can't fix it and developers can't reproduce it on their own phones.
+The difference is usually in the details: an old Android, a WebView that hasn't updated, a small screen, a German
+locale, a user in another country. Holtdroid lets you set each of them, reproduce the bug once on a recording and send
+developers everything in one link.
+
+## Ask the customer
+
+Get these from the ticket or ask for them. Each maps to a setting:
+
+| Ask for                                                    | Where you set it                                           |
+| ---------------------------------------------------------- | ---------------------------------------------------------- |
+| Phone model                                                | **Screen** in the launch dialog (**All devices**)          |
+| Android version (Settings → About phone)                   | **Android** in the launch dialog                           |
+| Android System WebView or Chrome version (Settings → Apps) | **WebView** in the launch dialog                           |
+| App version                                                | The build on the app's page, or **Switch version**         |
+| Language, dark theme, font size                            | **Language** and **Display** rows of the Device panel      |
+| Country, mobile or Wi-Fi                                   | **VPN location** in the launch dialog, the **Network** row |
+
+## Rebuild the device
+
+<Steps>
+
+1. **Pick the build.** On the Apps page, click the app's name to see every build and launch the one the customer has.
+2. **Open the launch dialog** with the settings button next to **Launch**.
+3. **Android**: the customer's version, or the nearest one your portal offers (virtual devices run Android 11 to 16,
+   depending on the server).
+4. **Screen**: open **All devices** and search for the model. If it isn't in the catalog, pick one with the same
+   width in dp.
+5. **WebView**: the customer's Chromium milestone. The list shows only builds that run on the chosen Android version,
+   so pick Android first. **Built-in** is the one the Android image came with.
+6. **VPN location**: the customer's country, when your portal has [VPN locations](/concepts/vpn/). Geo-blocking, prices
+   and consent banners follow it.
+7. **Launch.** The session header shows the installed WebView version, so it ends up in every screenshot.
+
+</Steps>
+
+Then set what the launch dialog doesn't cover, in the Device panel: the system language in the **Language** row,
+**Dark theme**, **Font size** and **Display size** in the **Display** row, the time zone in the **Time** row and,
+for a customer on a train, **3G** or **Subway** in the **Network** row.
+
+<Aside type="note">
+  Virtual devices have no Google Play services. A bug in sign-in with Google, in-app purchases or push delivery needs a
+  [real phone](/configuration/phones/).
+</Aside>
+
+## Reproduce it on a recording
+
+<Steps>
+
+1. **Make sure the session records.** The header shows a running clock while it does; otherwise press **Record**
+   (depending on the server, sessions may record from the start).
+2. **Follow the customer's steps.** When the bug shows, click the clock in the header: it pins a marker at that moment.
+3. **Look for the cause while you are there:**
+   - a crash shows a card over the screen with the exception and a **Logcat** button;
+   - a blank or broken web page: the **DevTools** tab's console and network for the WebView;
+   - a failing request: the **MITM** tab (with a VPN location), filtered to errors.
+4. **Try the neighbours.** A second session with the newest WebView or Android tells developers whether the bug is
+   tied to the old version. Keep both open side by side.
+
+</Steps>
+
+## Hand it over
+
+- **Share the recording.** In **Recordings**, open it and press **Share**: the link opens the recording at the moment
+  you are at, without signing in, with the screen, logcat, the WebView's network and console, and your markers.
+- **Attach a bundle.** **Bundle** in the **Device** row (App tab of the Device panel) downloads a zip with a
+  screenshot, the logcat so far and the device and app details.
+- **Watch together.** A read-only live view of the running session lets a developer follow along without an account;
+  see [Live share](/session-tools/live-share/).
+- **Keep the state.** **Save app data** in the App row keeps the app's sign-in and data, so a developer can launch
+  from exactly that state later; see [Keep sign-in between sessions](/guides/app/app-data/).
+
+A shared recording contains what the app sent and received, tokens included. Use test accounts, never the customer's
+credentials, and stop sharing in the player once the bug is fixed.
+
+## When it doesn't reproduce
+
+- **Android or WebView older than the portal offers**: ask your operator to add an Android version or a wider
+  Chromium window ([Chromium builds](/sources/chromium/)).
+- **Only on the customer's phone model**: the screen catalog matches size, density and cutout, not the vendor's
+  Android skin. A [real phone](/configuration/phones/) of that brand is the next step.
+- **Only in the customer's app state**: ask whether they are signed in, which plan they have, what is in the cart.
+  Set up the same state with a test account and save it as app data.
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="A bug on an old WebView"
+    description="WebView versions in depth."
+    href="/use-cases/old-webview-bug/"
+  />
+  <LinkCard
+    title="A bug that only happens in one country"
+    description="VPN locations, DNS and routes."
+    href="/use-cases/geo-bug/"
+  />
+  <LinkCard
+    title="A bug report in a minute"
+    description="The Bundle button, step by step."
+    href="/guides/recordings/bug-report/"
+  />
+  <LinkCard title="Recordings" description="The player, markers, sharing and downloads." href="/concepts/recordings/" />
+</CardGrid>

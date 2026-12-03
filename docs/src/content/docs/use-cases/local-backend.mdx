@@ -1,0 +1,136 @@
+---
+title: Develop against a backend on your laptop
+description: Publish your local API and dev server on your Holtdroid devices with the holtdroid client, so the app on the device calls localhost on your machine, with ADB and DevTools on the same connection.
+sidebar:
+  order: 11
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+You are changing an API endpoint and the screen that uses it. Deploying to staging after every change is slow, and an
+emulator on your laptop eats the memory your IDE needs. With the `holtdroid` client, the device in the portal reaches
+the server on your laptop as `localhost`: the app calls `http://localhost:8000`, the request arrives at your machine,
+and you see the result on a real Android in the browser tab next to your editor.
+
+## What you need
+
+- A portal with the SSH gateway turned on: the dock has a **Computers** button. Operators turn it on with
+  `sshGateway.enabled` in the Helm chart ([Running the gateway](/concepts/ssh/#running-the-gateway));
+  `holtdroid dev` runs one too.
+- macOS or Linux, or WSL on Windows. `adb` on your `PATH` is optional and gives you ADB and Android Studio as well.
+- A debug build of the app that can point at another API address (a build flavor, a debug menu, a config file).
+
+## Connect your computer
+
+<Steps>
+
+1. Open **Computers** in the dock and press **Get the command**.
+2. Paste it into a terminal:
+
+   ```sh
+   curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- eyJhbGciOi…
+   ```
+
+   The code in it works once, for 10 minutes. The client downloads, checks itself and connects; your computer shows
+   as online on the page.
+
+3. Leave the client running. Next time start it without a code:
+
+   ```sh
+   ~/.cache/holtdroid/holtdroid
+   ```
+
+</Steps>
+
+[Connect your computer](/guides/developers/connect-computer/) walks through it with pictures.
+
+## Publish your servers
+
+<Steps>
+
+1. **Start the backend on your laptop** as usual, listening on `localhost`:
+
+   ```sh
+   ./gradlew bootRun        # or: uvicorn app:app --port 8000, go run ./cmd/api, …
+   ```
+
+2. **Publish its port.** In the default **Dev servers** mode the client publishes programs that look like dev servers
+   (`node`, `bun`, `python`, `java`, `vite` and the like) as soon as they listen. For anything else, click the port on
+   the **Computers** page or in the client's **Ports** section, or start the client with a fixed list:
+
+   ```sh
+   ~/.cache/holtdroid/holtdroid --publish 8000,5173
+   ```
+
+3. **Launch the app** in the portal. A published port goes to every device you run, including the ones you start
+   later, and only to yours.
+4. **Check the SSH row** on the session page (App tab of the Device panel): it lists the published ports. A red port
+   means nothing answers on your laptop.
+5. **Point the app at `http://localhost:8000`** and use it. Requests land on your laptop; set a breakpoint and watch it
+   stop.
+
+</Steps>
+
+<Aside type="tip">
+  Plain HTTP to `localhost`, `127.0.0.1` and `::1` works even when the app's network security config forbids cleartext
+  traffic. Every other host still follows the app's rules.
+</Aside>
+
+## A web front end with hot reload
+
+For the web part of a hybrid app, publish the dev server too (Vite on 5173, say) and load
+`http://localhost:5173` in the WebView or in a browser on the device. Saving a file reloads the page on the device.
+[Open your local dev server on the phone](/guides/developers/local-server/) shows it step by step.
+
+## Debug from your IDE
+
+The same client connects each device's ADB to a port on your laptop, from 15555 up:
+
+```sh
+adb devices
+adb -s 127.0.0.1:15555 logcat
+```
+
+Android Studio sees the device in its device list. `chrome://inspect` on your laptop lists the WebViews of the device,
+next to the portal's own **DevTools** tab. On virtual devices the default shell policy limits which commands run;
+see [ADB tools](/concepts/adb/#configuration).
+
+## Pick the ports
+
+- **Manual** publishes only what you pick, **Dev servers** (the default) adds dev servers as they start, and
+  **Everything** adds every listener on your loopback, desktop apps included. Switch with `--publish-mode
+manual|dev|all` or in the client.
+- A few ports are taken by the session itself on virtual devices and can't be published: 5555, 5038, 27042, 18580,
+  18581, 7890, 9090, and the metrics port when metrics are on. Run your server on another one.
+- The operator can limit which device ports may be published (`reversePorts`) or turn publishing off
+  (`allowReverse`); the client and the Computers page then say so. See [Operator settings](/concepts/ssh/#operator-settings).
+
+## Tips
+
+- An app whose API address can't change: ask for a debug build that reads it from a setting. A traffic rule's
+  **Redirect** sends a host to another public server without a rebuild; see
+  [Test error, empty and slow states](/use-cases/mock-backend/).
+- Two developers can each run a client: every device sees only its owner's ports, so `localhost:8000` is your server
+  on your devices.
+- The client reconnects by itself when the laptop wakes up or the network drops. Press `q` to quit.
+
+## Related
+
+<CardGrid>
+  <LinkCard
+    title="Connecting your computer"
+    description="The client, publish modes, ADB and security."
+    href="/concepts/ssh/"
+  />
+  <LinkCard title="The holtdroid client" description="Every flag and screen of the client." href="/reference/client/" />
+  <LinkCard
+    title="Debug the WebView inside a native app"
+    description="DevTools for the WebView, APK untouched."
+    href="/use-cases/hybrid-app/"
+  />
+  <LinkCard
+    title="Local development of Holtdroid"
+    description="Run the portal itself on your machine."
+    href="/start/local-development/"
+  />
+</CardGrid>

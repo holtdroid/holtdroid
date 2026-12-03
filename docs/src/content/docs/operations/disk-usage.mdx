@@ -1,0 +1,206 @@
+---
+title: Disk usage
+description: Find out what fills a Holtdroid host's disk (Chromium builds, recordings, app data, the APK cache, Android images) and the setting that bounds each one.
+sidebar:
+  order: 9
+---
+
+import { Aside, TabItem, Tabs } from "@astrojs/starlight/components"
+
+Most of a Holtdroid host's disk goes to a handful of things, and each has a setting that caps it. Measure first, then
+turn the knob that matters.
+
+## Measure
+
+<Tabs syncKey="deploy">
+<TabItem label="Docker Compose" icon="seti:docker">
+
+Images, containers and volumes at a glance, then per volume:
+
+```sh
+docker system df
+docker system df -v
+```
+
+What is inside the Holtdroid volumes (in the cache volume, `recordings/`, `app-data/` and the like sit next to one
+folder per cached APK):
+
+```sh
+docker run --rm -v holtdroid_holtdroid-cache:/v:ro alpine sh -c 'du -sh /v/* | sort -h | tail -n 20'
+docker run --rm -v holtdroid_holtdroid-data:/v:ro alpine sh -c 'du -sh /v/* | sort -h'
+docker run --rm -v holtdroid_holtdroid-sync:/v:ro alpine du -sh /v/github /v/chromium-builds/browser /v/chromium-builds/webview
+```
+
+Volumes of running devices (one per device, deleted when it stops):
+
+```sh
+docker volume ls --filter label=holtdroid.session
+```
+
+On macOS everything sits on the Lima VM's disk (100 GiB by default):
+
+```sh
+limactl shell holtdroid df -h /
+```
+
+</TabItem>
+<TabItem label="Kubernetes" icon="seti:yml">
+
+The api's data volume:
+
+```sh
+kubectl -n holtdroid get pvc
+```
+
+The api image has no shell, so measure its volumes from the node it runs on. The cache is an `emptyDir` named
+`cache`:
+
+```sh
+sudo du -sh /var/lib/kubelet/pods/*/volumes/kubernetes.io~empty-dir/cache
+```
+
+On a session node, the images:
+
+```sh
+sudo crictl imagefsinfo
+sudo crictl images | grep holtdroid
+```
+
+For S3 storage, ask the bucket (`aws s3 ls --summarize --recursive s3://holtdroid/recordings/`).
+
+</TabItem>
+</Tabs>
+
+## Where it goes, and the knob for each
+
+| What                                 | Typical size                                        | Bounded by                                                                         |
+| ------------------------------------ | --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Chromium builds                      | 6–13 GB for six months                              | The sync job's `maxAge`, `arches`, `stableOnly`, `newestPerMilestone`              |
+| Recordings                           | 0.2–2 GB per hour of use                            | `recordings.quota` per user, `recordings.maxAge`, `recordings.minDuration`         |
+| APK cache                            | Grows with the builds people launch                 | `cache.maxSize` (20 GiB)                                                           |
+| Saved app data                       | Up to `appData.maxSize` per save                    | `appData.keep`, `appData.maxAge`, `appData.maxSize`, `appData.maxCacheSize`        |
+| Uploads                              | What people upload                                  | `uploads.maxSize` per file, `uploads.temporaryTTL`                                 |
+| Pixel perfect references             | Up to 1 GiB per user                                | `pixelPerfect.quota`, `pixelPerfect.maxAge`                                        |
+| Media library                        | Up to 5 GiB per user                                | `media.quota`, `media.maxFileSize`                                                 |
+| Android and session images           | ~2 GB per Android version unpacked, ~300 MB session | The versions in `redroid.images`; `docker image prune`                             |
+| A running device                     | Up to 8 GB                                          | `redroid.dataSize`; freed when the device stops                                    |
+| WebView catalog (`webview` sync job) | About 420 MB per build                              | The job's milestone selection; see [WebView versions](/concepts/webview-versions/) |
+
+### Chromium builds
+
+The biggest item on a fresh install. In Compose, set the window and architectures in `.env` next to `compose.yaml`:
+
+```ini title=".env"
+CHROMIUM_ARCHES=arm64
+CHROMIUM_MAX_AGE=2160h
+```
+
+```sh
+docker compose up -d
+```
+
+Builds outside the new window or architecture are deleted on the job's next pass. Keep only the architecture your host
+runs (`arm64` on Apple Silicon and arm64 Linux, `x86_64` otherwise): the other half can't run there anyway.
+[Get started](/start/get-started/#how-much-disk-chromium-takes) has the size of each window. On Kubernetes the same
+settings are `maxAge`, `arches`, `stableOnly` and `newestPerMilestone` in the sync job's `config`.
+
+### Recordings
+
+Each user has `recordings.quota` bytes (5 GiB in `compose.yaml`). When a new recording doesn't fit, the oldest ones
+that aren't kept go first. Recordings also expire `recordings.maxAge` (7 days) after they were made unless someone
+pressed **Keep**, and a recording shorter than `recordings.minDuration` (20 s) is deleted when it ends.
+
+```yaml title="config.yaml"
+recordings:
+  enabled: true
+  quota: 5GiB # per user; 0 = no limit
+  maxAge: 168h # 0 = never
+  mode: manual # record only when someone asks, instead of always
+```
+
+Worst case is the number of users times the quota, plus kept recordings. In the `users` sign-in mode a role or a user
+can get its own `recordingsQuota`; see [Authentication](/configuration/authentication/#users-and-passkeys). More in
+[Recordings](/concepts/recordings/#keeping-and-space).
+
+### APK cache
+
+Every APK that is launched is copied into the api's `storage` and kept until the cache passes `cache.maxSize`; then the
+least recently used APKs are evicted. With `cache.warm` (10) the newest builds of each listing are downloaded ahead of
+time too.
+
+```yaml title="config.yaml"
+cache:
+  maxSize: 10GiB
+```
+
+Recordings, app data and the other features that share `storage` don't count against `cache.maxSize`.
+
+### Saved app data
+
+```yaml title="config.yaml"
+appData:
+  enabled: true
+  keep: 3 # saves per user and app
+  maxAge: 72h # deleted after this long unused
+  maxSize: 512MiB
+  cache: false # don't save cache/ and code_cache/
+```
+
+See [App data](/concepts/app-data/#configuration).
+
+### Uploads
+
+Uploads are temporary by default: a build nobody launched for `uploads.temporaryTTL` (7 days) is deleted. Builds whose
+uploader unticked **Temporary** stay until someone deletes them. See [APK sources](/sources/overview/#uploads).
+
+### Pixel perfect and media
+
+`pixelPerfect.quota` (1 GiB per user) and `pixelPerfect.maxAge` (30 days since last opened) bound the design
+references; `media.quota` (5 GiB per user) bounds the media library the microphone and camera play. See
+[Pixel perfect](/session-tools/pixel-perfect/), [Microphone](/concepts/microphone/) and [Camera](/concepts/camera/).
+
+### Android and session images
+
+Each Android version in `redroid.images` is one image of about 1 GB to download and twice that on disk. After an
+upgrade the previous images stay until you remove them:
+
+```sh
+docker image prune
+docker image ls 'ghcr.io/holtdroid/*'
+```
+
+`docker image prune` only removes untagged images. Remove a tagged one you no longer use with
+`docker image rm ghcr.io/holtdroid/holtdroid-redroid:13`. On Kubernetes, the kubelet's image garbage collection does
+this on its own; take a version out of `redroid.versions` and the pre-pull DaemonSet stops keeping it.
+
+### Running devices
+
+Each device gets a fresh `/data` volume that may grow to `redroid.dataSize` (`8Gi`). It is deleted when the device
+stops, so the worst case is `slots` × `dataSize` while everything runs.
+
+```yaml title="compose.yaml" ins={7}
+provider-docker-config:
+  content: |
+    # …
+    redroid:
+      images:
+        "15": ghcr.io/holtdroid/holtdroid-redroid:15
+      dataSize: 4Gi
+```
+
+## Container logs
+
+Docker keeps container logs without a size limit unless the daemon says otherwise. Long-running services with a lot of
+traffic can grow them; cap them in `/etc/docker/daemon.json` and restart Docker:
+
+```json title="/etc/docker/daemon.json"
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" }
+}
+```
+
+<Aside type="tip">
+  When the disk is already full, the fastest wins are usually `docker image prune`, a shorter `CHROMIUM_MAX_AGE` and
+  deleting old recordings on the **Recordings** page.
+</Aside>

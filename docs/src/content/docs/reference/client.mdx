@@ -1,0 +1,209 @@
+---
+title: Client CLI
+description: The holtdroid client for your own computer — installing it with tunnel.sh, its commands (connect, mcp, token, skill install), every flag, supported systems and where it keeps its files.
+sidebar:
+  order: 2
+---
+
+import { Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+`holtdroid` on your own computer is a small client, separate from the
+[server binary](/reference/cli/). It does four things:
+
+- connects the computer to a portal, so your devices reach your local dev
+  servers and you get each device's ADB on a local port
+  ([Connecting your computer](/concepts/ssh/));
+- runs an MCP bridge for AI coding agents ([AI agents](/tools/mcp/));
+- prints a short-lived bearer token for scripts and MCP clients;
+- installs the Holtdroid agent skill for Claude Code, Codex and Cursor.
+
+The portal needs the SSH gateway turned on for connecting computers; the
+**Computers** page (the laptop button in the dock) appears when it is.
+
+## Supported systems
+
+| System  | Architectures                                                    |
+| ------- | ---------------------------------------------------------------- |
+| macOS   | Apple Silicon (`arm64`), Intel (`amd64`)                         |
+| Linux   | `amd64` (`x86_64`), `arm64` (`aarch64`)                          |
+| Windows | Run it in [WSL](https://learn.microsoft.com/windows/wsl/install) |
+
+The portal serves the builds itself, so the client always matches the
+server.
+
+## Install and enroll
+
+<Steps>
+
+1. Open **Computers** in the portal and click **Get the command**.
+
+2. Run it in a terminal on your computer. It looks like this:
+
+   ```sh
+   curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- eyJhbGciOiJIUzI1NiIs…
+   ```
+
+   The script picks the build for your system, downloads it from the
+   portal, checks its SHA-256, saves it under `~/.cache/holtdroid` and runs
+   it with the one-time code. The code works once, for 10 minutes by
+   default (`ssh.codeTTL`).
+
+3. Next time, reconnect without a code:
+
+   ```sh
+   ~/.cache/holtdroid/holtdroid
+   ```
+
+   To type just `holtdroid`, open the client's **Settings** section and pick
+   **Install**: it links `holtdroid` into the first writable directory on
+   your `PATH` among `~/.local/bin`, `~/bin`, `/opt/homebrew/bin` and
+   `/usr/local/bin`, or into `~/.local/bin` when none of them is.
+
+</Steps>
+
+To download the client without enrolling (for the MCP bridge with an access
+token, or to install the skill), pass `--install-only`:
+
+```sh
+curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- --install-only
+```
+
+Running `tunnel.sh` again later fetches the portal's current build and
+points `~/.cache/holtdroid/holtdroid` at it.
+
+## `holtdroid [code]`
+
+Connects the computer to the portal and keeps it connected until you quit.
+With a code from the Computers page it enrolls the computer first; without
+one it reuses the saved enrollment. In a terminal it opens a full-screen UI;
+otherwise (a script, a service, `--plain`) it prints status lines.
+
+```sh
+holtdroid --publish 3000,5173 --publish-mode manual
+```
+
+| Flag                | Default                                        | What                                                                                                                       |
+| ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `--portal`          | the only portal this computer is enrolled with | Portal URL; required when the computer is enrolled with several                                                            |
+| `--publish`         |                                                | Comma-separated ports to publish on your devices, replacing the saved list                                                 |
+| `--publish-mode`    | the saved mode                                 | `manual` publishes only the ports you pick, `dev` also every dev server, `all` every listening port; remembered per portal |
+| `--no-adb-connect`  | `false`                                        | Don't run `adb connect` for each device                                                                                    |
+| `--plain`           | `false`                                        | Status lines instead of the full-screen UI (the default without a terminal)                                                |
+| `--insecure`        | `false`                                        | Accept the portal's TLS certificate without checking it (self-signed portals); remembered per portal                       |
+| `--no-update-check` | `false`                                        | Don't ask the portal for a newer client                                                                                    |
+| `-v`, `--verbose`   | `false`                                        | Debug logging                                                                                                              |
+
+On start the client compares itself with the build the portal serves and
+offers to update; see [Updates](/concepts/ssh/#updates).
+
+## `holtdroid mcp`
+
+A Model Context Protocol server on stdin/stdout for AI coding agents. It
+forwards the three Holtdroid tools to the portal's `/api/v1/mcp` and handles
+the parts that need your computer: `adb connect` to a session, publishing
+local ports to it, and a local DevTools relay for `chrome-devtools-mcp`.
+
+```sh
+claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com
+```
+
+| Flag              | Default                                            | What                  |
+| ----------------- | -------------------------------------------------- | --------------------- |
+| `--portal`        | the only portal this computer is enrolled with     | Portal URL            |
+| `--token`         | `$HOLTDROID_TOKEN`, else the computer's enrollment | Access token to send  |
+| `--insecure`      | `false`                                            | Skip TLS verification |
+| `-v`, `--verbose` | `false`                                            | Debug logs on stderr  |
+
+On an enrolled computer it needs no token at all. Without enrollment pass an
+[access token](/configuration/authentication/#access-tokens) with the `mcp`
+scope. At start it also refreshes the skill in `~/.claude/skills/holtdroid`
+and `~/.agents/skills/holtdroid`, where [`skill install`](#holtdroid-skill-install)
+put it, when the portal has a newer version. Client setups: [AI agents](/tools/mcp/).
+
+## `holtdroid token`
+
+Prints a fresh bearer token for this computer's enrollment, for scripts or
+MCP clients that need a header. It works only on an enrolled computer.
+
+```sh
+curl -H "Authorization: Bearer $(holtdroid token)" https://holtdroid.example.com/api/v1/sessions
+holtdroid token --json   # {"Authorization":"Bearer …"}
+```
+
+| Flag         | Default                                        | What                                                       |
+| ------------ | ---------------------------------------------- | ---------------------------------------------------------- |
+| `--portal`   | the only portal this computer is enrolled with | Portal URL                                                 |
+| `--json`     | `false`                                        | Print `{"Authorization":"Bearer …"}`, for a headers helper |
+| `--insecure` | `false`                                        | Skip TLS verification                                      |
+
+The token acts as you and is short-lived; ask for a new one each time
+instead of storing it.
+
+## `holtdroid skill install`
+
+Installs the Holtdroid agent skill (`SKILL.md` and its reference files) for
+coding agents. With `--portal` it fetches the portal's current copy;
+otherwise, or when the portal can't be reached, it writes the copy built
+into the client.
+
+<Tabs syncKey="agent">
+<TabItem label="Claude Code">
+
+```sh
+holtdroid skill install --portal https://holtdroid.example.com
+# Installed holtdroid skill to ~/.claude/skills/holtdroid
+```
+
+</TabItem>
+<TabItem label="Codex, Cursor and others">
+
+```sh
+holtdroid skill install --target agents --portal https://holtdroid.example.com
+# Installed holtdroid skill to ~/.agents/skills/holtdroid
+```
+
+</TabItem>
+</Tabs>
+
+| Flag         | Default  | What                                                                               |
+| ------------ | -------- | ---------------------------------------------------------------------------------- |
+| `--portal`   |          | Portal URL to fetch the latest skill files from                                    |
+| `--target`   | `claude` | `claude` (`~/.claude/skills/holtdroid`) or `agents` (`~/.agents/skills/holtdroid`) |
+| `--dir`      |          | Any destination directory instead of a target                                      |
+| `--insecure` | `false`  | Skip TLS verification                                                              |
+
+## Where the client keeps its files
+
+| What                                       | macOS                                                 | Linux                                                 |
+| ------------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------- |
+| Key and enrollment, one folder per portal  | `~/Library/Application Support/holtdroid/connect/`    | `~/.config/holtdroid/connect/`                        |
+| Client settings (automatic updates)        | `~/Library/Application Support/holtdroid/client.json` | `~/.config/holtdroid/client.json`                     |
+| Downloaded builds and the `holtdroid` link | `~/.cache/holtdroid/`                                 | `$XDG_CACHE_HOME/holtdroid/` or `~/.cache/holtdroid/` |
+
+On Linux the config folder follows `$XDG_CONFIG_HOME` when it is set. The
+client never touches `~/.ssh`.
+
+## Forget a portal or remove the client
+
+<Steps>
+
+1. Stop the client (`q` in its UI, or Ctrl+C).
+
+2. Delete the portal's enrollment folder. Its name is the portal's host,
+   with `_` instead of `:` when the URL has a port:
+
+   ```sh
+   rm -rf ~/.config/holtdroid/connect/holtdroid.example.com                         # Linux
+   rm -rf ~/Library/Application\ Support/holtdroid/connect/holtdroid.example.com    # macOS
+   ```
+
+3. To remove the client entirely, also delete its downloaded builds and the
+   `holtdroid` link if you installed one (it may be in another of the
+   directories listed under [Install and enroll](#install-and-enroll)):
+
+   ```sh
+   rm -rf ~/.cache/holtdroid
+   rm -f ~/.local/bin/holtdroid
+   ```
+
+</Steps>

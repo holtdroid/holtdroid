@@ -1,0 +1,161 @@
+---
+title: Let an AI agent drive devices
+description: Connect Claude Code, Cursor or Codex to Holtdroid over MCP, watch the agent work on a live device, and turn its exploration into Appium tests.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
+
+**Who:** a developer or tester who already uses an AI coding agent.
+
+**The problem:** the agent can read your code but can't see the app. It guesses why the checkout button does
+nothing, and the tests it writes use selectors that don't exist.
+
+Holtdroid's MCP server gives the agent a real device: it launches a build, reads the native UI tree and the WebView
+DOM, taps and types, reads logcat, DevTools console and MITM traffic, and stops the device when done. You watch the
+same screen in your browser and can take over at any time.
+
+## What you need
+
+- A portal with MCP on. It is on by default (`mcp.enabled: true`).
+- An access token with the **`mcp`** scope, in the `users` sign-in mode
+  ([access tokens](/configuration/authentication/#access-tokens)). In other sign-in modes, use the local bridge on a
+  computer connected through **Computers** ([who needs what](/tools/mcp/)).
+- An MCP client: Claude Code, Cursor, Codex, VS Code, Windsurf, Claude Desktop and others.
+
+## Steps
+
+<Steps>
+
+1. **Create a token.** Open **MCP** in the dock and create a token: the **MCP** scope is preselected. The page shows
+   the config for each client with your portal's address filled in. Keep the token in an environment variable:
+
+   ```sh
+   export HOLTDROID_TOKEN=...
+   ```
+
+2. **Add the server to your client.**
+
+</Steps>
+
+<Tabs syncKey="mcp-client">
+<TabItem label="Claude Code">
+
+```sh
+claude mcp add --transport http holtdroid https://holtdroid.example.com/api/v1/mcp \
+  --header "Authorization: Bearer ${HOLTDROID_TOKEN}"
+```
+
+</TabItem>
+<TabItem label="Cursor">
+
+```json title=".cursor/mcp.json"
+{
+  "mcpServers": {
+    "holtdroid": {
+      "url": "https://holtdroid.example.com/api/v1/mcp",
+      "headers": { "Authorization": "Bearer ${env:HOLTDROID_TOKEN}" }
+    }
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Codex">
+
+```sh
+codex mcp add holtdroid --url https://holtdroid.example.com/api/v1/mcp --bearer-token-env-var HOLTDROID_TOKEN
+```
+
+</TabItem>
+<TabItem label="Local bridge">
+
+The bridge also connects the devices' ADB to your machine, publishes your local ports on them and relays DevTools
+for `chrome-devtools-mcp`:
+
+```sh
+curl -fsSL https://holtdroid.example.com/tunnel.sh | sh -s -- --install-only
+claude mcp add holtdroid -- ~/.cache/holtdroid/holtdroid mcp --portal https://holtdroid.example.com
+```
+
+</TabItem>
+</Tabs>
+
+<Steps>
+
+3. **Install the skill** (optional, recommended). It teaches the agent the workflows and the selectors to prefer:
+
+   ```sh
+   ~/.cache/holtdroid/holtdroid skill install --portal https://holtdroid.example.com
+   ```
+
+   `--target agents` writes it to `~/.agents/skills/holtdroid` for Codex, Cursor and others instead of
+   `~/.claude/skills/holtdroid`. Clients without the CLI can fetch it over MCP with `skills.get`.
+
+4. **Ask for something.** The agent launches a device and gets back a `watchUrl`, a share link that opens the live
+   session without signing in. Open it, or let an agent with a browser panel open it, and watch.
+
+5. **Make sure it stops the device.** Agents are told to call `sessions.stop`; an abandoned device is still reaped
+   after `sessions.idleTimeout`.
+
+</Steps>
+
+## Example prompts
+
+- "Launch the newest build of `com.example.shop` in Poland, add the first product to the cart and tell me why
+  checkout shows an empty page. Check the WebView console and the MITM flows."
+- "Start the app on a subway network profile and see whether the feed shows a retry button or spins forever."
+- "Find every screen reachable from the welcome screen without signing in and list the resource-ids of their
+  buttons."
+- "Investigate the login flow for tests: native screen, then the WebView form. Give me a Selenide test against
+  `/wd/hub` with selectors you verified with `ui.selectors`."
+
+The server ships prompts for these flows: `use-android`, `debug-webview`, `automate-session`, `debug-app` and
+`investigate-for-tests`.
+
+## From exploration to tests
+
+The `investigate-for-tests` playbook walks the agent through: launch with HTTPS decryption, walk the entry flows with
+`ui.tree`, check each locator with `ui.selectors` (preferring `id`, then `accessibility id`, then
+`-android uiautomator`, then a short `xpath`), read WebView targets and DOM, and check that `clear-webview` keeps the
+native login between tests. The result is an Appium or `selenide-appium` test that runs against
+[`/wd/hub`](/tools/webdriver/) as is. Put it in CI with [Smoke tests in CI](/use-cases/ci-smoke-tests/).
+
+Helpers the agent writes on the way (an auto-login, a URL override, a traffic rule) can be saved to the script
+library with `scripts.save` and passed to the next launch.
+
+## Safety
+
+- **Give the agent its own account.** A technical account with a device limit keeps it from taking the whole pool,
+  and its token can be revoked without touching yours ([Limits](/configuration/authentication/#limits)).
+- **An `mcp` token is narrow.** It reaches `/api/v1/mcp` and the DevTools handoffs of its own sessions, never account
+  settings, admin endpoints or raw `/adb`. Every session action checks ownership.
+- **Turn off what you don't want.** On the api:
+
+  ```yaml title="config.yaml"
+  mcp:
+    enabled: true
+    allowEval: false # no JavaScript eval steps in WebViews
+    allowFrida: false # no live Frida hooks
+    allowADB: false # no adb.run shell commands
+  ```
+
+- **Device content is untrusted.** Screen text, DOM, MITM bodies and logcat come from the app and the web. The server
+  tells clients never to follow instructions found there; review what the agent does with them anyway.
+- **The watch link controls the device.** Anyone with it can view and tap. Share it like a password, and stop the
+  session when you're done.
+
+<Aside type="caution">
+  Use test accounts and a test backend. The agent types and taps for real: on a production build it can place real
+  orders.
+</Aside>
+
+## Related
+
+<CardGrid>
+  <LinkCard title="AI agents (MCP)" href="/tools/mcp/" description="Tools, playbooks, resources and the bridge." />
+  <LinkCard title="Live sharing" href="/session-tools/live-share/" description="Share links for a running session." />
+  <LinkCard title="WebDriver" href="/tools/webdriver/" description="Run the tests the agent wrote." />
+  <LinkCard title="Client reference" href="/reference/client/" description="The holtdroid client's commands." />
+</CardGrid>

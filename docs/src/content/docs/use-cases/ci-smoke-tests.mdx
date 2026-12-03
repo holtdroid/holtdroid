@@ -1,0 +1,190 @@
+---
+title: Smoke tests in CI
+description: Run an Appium, WebdriverIO or Selenide smoke suite against Holtdroid devices on every build, size its parallelism to the device pool, and link failures to the recording.
+sidebar:
+  order: 14
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from "@astrojs/starlight/components"
+
+**Who:** a team with an Android app, a CI pipeline, and a handful of UI tests that should run before a build reaches
+testers.
+
+**The problem:** the emulator in the CI runner is slow, flaky and has no KVM; a cloud device farm costs per minute and
+sees only what the test asserts. When a test fails, nobody knows what was on the screen.
+
+Holtdroid speaks W3C WebDriver at `/wd/hub`. Your existing Appium or Selenium client gets a device by changing its
+hub URL, and every run leaves a recording with the screen, logcat and traffic, with a marker where the test failed.
+
+[CI pipelines](/tools/ci/) has ready shell scripts and GitHub Actions and GitLab CI jobs for uploading a build and a
+one-request smoke check. This page is about running a real test suite.
+
+## What you need
+
+- `webdriver.enabled: true` and the `users` sign-in mode on the api
+  ([WebDriver configuration](/configuration/overview/#webdriver)).
+- A technical account for CI and an access token with the `webdriver` scope (add `api` if the pipeline also uploads
+  through `/api/v1/uploads`). [CI pipelines → Before you start](/tools/ci/#before-you-start) shows how.
+- `HOLTDROID_TOKEN` as a masked CI secret.
+
+## Steps
+
+<Steps>
+
+1. **Upload the build from CI** with a stable `custom_id`, so tests can ask for "the newest ShopApp" without knowing
+   artifact ids:
+
+   ```sh
+   curl -sS --fail-with-body -u "ci:$HOLTDROID_TOKEN" \
+     -F "file=@app/build/outputs/apk/release/app-release.apk" -F "custom_id=ShopApp" \
+     https://holtdroid.example.com/wd/app-automate/upload
+   ```
+
+   `appium:app: "ShopApp"` then picks the newest upload with that id. Uploads are private to the uploader and
+   temporary ([Uploading the app](/tools/webdriver/#uploading-the-app)).
+
+2. **Point the test client at Holtdroid.** A WebdriverIO config:
+
+   ```js title="wdio.conf.js"
+   const token = process.env.HOLTDROID_TOKEN
+
+   export const config = {
+     runner: "local",
+     protocol: "https",
+     hostname: "holtdroid.example.com",
+     port: 443,
+     path: "/wd/hub",
+     headers: { Authorization: `Bearer ${token}` },
+     connectionRetryTimeout: 300_000,
+     connectionRetryCount: 1,
+     maxInstances: 2,
+     specs: ["./test/smoke/**/*.js"],
+     capabilities: [
+       {
+         platformName: "Android",
+         "appium:automationName": "UiAutomator2",
+         "appium:app": "ShopApp",
+         "holtdroid:options": { record: true, name: `smoke ${process.env.GITHUB_SHA ?? ""}`.trim() },
+       },
+     ],
+     framework: "mocha",
+     mochaOpts: { timeout: 120_000 },
+   }
+   ```
+
+   `appium:automationName: UiAutomator2` selects the `native` target: the test drives the app's Android UI through
+   `appium-uiautomator2-server`. The long `connectionRetryTimeout` covers the half minute a device takes to start and
+   the wait for a free one.
+
+3. **Write the smoke test** with selectors that survive redesigns: `id`, then `accessibility id`, then
+   `-android uiautomator`:
+
+   ```js title="test/smoke/start.js"
+   describe("app start", () => {
+     it("shows the welcome screen", async () => {
+       const title = await $('android=new UiSelector().resourceId("com.example.shop:id/welcome_title")')
+       await title.waitForDisplayed({ timeout: 30_000 })
+     })
+
+     it("opens the catalog as a guest", async () => {
+       await $("~Continue as guest").click()
+       await $("~Catalog").waitForDisplayed({ timeout: 30_000 })
+     })
+   })
+   ```
+
+   The session's [Inspector](/session-tools/inspector/) tab verifies selectors on a live device and copies ready
+   snippets.
+
+4. **Pin a marker per test**, so the recording reads as a list of tests and a failure is one click away. Add to
+   `wdio.conf.js`:
+
+   ```js title="wdio.conf.js"
+   afterTest: async (test, context, { passed, error }) => {
+     const label = `${test.title}${error ? `: ${error.message}` : ""}`.slice(0, 120)
+     await fetch(`https://holtdroid.example.com/wd/hub/session/${browser.sessionId}/holtdroid/markers`, {
+       method: "POST",
+       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+       body: JSON.stringify({ kind: passed ? "pass" : "fail", label }),
+     })
+   },
+   ```
+
+   The answer carries a `url` that opens the recording at that moment, and a `share` link once the recording is shared
+   with `POST recording {"share": true}` ([Recordings and markers](/tools/webdriver/#recordings-and-markers)).
+
+5. **Run it in the pipeline:**
+
+   ```yaml title=".github/workflows/smoke.yml"
+   name: smoke
+   on: [pull_request]
+   jobs:
+     smoke:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-node@v4
+           with: { node-version: 22 }
+         - run: npm ci
+         - run: ./gradlew assembleRelease
+         - name: Upload to Holtdroid
+           env: { HOLTDROID_TOKEN: "${{ secrets.HOLTDROID_TOKEN }}" }
+           run: |
+             curl -sS --fail-with-body -u "ci:$HOLTDROID_TOKEN" \
+               -F "file=@app/build/outputs/apk/release/app-release.apk" -F "custom_id=ShopApp" \
+               https://holtdroid.example.com/wd/app-automate/upload
+         - name: Smoke tests
+           env: { HOLTDROID_TOKEN: "${{ secrets.HOLTDROID_TOKEN }}" }
+           run: npx wdio run wdio.conf.js
+   ```
+
+</Steps>
+
+## Parallelism and the device pool
+
+Every WebDriver session is one device, from `POST /session` until `quit`. How many run at once is limited three ways:
+
+| Limit                         | Where                                                                       | When it's reached                                                     |
+| ----------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Your client's parallelism     | `maxInstances` (WebdriverIO), JUnit/TestNG thread count                     | -                                                                     |
+| The CI account's device limit | `maxSessions` on the Users page, or `holtdroid users create --max-sessions` | New sessions fail: "you already run as many devices as you may"       |
+| Free slots in the pool        | `slots` of `provider-docker`, emulator nodes, phones                        | New sessions wait in line, up to `webdriver.startTimeout` (5 minutes) |
+
+Set the client's parallelism to the CI account's limit, and keep that limit below the pool's slots so people still
+get devices while the suite runs. With `"queue": false` in `holtdroid:options` a session fails at once when nothing is
+free, instead of waiting.
+
+Starting a device takes about half a minute, so a device per test is expensive. Keep one session per spec file or test
+class and reset the app between tests with `POST app/clear-data`, or with `app/clear-webview` to keep the native login
+([Several tests on one device](/tools/webdriver/#several-tests-on-one-device)).
+
+## Tips
+
+- **Same capabilities, other conditions:** `location`, `network` (for example `subway`), `device` (`darkMode`,
+  `locales`, `timeZone`) and `webview` in `holtdroid:options` run the same smoke test in another country, on a bad
+  network or on another WebView ([`holtdroid:options`](/tools/webdriver/#holtdroidoptions)).
+- **Java and Kotlin:** `AndroidDriver` with `UiAutomator2Options` and `selenide-appium` work unchanged;
+  [WebDriver](/tools/webdriver/#a-junit-5-and-selenide-integration) has a JUnit 5 extension that links each failure to
+  its recording.
+- **Coming from BrowserStack, Moon or Selenoid:** their capabilities are mapped
+  ([Moving from BrowserStack, Moon or Selenoid](/tools/webdriver/#moving-from-browserstack-moon-or-selenoid)).
+- **Watch a run live:** the new session's `holtdroid:session.url` opens it in the portal.
+- **Tests the agent wrote:** an AI agent can explore the app and produce these tests
+  ([Let an AI agent drive devices](/use-cases/ai-agent/)).
+
+<Aside type="caution">
+  Don't put the token into the hub URL: clients tend to log it. Send it as a header or as the HTTP Basic password.
+</Aside>
+
+## Related
+
+<CardGrid>
+  <LinkCard title="CI pipelines" href="/tools/ci/" description="Upload scripts, PR launch links and pipeline jobs." />
+  <LinkCard title="WebDriver" href="/tools/webdriver/" description="Targets, options, device extensions and errors." />
+  <LinkCard title="Inspector" href="/session-tools/inspector/" description="Check selectors on a live device." />
+  <LinkCard
+    title="Nightly builds for QA"
+    href="/use-cases/qa-nightly-builds/"
+    description="Hand the build to testers after the smoke test passes."
+  />
+</CardGrid>
