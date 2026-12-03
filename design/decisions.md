@@ -6715,8 +6715,13 @@ and once for the home screen edit (#126).
   `am start HOME`. `agent.Config.PlacesHome` (not resumed, redroid root,
   a valid package) tells the redroid boot step whether `Home()` will run;
   if so the boot step only handles the Nexus launcher, otherwise both as
-  before. An install that fails before `Home()` leaves Launcher3 without
-  rotation on a session that has failed anyway.
+  before. Launcher3's home screen therefore doesn't rotate until `Home()`
+  runs after the install; the user is watching the install status then, not
+  the home screen. An install that fails before `Home()` leaves Launcher3
+  without rotation on a session that has failed anyway. `Home()` writes the
+  pref right after its `am force-stop`, before any step that can fail, so a
+  `Home()` that errors has lost the adb shell itself and a fallback shell
+  would fail the same way; the agent only logs it.
 
 **Consequences.** About 123 MB less private memory per watched session and
 about 0.5 s less CPU at stream start; one Launcher3 cold start less; about

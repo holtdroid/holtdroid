@@ -169,13 +169,9 @@ func (a ADB) waitDevice(ctx context.Context) error {
 	return err
 }
 
-// bootCompleted waits on the device for sys.boot_completed, up to 30 s per
-// adb shell.
 const bootCompleted = `for i in $(seq 300); do [ "$(getprop sys.boot_completed)" = 1 ] && echo 1 && exit; sleep 0.1; done`
 
-// WaitBoot blocks until the device reports sys.boot_completed. Each wait runs
-// as one adb shell; when it fails or runs out, the device is looked up (and
-// a network device connected) again.
+// WaitBoot blocks until the device reports sys.boot_completed.
 func (a ADB) WaitBoot(ctx context.Context) error {
 	for {
 		err := a.waitDevice(ctx)

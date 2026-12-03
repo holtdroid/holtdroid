@@ -104,8 +104,6 @@ const (
 	startHome      = "am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"
 )
 
-// allowRotation turns on the home screen rotation of launcher $p, which is
-// stopped.
 const allowRotation = `if ! ` + allowsRotation + `; then
   d=/data/data/$p/shared_prefs; f=` + rotationPrefs + `
   if [ -f $f ]; then

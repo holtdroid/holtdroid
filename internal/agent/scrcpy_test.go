@@ -45,6 +45,8 @@ type fakeScrcpy struct {
 	submix   int
 	sdk      string
 	exit     error
+	pushErr  error
+	fwdErr   error
 }
 
 func newFakeScrcpy(t *testing.T) *fakeScrcpy {
@@ -161,13 +163,16 @@ func (f *fakeScrcpy) Push(_ context.Context, _, remote string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pushes = append(f.pushes, remote)
-	return nil
+	return f.pushErr
 }
 
 func (f *fakeScrcpy) ForwardTo(_ context.Context, remote string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.forwards = append(f.forwards, remote)
+	if f.fwdErr != nil {
+		return 0, f.fwdErr
+	}
 	return f.ln.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -324,18 +329,24 @@ func TestScrcpyBridge(t *testing.T) {
 
 func TestScrcpyRemovesJarOnFailure(t *testing.T) {
 	tests := []struct {
-		name   string
-		exit   error
-		cancel bool
-		want   string
+		name    string
+		exit    error
+		pushErr error
+		fwdErr  error
+		cancel  bool
+		want    string
 	}{
-		{"server exits", errors.New("killed"), false, "scrcpy server exited"},
-		{"viewer leaves", nil, true, "context canceled"},
+		{"server exits", errors.New("killed"), nil, nil, false, "scrcpy server exited"},
+		{"viewer leaves", nil, nil, nil, true, "context canceled"},
+		{"push fails", nil, errors.New("no space"), nil, false, "no space"},
+		{"forward fails", nil, nil, errors.New("no device"), false, "no device"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dev := newFakeScrcpy(t)
 			dev.exit = tt.exit
+			dev.pushErr = tt.pushErr
+			dev.fwdErr = tt.fwdErr
 			s := NewScrcpy(DefaultScrcpyConfig(), dev, slog.New(slog.DiscardHandler))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
