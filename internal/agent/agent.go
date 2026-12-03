@@ -361,6 +361,12 @@ func (a *Agent) Run(parent context.Context) {
 		}
 	}
 
+	var webview *prefetch
+	if a.cfg.WebView.URL != "" && !a.cfg.Resume {
+		webview = a.prefetch(ctx, a.cfg.WebView.URL, "holtdroid-webview-*.apk", "WebView")
+	}
+	apk := a.prefetch(ctx, a.cfg.ArtifactURL, "holtdroid-*.apk", "APK")
+
 	a.setStatus(contract.StateBooting, "Booting Android")
 	booted := make(chan struct{})
 	go func() {
@@ -404,7 +410,7 @@ func (a *Agent) Run(parent context.Context) {
 		}
 	}
 
-	if err := a.run(ctx); err != nil {
+	if err := a.run(ctx, apk, webview); err != nil {
 		a.fail(err)
 		<-ctx.Done()
 		if parent.Err() != nil {
@@ -434,14 +440,14 @@ type exportResult struct {
 	err  error
 }
 
-func (a *Agent) run(ctx context.Context) error {
-	if a.cfg.WebView.URL != "" && !a.cfg.Resume {
-		if err := a.installWebView(ctx, a.cfg.WebView); err != nil {
+func (a *Agent) run(ctx context.Context, download, webview *prefetch) error {
+	if webview != nil {
+		if err := a.installWebView(ctx, a.cfg.WebView, webview); err != nil {
 			return fmt.Errorf("install WebView %s: %w", a.cfg.WebView.Version, err)
 		}
 	}
 	a.setStatus(contract.StateInstalling, "Downloading the APK")
-	apk, err := a.download(ctx, a.cfg.ArtifactURL)
+	apk, err := download.wait(ctx)
 	if err != nil {
 		return err
 	}
@@ -679,9 +685,9 @@ const builtinWebView = "com.android.webview"
 // installWebView installs a com.android.webview build as an update of the
 // built-in WebView, which then serves every app. A build of another package
 // is installed next to it and made the WebView implementation.
-func (a *Agent) installWebView(ctx context.Context, w contract.WebViewInstall) error {
+func (a *Agent) installWebView(ctx context.Context, w contract.WebViewInstall, download *prefetch) error {
 	a.setStatus(contract.StateInstalling, "Downloading WebView "+w.Version)
-	file, err := a.fetch(ctx, w.URL, "holtdroid-webview-*.apk", "WebView")
+	file, err := download.wait(ctx)
 	if err != nil {
 		return err
 	}
@@ -701,6 +707,31 @@ func (a *Agent) installWebView(ctx context.Context, w contract.WebViewInstall) e
 	}
 	a.log.Info("installed WebView", "version", w.Version, "package", cmp.Or(w.Package, builtinWebView))
 	return nil
+}
+
+// prefetch downloads a file in the background, while Android boots.
+type prefetch struct {
+	done chan struct{}
+	file string
+	err  error
+}
+
+func (a *Agent) prefetch(ctx context.Context, url, pattern, what string) *prefetch {
+	p := &prefetch{done: make(chan struct{})}
+	go func() {
+		defer close(p.done)
+		p.file, p.err = a.fetch(ctx, url, pattern, what)
+	}()
+	return p
+}
+
+func (p *prefetch) wait(ctx context.Context) (string, error) {
+	select {
+	case <-p.done:
+		return p.file, p.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 func (a *Agent) download(ctx context.Context, artifactURL string) (string, error) {

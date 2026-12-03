@@ -6578,6 +6578,8 @@ the home screen kept the stock icons. The boot animation
 - The home screen edit takes the first `launcher*.db` under Launcher3's
   `databases` that has a `favorites` table.
 - The agent polls `sys.boot_completed` every 500 ms instead of 2 s.
+- The agent downloads the APK and a picked WebView as soon as it starts,
+  while Android boots, instead of after `adb root`.
 - Before it starts the app the agent waits up to 15 s for Android's
   default network (`dumpsys connectivity`: `Active default network`). The
   simulated Wi-Fi (#105) joins about 4 s and gets its lease about 7 s after

@@ -266,8 +266,9 @@ The agent (`internal/agent/redroid`):
    directly at `127.0.0.1:27042`. Android's container ending fails the
    session; a later failure (the first install, instrumentation) leaves the
    device running for inspection.
-2. Downloads the APK from the api and runs `adb install -r -d -g` (`-d`
-   lets later builds downgrade). The generated session wallpaper (`system.js`
+2. Installs the APK from the api with `adb install -r -d -g` (`-d`
+   lets later builds downgrade); the APK and a picked WebView are
+   downloaded while Android boots. The generated session wallpaper (`system.js`
    drawing with `Canvas` inside `system_server`) is off on redroid
    (`noWallpaper`): attaching to `system_server` there breaks frida-server.
    holtdroid-redroid's overlays show a static logo wallpaper and no search
