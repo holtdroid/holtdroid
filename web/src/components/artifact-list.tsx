@@ -262,8 +262,8 @@ export function ArtifactList({
         )}
       </header>
 
-      <div className="bg-muted flex min-w-0 items-center gap-2.5 rounded-full p-1.5">
-        <label className="bg-card text-muted-foreground focus-within:ring-ring/50 flex h-9 w-[300px] max-w-full min-w-0 shrink items-center gap-2 rounded-full border px-3.5 focus-within:ring-3">
+      <div className="bg-muted flex min-w-0 items-center gap-2.5 rounded-[14px] p-1.5">
+        <label className="bg-card text-muted-foreground focus-within:ring-ring/50 flex h-9 w-[300px] max-w-full min-w-0 shrink items-center gap-2 rounded-lg border px-3.5 focus-within:ring-3">
           <SearchIcon className="size-4 shrink-0" />
           <input
             ref={search}
@@ -291,7 +291,7 @@ export function ArtifactList({
                   aria-pressed={source === s}
                   onClick={() => setSource(s)}
                   className={cn(
-                    "h-8 shrink-0 rounded-full border px-3 text-[13px] whitespace-nowrap transition-colors",
+                    "h-8 shrink-0 rounded-lg border px-3 text-[13px] whitespace-nowrap transition-colors",
                     source === s
                       ? "bg-primary text-primary-foreground border-primary"
                       : "bg-card hover:border-foreground/30",

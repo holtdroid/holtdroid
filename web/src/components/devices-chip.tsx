@@ -21,7 +21,7 @@ export function DevicesChip({ className }: { className?: string }) {
         <button
           type="button"
           className={cn(
-            "bg-muted text-muted-foreground hover:text-foreground flex h-8 shrink-0 items-center gap-3 rounded-full px-3.5 text-xs transition-colors",
+            "bg-muted text-muted-foreground hover:text-foreground flex h-8 shrink-0 items-center gap-3 rounded-lg px-3.5 text-xs transition-colors",
             className,
           )}
         >

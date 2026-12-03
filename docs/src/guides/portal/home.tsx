@@ -328,7 +328,7 @@ export function Home({ s }: { s: PortalState }) {
         <span className="relative ml-auto">
           <span
             data-g="devices"
-            className="bg-muted text-muted-foreground flex h-8 items-center gap-3 rounded-full px-3.5 text-xs"
+            className="bg-muted text-muted-foreground flex h-8 items-center gap-3 rounded-lg px-3.5 text-xs"
           >
             <span>
               <span className="text-success font-semibold">{free}</span> of 6 devices free
@@ -370,10 +370,10 @@ export function Home({ s }: { s: PortalState }) {
           )}
         </span>
       </header>
-      <div className="bg-muted flex items-center gap-2.5 rounded-full p-1.5">
+      <div className="bg-muted flex items-center gap-2.5 rounded-[14px] p-1.5">
         <label
           data-g="search"
-          className="bg-card text-muted-foreground flex h-9 w-64 items-center gap-2 rounded-full border px-3.5"
+          className="bg-card text-muted-foreground flex h-9 w-64 items-center gap-2 rounded-lg border px-3.5"
         >
           <SearchIcon className="size-4 shrink-0" />
           <input
@@ -385,11 +385,11 @@ export function Home({ s }: { s: PortalState }) {
           <kbd className="rounded-[5px] border px-[5px] py-px font-sans text-[11px]">/</kbd>
         </label>
         <span className="bg-border h-5 w-px" />
-        <span className="bg-primary text-primary-foreground grid h-8 place-items-center rounded-full px-3 text-[13px]">
+        <span className="bg-primary text-primary-foreground grid h-8 place-items-center rounded-lg px-3 text-[13px]">
           All
         </span>
-        <span className="bg-card grid h-8 place-items-center rounded-full border px-3 text-[13px]">slack</span>
-        <span className="bg-card grid h-8 place-items-center rounded-full border px-3 text-[13px]">uploads</span>
+        <span className="bg-card grid h-8 place-items-center rounded-lg border px-3 text-[13px]">slack</span>
+        <span className="bg-card grid h-8 place-items-center rounded-lg border px-3 text-[13px]">uploads</span>
       </div>
       <section className="flex min-h-0 flex-col gap-2.5">
         <h2 className="text-[13px] font-semibold">Apps</h2>
