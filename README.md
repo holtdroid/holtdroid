@@ -10,9 +10,22 @@
   <a href="https://github.com/holtdroid">All repositories</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/holtdroid/holtdroid/releases/latest"><img src="https://img.shields.io/github/v/release/holtdroid/holtdroid?color=3ddc84" alt="Latest release"></a>
+  <a href="https://github.com/holtdroid/holtdroid/actions/workflows/ci.yml"><img src="https://github.com/holtdroid/holtdroid/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/holtdroid/holtdroid?color=3ddc84" alt="License: Apache-2.0"></a>
+  <a href="https://holtdroid.dev/"><img src="https://img.shields.io/badge/docs-EN%20%C2%B7%20RU%20%C2%B7%20UK-3ddc84" alt="Docs in English, Russian and Ukrainian"></a>
+</p>
+
 **Holtdroid** is a self-hosted Android debugging and testing workstation in a browser tab — built for full native and hybrid app debugging with a sharp focus on **browsers and WebViews**.
 
 Boot Android 11–16 on demand (on Docker Compose, Kubernetes, or real USB phones), install any APK untouched from Slack, S3, GitHub releases or a browser upload, and debug everything side by side: live screen, Chrome DevTools attached to every WebView, Native UI Inspector, decrypted HTTPS MITM proxy with live traffic rules, Frida scripts, per-session VPN, recordings, W3C WebDriver/Appium and an MCP server for AI coding agents.
+
+**Who it's for:**
+
+- **Web and frontend developers** whose users open the product inside an app's WebView or an old Chrome: reproduce the bug on exactly that Android and WebView version and inspect it with DevTools, without patching the APK.
+- **QA and mobile teams** who want a shared device pool on their own hardware instead of a cloud device farm: bounded slots, idle reaper, sign-in, recordings and Appium.
+- **AI coding agents**: the MCP server lets Claude, Cursor or Codex launch a device, tap through the UI, read the WebView DOM and watch decrypted traffic.
 
 <p align="center">
   <img src="docs/src/assets/readme/session-workspace.svg" alt="Holtdroid browser session workspace: live Android screen with UI Inspector overlay, device controls, decrypted HTTPS MITM proxy and WebView DevTools">
@@ -35,7 +48,13 @@ Boot Android 11–16 on demand (on Docker Compose, Kubernetes, or real USB phone
 
 ## Quick start
 
-### Docker Compose (single Linux host or Apple Silicon macOS via Lima)
+### Docker Compose on Linux
+
+Android runs in containers on the host's kernel, so the kernel needs binder. Check it first:
+
+```sh
+grep -w binder /proc/devices || sudo modprobe binder_linux   # Ubuntu: apt install linux-modules-extra-$(uname -r)
+```
 
 ```sh
 curl -LO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml
@@ -43,7 +62,21 @@ docker compose up -d
 # open http://localhost:8080
 ```
 
-Runs with local storage, no sign-in, and the Chromium & Holtdroid WebView catalogs synced out of the box. See the [Docker Compose guide](https://holtdroid.dev/start/docker/) (including the ready-made Apple Silicon Lima config `deploy/docker/lima-holtdroid.yaml`) or the [Kubernetes / Helm installation guide](https://holtdroid.dev/start/installation/).
+### Docker Compose on Apple Silicon macOS
+
+Docker Desktop and OrbStack ship kernels without binder, so Holtdroid runs Docker inside a small Lima VM that has it:
+
+```sh
+brew install lima
+curl -LO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/lima-holtdroid.yaml
+curl -LO https://raw.githubusercontent.com/holtdroid/holtdroid/main/deploy/docker/compose.yaml
+limactl start --yes --name=holtdroid lima-holtdroid.yaml
+export DOCKER_HOST="unix://$HOME/.lima/holtdroid/sock/docker.sock"
+docker compose up -d
+# open http://localhost:8080
+```
+
+Both run with local storage, no sign-in, and the Chromium & Holtdroid WebView catalogs synced out of the box. See the [Docker Compose guide](https://holtdroid.dev/start/docker/) or the [Kubernetes / Helm installation guide](https://holtdroid.dev/start/installation/).
 
 ### Local UI development (no containers needed)
 
@@ -73,8 +106,12 @@ One Go binary (`holtdroid`) runs as small stateless services (`api`, `provider-e
 
 ## Requirements
 
-- **Host:** Linux (`x86_64` or `arm64`) with Android binderfs (`CONFIG_ANDROID_BINDERFS`) and optionally a Mesa GPU (hosts without one fall back to software rendering), or Apple Silicon macOS via Lima (`deploy/docker/lima-holtdroid.yaml`). Runs on Docker Engine 25+ with Compose or Kubernetes 1.31+ (containerd 2.0+ with NRI).
+- **Host:** Linux (`x86_64` or `arm64`) with Android binderfs (`CONFIG_ANDROID_BINDERFS`: Android's IPC lives in the kernel, and containers share the host's) and optionally a Mesa GPU (hosts without one fall back to software rendering), or Apple Silicon macOS via Lima (`deploy/docker/lima-holtdroid.yaml`). Runs on Docker Engine 25+ with Compose or Kubernetes 1.31+ (containerd 2.0+ with NRI).
 - **Optional:** OIDC provider or forward-auth proxy, S3 bucket for sources/APK cache, sing-box VPN configs, real Android phones over USB.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); issues labelled [`good first issue`](https://github.com/holtdroid/holtdroid/labels/good%20first%20issue) are a gentle way in.
 
 ## Acknowledgements
 
