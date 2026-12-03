@@ -57,7 +57,8 @@ The agent starts the app under Frida to turn on WebView debugging; nothing
 in the APK changes.
 
 - The session fails with `adb root: …` or `start frida-server: …`: after
-  boot the agent runs `adb root`, pushes `frida-server` and starts it.
+  boot the agent runs `adb root`, pushes `frida-server` and starts it
+  (the push starts while Android boots).
   The redroid images are userdebug builds, so `adb root` works; a different
   image in `redroid.images` must be one too.
 - Only the app's main process is instrumented. A WebView in another

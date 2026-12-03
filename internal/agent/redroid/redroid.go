@@ -6,9 +6,11 @@ package redroid
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -162,6 +164,10 @@ const (
 const fridaRemote = "/data/local/tmp/frida-server"
 
 func (r *Redroid) prepare(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	pushed := make(chan error, 1)
+	go func() { pushed <- r.pushFrida(ctx) }()
 	r.log.Info("waiting for Android to boot")
 	if err := r.adb.WaitBoot(ctx); err != nil {
 		return fmt.Errorf("boot: %w", err)
@@ -197,7 +203,7 @@ func (r *Redroid) prepare(ctx context.Context) error {
 	if _, err := r.adb.Shell(ctx, "dumpsys battery set level 65 && dumpsys battery unplug && dumpsys battery set status 3 && dumpsys battery set present 1"); err != nil {
 		r.log.Warn("could not set the battery", "err", err)
 	}
-	if err := r.adb.Push(ctx, r.cfg.FridaServer, fridaRemote); err != nil {
+	if err := <-pushed; err != nil {
 		return err
 	}
 	if _, err := r.adb.Shell(ctx, "pkill -x frida-server; chmod 755 "+fridaRemote+" && "+fridaRemote+" -D </dev/null >/dev/null 2>&1"); err != nil {
@@ -213,6 +219,24 @@ func (r *Redroid) prepare(ctx context.Context) error {
 		case <-ctx.Done():
 			return fmt.Errorf("frida-server did not start: %w", ctx.Err())
 		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// pushFrida copies frida-server while Android boots, as soon as init has
+// made /data/local/tmp, and again if adbd restarts in the middle.
+func (r *Redroid) pushFrida(ctx context.Context) error {
+	for {
+		_, err := r.adb.Shell(ctx, "test -d "+path.Dir(fridaRemote))
+		if err == nil {
+			if err = r.adb.Push(ctx, r.cfg.FridaServer, fridaRemote); err == nil {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("push frida-server: %w", errors.Join(ctx.Err(), err))
+		case <-time.After(time.Second):
 		}
 	}
 }

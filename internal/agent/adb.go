@@ -195,8 +195,12 @@ func (a ADB) WaitBoot(ctx context.Context) error {
 	}
 }
 
-// Root restarts adbd as root and waits until it is back.
+// Root restarts adbd as root and waits until it is back, unless it already
+// runs as root.
 func (a ADB) Root(ctx context.Context) error {
+	if out, err := a.Shell(ctx, "id -u"); err == nil && strings.TrimSpace(out) == "0" {
+		return nil
+	}
 	if _, err := a.run(ctx, "root"); err != nil {
 		return err
 	}

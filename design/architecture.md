@@ -258,11 +258,13 @@ has an IP it is empty and the UI does not open the agent's status stream.
 
 The agent (`internal/agent/redroid`):
 
-1. Connects adb to `127.0.0.1:5555` (redroid's adbd), waits for
-   `sys.boot_completed`, runs `adb root` (reconnecting, adbd drops the
-   connection when it restarts), adds the VPN routes when a sidecar runs
-   (see "VPN"), sets the battery, pushes and starts `frida-server` (same
-   pinned version as the agent's devkit, decision #23). The agent reaches it
+1. Connects adb to `127.0.0.1:5555` (redroid's adbd), pushes
+   `frida-server` (same pinned version as the agent's devkit, decision #23)
+   as soon as `/data/local/tmp` exists while Android boots, waits for
+   `sys.boot_completed`, runs `adb root` unless adbd already runs as root
+   (reconnecting, adbd drops the connection when it restarts), adds the VPN
+   routes when a sidecar runs (see "VPN"), sets the battery and starts
+   `frida-server`. The agent reaches it
    directly at `127.0.0.1:27042`. Android's container ending fails the
    session; a later failure (the first install, instrumentation) leaves the
    device running for inspection.

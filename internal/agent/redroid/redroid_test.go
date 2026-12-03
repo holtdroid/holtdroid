@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 type fakeADB struct {
+	mu     sync.Mutex
 	calls  []string
+	pushes []string
 	pidofs int
 	// noTun fails this many route scripts, as before the sidecar's tun exists.
 	noTun int
@@ -20,21 +23,35 @@ type fakeADB struct {
 }
 
 func (f *fakeADB) WaitBoot(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, "wait-boot")
 	return nil
 }
 
 func (f *fakeADB) Root(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, "root")
 	return nil
 }
 
 func (f *fakeADB) Push(_ context.Context, local, remote string) error {
-	f.calls = append(f.calls, "push "+local+" "+remote)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pushes = append(f.pushes, local+" "+remote)
 	return nil
 }
 
 func (f *fakeADB) Shell(_ context.Context, cmd string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if cmd == "test -d /data/local/tmp" {
+		return "", nil
+	}
+	if strings.HasPrefix(cmd, "pkill -x frida-server") && len(f.pushes) == 0 {
+		return "", errors.New("frida-server not pushed")
+	}
 	f.calls = append(f.calls, cmd)
 	if strings.Contains(cmd, "ip link show holtdroid0") && f.noTun > 0 {
 		f.noTun--
@@ -78,13 +95,15 @@ func TestPrepare(t *testing.T) {
 				LockScreenOverlay,
 				allowHomeRotation,
 				"dumpsys battery set level 65 && dumpsys battery unplug && dumpsys battery set status 3 && dumpsys battery set present 1",
-				"push /opt/holtdroid/frida-server /data/local/tmp/frida-server",
 				"pkill -x frida-server; chmod 755 /data/local/tmp/frida-server && /data/local/tmp/frida-server -D </dev/null >/dev/null 2>&1",
 				"pidof frida-server",
 				"pidof frida-server",
 			}
 			if !slices.Equal(adb.calls, want) {
 				t.Fatalf("calls\n%s\nwant\n%s", strings.Join(adb.calls, "\n"), strings.Join(want, "\n"))
+			}
+			if want := []string{"/opt/holtdroid/frida-server /data/local/tmp/frida-server"}; !slices.Equal(adb.pushes, want) {
+				t.Fatalf("pushes %q, want %q", adb.pushes, want)
 			}
 		})
 	}
