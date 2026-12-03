@@ -14,8 +14,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 )
 
 type SSHInfo struct {
@@ -103,7 +104,7 @@ func (s *Server) gatewayReplicas(ctx context.Context) ([]string, error) {
 }
 
 // sshSession resolves a session slug, "{provider}-{id}".
-func (s *Server) sshSession(ctx context.Context, slug string) (contract.SSHSession, error) {
+func (s *Server) sshSession(ctx context.Context, slug string) (sshgw.SSHSession, error) {
 	names := slices.Clone(s.provOrder)
 	slices.SortFunc(names, func(a, b string) int { return len(b) - len(a) })
 	for _, name := range names {
@@ -116,11 +117,11 @@ func (s *Server) sshSession(ctx context.Context, slug string) (contract.SSHSessi
 			continue
 		}
 		if err != nil {
-			return contract.SSHSession{}, err
+			return sshgw.SSHSession{}, err
 		}
-		return contract.SSHSession{Provider: name, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL}, nil
+		return sshgw.SSHSession{Provider: name, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL}, nil
 	}
-	return contract.SSHSession{}, fmt.Errorf("%w: session %q", contract.ErrNotFound, slug)
+	return sshgw.SSHSession{}, fmt.Errorf("%w: session %q", contract.ErrNotFound, slug)
 }
 
 func (s *Server) SSHActivity(ctx context.Context, slug string) error {
@@ -133,19 +134,19 @@ func (s *Server) SSHActivity(ctx context.Context, slug string) error {
 }
 
 func (s *Server) sshHandle(user string) string {
-	return contract.HandlePrefix + s.auth.Pseudonym(user)
+	return sshgw.HandlePrefix + s.auth.Pseudonym(user)
 }
 
-func (s *Server) SSHUserSessions(ctx context.Context, handle string) ([]contract.SSHSession, error) {
+func (s *Server) SSHUserSessions(ctx context.Context, handle string) ([]sshgw.SSHSession, error) {
 	all, errs := s.allSessions(ctx)
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("provider %s: %s", errs[0].Source, errs[0].Message)
 	}
-	var out []contract.SSHSession
+	var out []sshgw.SSHSession
 	for _, provider := range s.provOrder {
 		for _, sess := range all[provider] {
 			if sess.Owner != "" && s.sshHandle(sess.Owner) == handle {
-				ss := contract.SSHSession{
+				ss := sshgw.SSHSession{
 					Provider: provider, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL, Package: sess.Package,
 				}
 				srcName, key, rev := splitRef(sess.ArtifactRef)
@@ -200,7 +201,7 @@ func (s *Server) sshTunnels(ctx context.Context, user string) SSHTunnelList {
 			}
 			mine := SSHTunnels{Provider: key.Provider, ID: key.ID, ADB: []contract.ADBTunnel{}, Reverse: []contract.ReverseTunnel{}}
 			for _, a := range t.ADB {
-				if a.Client == contract.ADBClientSSH && a.User == user {
+				if a.Client == sshgw.ADBClientSSH && a.User == user {
 					mine.ADB = append(mine.ADB, a)
 				}
 			}

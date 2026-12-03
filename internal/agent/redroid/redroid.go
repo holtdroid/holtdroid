@@ -11,12 +11,13 @@ import (
 	"log/slog"
 	"os"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/vpn"
+
+	"github.com/holtdroid/holtdroid/session"
 )
 
 type Config struct {
@@ -279,19 +280,11 @@ func (r *Redroid) sdk(ctx context.Context) int {
 	return sdk
 }
 
-var dexoptFilter = regexp.MustCompile(`^[a-z][a-z-]*$`)
-
-// ValidDexopt reports whether filter can be redroid.dexopt: empty or an ART
-// compiler filter name such as skip, verify or speed-profile.
-func ValidDexopt(filter string) bool {
-	return filter == "" || dexoptFilter.MatchString(filter)
-}
-
 // DexoptFilter is the compiler filter installs get on Android sdk: skip
 // needs Android 12's PackageManager, Android 11's rejects it and restarts
 // system_server, so it gets verify there.
 func DexoptFilter(filter string, sdk int) string {
-	if !ValidDexopt(filter) {
+	if !session.ValidDexopt(filter) {
 		return ""
 	}
 	if filter == "skip" && sdk > 0 && sdk < 31 {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func (a *Agent) SystemBars(ctx context.Context) (contract.SystemBars, error) {

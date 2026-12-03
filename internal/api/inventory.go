@@ -8,9 +8,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
 type ProviderInventory struct {

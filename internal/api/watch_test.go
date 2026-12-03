@@ -10,7 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 func TestSessionWatchShareAndReadOnlyProxy(t *testing.T) {

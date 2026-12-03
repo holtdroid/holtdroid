@@ -16,10 +16,10 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/internal/config"
-	"github.com/holtdroid/holtdroid/internal/secrets"
-	"github.com/holtdroid/holtdroid/internal/telemetry"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/telemetry"
 )
 
 var version = "dev"

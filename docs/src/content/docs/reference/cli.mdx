@@ -168,25 +168,25 @@ recordings and app data are on. It ignores `--config`.
 holtdroid dev --apks ~/Downloads --auth password --password pw
 ```
 
-| Flag                 | Default                 | What                                                                             |
-| -------------------- | ----------------------- | -------------------------------------------------------------------------------- |
-| `--listen`           | `:8080`                 | Portal address                                                                   |
-| `--apks`             | `internal/apk/testdata` | Read-only directory with APKs to list                                            |
-| `--uploads`          | a temporary directory   | Directory for uploaded APKs                                                      |
-| `--cache`            | a temporary directory   | APK cache directory                                                              |
-| `--auth`             | `anonymous`             | `anonymous`, `password`, `users` (the first admin link is logged) or `none`      |
-| `--password`         |                         | Shared password for `--auth password`                                            |
-| `--slots`            | `4`                     | Number of fake devices                                                           |
-| `--idle-timeout`     | `30m`                   | Session idle timeout                                                             |
-| `--step-delay`       | `2s`                    | Delay between fake boot stages                                                   |
-| `--no-direct`        | `false`                 | Fake devices offer no direct (VPN-less) location                                 |
-| `--default-location` | the first offered       | Location fake sessions start in                                                  |
-| `--agents`           | `:8090`                 | Address of the fake device agents                                                |
-| `--tunnels`          | `:8091`                 | Address of the fake agents' tunnel endpoints                                     |
-| `--ssh`              | `:2222`                 | Address of the in-process ssh-gateway                                            |
-| `--ssh-api`          | `:8092`                 | Address of the in-process ssh-gateway's internal API                             |
-| `--connect-clients`  | `bin/connect`           | Directory with the client builds (`holtdroid-{os}-{arch}`) served by `tunnel.sh` |
-| `--metrics`          | off                     | Address for Prometheus metrics                                                   |
+| Flag                 | Default               | What                                                                             |
+| -------------------- | --------------------- | -------------------------------------------------------------------------------- |
+| `--listen`           | `:8080`               | Portal address                                                                   |
+| `--apks`             | `apk/testdata`        | Read-only directory with APKs to list                                            |
+| `--uploads`          | a temporary directory | Directory for uploaded APKs                                                      |
+| `--cache`            | a temporary directory | APK cache directory                                                              |
+| `--auth`             | `anonymous`           | `anonymous`, `password`, `users` (the first admin link is logged) or `none`      |
+| `--password`         |                       | Shared password for `--auth password`                                            |
+| `--slots`            | `4`                   | Number of fake devices                                                           |
+| `--idle-timeout`     | `30m`                 | Session idle timeout                                                             |
+| `--step-delay`       | `2s`                  | Delay between fake boot stages                                                   |
+| `--no-direct`        | `false`               | Fake devices offer no direct (VPN-less) location                                 |
+| `--default-location` | the first offered     | Location fake sessions start in                                                  |
+| `--agents`           | `:8090`               | Address of the fake device agents                                                |
+| `--tunnels`          | `:8091`               | Address of the fake agents' tunnel endpoints                                     |
+| `--ssh`              | `:2222`               | Address of the in-process ssh-gateway                                            |
+| `--ssh-api`          | `:8092`               | Address of the in-process ssh-gateway's internal API                             |
+| `--connect-clients`  | `bin/connect`         | Directory with the client builds (`holtdroid-{os}-{arch}`) served by `tunnel.sh` |
+| `--metrics`          | off                   | Address for Prometheus metrics                                                   |
 
 `make dev` runs it with the test APKs; see
 [Local development](/start/local-development/).

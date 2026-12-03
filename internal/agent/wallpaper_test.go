@@ -16,7 +16,7 @@ func TestWallpaper(t *testing.T) {
 		file string
 		want [][2]string
 	}{
-		{"apk", "../apk/testdata/helloworld.apk", [][2]string{
+		{"apk", "../../apk/testdata/helloworld.apk", [][2]string{
 			{"session", "s1"},
 			{"user", "alice"},
 			{"started", "2026-10-17 06:05:03 UTC"},

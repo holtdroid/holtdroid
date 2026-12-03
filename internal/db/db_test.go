@@ -11,8 +11,8 @@ import (
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 
-	"github.com/holtdroid/holtdroid/internal/secrets"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 func TestOpen(t *testing.T) {

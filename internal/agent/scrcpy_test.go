@@ -19,7 +19,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // fakeScrcpy imitates adb forward plus a scrcpy server: until the server

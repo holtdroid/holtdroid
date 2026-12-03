@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/agent/redroid"
-	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/netem"
 )
 

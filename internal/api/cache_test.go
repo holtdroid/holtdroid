@@ -7,9 +7,9 @@ import (
 	"path"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/apk"
+	"github.com/holtdroid/holtdroid/apk"
 	src "github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 func TestCacheKeepsMetadataWithoutAPK(t *testing.T) {
@@ -18,7 +18,7 @@ func TestCacheKeepsMetadataWithoutAPK(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := func(_ context.Context, _, _ string) (io.ReadCloser, error) {
-		return os.Open("../apk/testdata/helloworld.apk")
+		return os.Open("../../apk/testdata/helloworld.apk")
 	}
 	c := NewCache(store, 0, open, func(context.Context, string, string) (io.ReadCloser, error) {
 		return nil, storage.ErrNotExist
@@ -70,7 +70,7 @@ func TestCacheMetadataOutlivesTheCacheVolume(t *testing.T) {
 	downloads := 0
 	open := func(_ context.Context, _, _ string) (io.ReadCloser, error) {
 		downloads++
-		return os.Open("../apk/testdata/helloworld.apk")
+		return os.Open("../../apk/testdata/helloworld.apk")
 	}
 	noIcon := func(context.Context, string, string) (io.ReadCloser, error) { return nil, storage.ErrNotExist }
 	a := src.Artifact{ID: "hello.apk", Revision: "r1"}

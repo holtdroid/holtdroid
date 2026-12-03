@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/geoip"
 	"github.com/holtdroid/holtdroid/internal/geoip/geoiptest"
 )

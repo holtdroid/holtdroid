@@ -16,7 +16,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 )
 
 // TunnelDevice is the device side of SSH tunnels. Connections made on the
@@ -31,7 +32,7 @@ type TunnelDevice interface {
 // second port and keeps track of what is open for the UI.
 type Tunnels struct {
 	dev   TunnelDevice
-	shell ShellPolicy
+	shell contract.ShellPolicy
 	log   *slog.Logger
 	now   func() time.Time
 	ctx   context.Context
@@ -51,7 +52,7 @@ type Tunnels struct {
 	probeWait  time.Duration
 }
 
-func NewTunnels(dev TunnelDevice, shell ShellPolicy, log *slog.Logger) *Tunnels {
+func NewTunnels(dev TunnelDevice, shell contract.ShellPolicy, log *slog.Logger) *Tunnels {
 	ctx, stop := context.WithCancel(context.Background())
 	return &Tunnels{
 		dev: dev, shell: shell, log: log, now: time.Now, ctx: ctx, stop: stop,
@@ -62,7 +63,7 @@ func NewTunnels(dev TunnelDevice, shell ShellPolicy, log *slog.Logger) *Tunnels 
 
 func (t *Tunnels) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+contract.TunnelADBPath, t.ServeADB(contract.ADBClientSSH))
+	mux.HandleFunc("GET "+sshgw.TunnelADBPath, t.ServeADB(sshgw.ADBClientSSH))
 	mux.HandleFunc("GET /tunnel/reverse/{port}", t.serveReverse)
 	return mux
 }
@@ -75,7 +76,7 @@ func (t *Tunnels) accept(w http.ResponseWriter, r *http.Request) (net.Conn, func
 	if err != nil {
 		return nil, nil, err
 	}
-	ws.SetReadLimit(contract.TunnelReadLimit)
+	ws.SetReadLimit(sshgw.TunnelReadLimit)
 	stop := context.AfterFunc(t.ctx, func() { _ = ws.CloseNow() })
 	return websocket.NetConn(r.Context(), ws, websocket.MessageBinary), func() { stop() }, nil
 }
@@ -98,7 +99,7 @@ func (t *Tunnels) serveADB(w http.ResponseWriter, r *http.Request, client string
 		return
 	}
 	defer done()
-	user := r.Header.Get(contract.TunnelUserHeader)
+	user := r.Header.Get(sshgw.TunnelUserHeader)
 
 	t.mu.Lock()
 	id := t.nextID
@@ -124,7 +125,7 @@ func (t *Tunnels) serveReverse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "port must be 1-65535", http.StatusBadRequest)
 		return
 	}
-	user := r.Header.Get(contract.TunnelUserHeader)
+	user := r.Header.Get(sshgw.TunnelUserHeader)
 
 	t.mu.Lock()
 	if held, busy := t.reverse[port]; busy {
@@ -154,7 +155,7 @@ func (t *Tunnels) serveReverse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	sess, err := yamux.Client(conn, contract.YamuxConfig())
+	sess, err := yamux.Client(conn, sshgw.YamuxConfig())
 	if err != nil {
 		conn.Close()
 		return
@@ -188,7 +189,7 @@ func (t *Tunnels) forward(port int, sess *yamux.Session, conn net.Conn) {
 	}
 	t.connections(port, 1)
 	defer t.connections(port, -1)
-	contract.Splice(&answered{Stream: stream, up: func() { t.up(port) }}, conn, nil)
+	sshgw.Splice(&answered{Stream: stream, up: func() { t.up(port) }}, conn, nil)
 }
 
 // answered marks the port up once the publisher's side sends anything back.

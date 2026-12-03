@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // Shaper applies profiles to a tun: its egress (what the device sends) is

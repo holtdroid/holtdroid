@@ -18,7 +18,7 @@ import (
 
 	"github.com/frida/frida-go/frida"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // Frida spawns apps through frida-server on the device with the bundles in

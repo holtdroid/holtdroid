@@ -13,8 +13,8 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 func newAppDataHarness(t *testing.T, configure func(*AppDataConfig)) *harness {

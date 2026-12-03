@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // Region is a country whose mobile users a session can stand in for.

@@ -13,10 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/rules"
 	"github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 // WebViewConfig points at the WebView catalog: com.android.webview builds

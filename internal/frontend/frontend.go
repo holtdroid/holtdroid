@@ -21,7 +21,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 var errUpstreamNotFound = errors.New("not found upstream")

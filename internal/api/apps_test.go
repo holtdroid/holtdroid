@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 func TestAppDescriptions(t *testing.T) {

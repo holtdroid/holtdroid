@@ -10,10 +10,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/frontend"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 type DevToolsFrontendView struct {

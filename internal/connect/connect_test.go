@@ -19,14 +19,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/adbproto"
 	"github.com/holtdroid/holtdroid/internal/api"
-	"github.com/holtdroid/holtdroid/internal/audit"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/contract/control"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/sshgateway"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 type portal struct {
@@ -66,7 +67,7 @@ func newPortal(t *testing.T, mod ...func(*sshgateway.Config)) *portal {
 	cfg.PublicURL = ui.URL
 	cfg.Storage.Filesystem.Dir = t.TempDir()
 	cfg.Sources[0].Filesystem.Dir = t.TempDir()
-	apkData, err := os.ReadFile("../apk/testdata/helloworld.apk")
+	apkData, err := os.ReadFile("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func newPortal(t *testing.T, mod ...func(*sshgateway.Config)) *portal {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	contract.RegisterSSHGateway(contract.NewAPI(mux, "gateway"), g)
+	sshgw.RegisterSSHGateway(contract.NewAPI(mux, "gateway"), g)
 	gatewayAPI.Config.Handler = mux
 	go g.Serve(ctx, sshLn)
 	return &portal{t: t, url: ui.URL, ui: srv.Handler(), provider: p}

@@ -29,12 +29,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/holtdroid/holtdroid/apk"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/agent/phone"
-	"github.com/holtdroid/holtdroid/internal/apk"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/secrets"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/vpn"
 )
 
 type Config struct {
@@ -97,7 +97,7 @@ type Phone struct {
 type ADBConfig struct {
 	Bin    string
 	Server string
-	Shell  agent.ShellPolicy
+	Shell  contract.ShellPolicy
 }
 
 // AgentConfig is what session agents get from the provider's config.
@@ -118,7 +118,7 @@ func DefaultConfig() Config {
 		Listen:       ":8080",
 		TunnelListen: ":8081",
 		PublicURL:    "http://localhost:8080",
-		ADB:          ADBConfig{Bin: "adb", Server: "127.0.0.1:5037", Shell: agent.ShellAllowlist},
+		ADB:          ADBConfig{Bin: "adb", Server: "127.0.0.1:5037", Shell: contract.ShellAllowlist},
 		StateFile:    "holtdroid-physical.json",
 		Refresh:      5 * time.Second,
 		ResetTimeout: 5 * time.Minute,
@@ -351,7 +351,7 @@ func (p *Provider) refresh(ctx context.Context) {
 					caps.DevTools = contract.DevToolsAll
 					caps.AppData = true
 				}
-				caps.Shell = p.cfg.ADB.Shell == agent.ShellFull
+				caps.Shell = p.cfg.ADB.Shell == contract.ShellFull
 				info.caps = &caps
 			}
 		}

@@ -19,8 +19,8 @@ import (
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 
-	"github.com/holtdroid/holtdroid/internal/secrets"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 //go:embed migrations/*.sql

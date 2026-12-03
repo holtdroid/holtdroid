@@ -1,7 +1,7 @@
 # Contracts
 
 All inter-service APIs are JSON over HTTP, defined once in
-`internal/contract` as Go interfaces + huma operations:
+`contract` as Go interfaces + huma operations:
 
 | Contract | Interface           | Server registration                    | Go client                                                                                            |
 | -------- | ------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -12,7 +12,7 @@ The api works against the interfaces, so an in-process implementation (as
 `holtdroid dev` does) and an HTTP client are interchangeable. Huma generates
 OpenAPI from the same types: `holtdroid openapi api` (UI API) and
 `holtdroid openapi agent` (Agent API) feed the generated TypeScript clients.
-Round-trip tests (`internal/contract/contract_test.go`) run each built-in
+Round-trip tests (`contract/contract_test.go`) run each built-in
 implementation through a real HTTP server and client; a reusable conformance
 package for third-party implementations is on the roadmap.
 
@@ -28,6 +28,34 @@ Conventions:
   languages should do the same; it is harmless to ignore.
 - Every service may serve Prometheus metrics on its own port
   (`telemetry.metrics.listen`), never on a contract port.
+
+## Public Go packages
+
+Other Go modules (Molo first) import these packages from
+`github.com/holtdroid/holtdroid` (decision #228):
+
+| Package           | What                                                                                  |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `contract`        | Provider, Agent and Node contracts: types, huma registration, Go clients, ShellPolicy |
+| `session`         | runtime-neutral redroid session spec, config validation (`ValidDexopt`)               |
+| `provider/docker` | Provider on the Docker Engine API                                                     |
+| `provider/fake`   | simulated devices for development and tests                                           |
+| `vpn`             | sing-box sidecar config                                                               |
+| `hostinfo`        | CPU, memory, load and sensors of a Linux host                                         |
+| `secrets`         | `env:`, `file:` and `openbao:` secret references                                      |
+| `storage`         | object store: filesystem and S3                                                       |
+| `telemetry`       | Prometheus metrics, OpenTelemetry tracing, huma request metrics                       |
+| `audit`           | audit events (schema v1) and their sinks                                              |
+| `mcpfmt`          | UI/DOM tree formatter, diff and selector ranking                                      |
+| `apk`             | APK metadata and icons                                                                |
+
+They are versioned with the module's `vX.Y.Z` tags: patch releases keep
+their exported API, and a breaking change takes a minor release plus an
+entry with the way to migrate in `CHANGELOG.md`. No exported identifier of
+these packages exposes a type from `internal/`; `internal/publicapi` checks
+that in `make test`. The ssh-gateway's APIs and the agent tunnel protocol
+stay internal in `internal/contract/sshgw`, the connect client's types in
+`internal/contract/control`.
 
 ## Artifact sources (file layout)
 
@@ -110,7 +138,7 @@ downloads:
   adminOnly: false # true: only admins may download APKs from the UI
 ```
 
-The api parses APKs itself (`internal/apk`: package, versionName,
+The api parses APKs itself (`apk`: package, versionName,
 versionCode, label, icon, ABIs, minSdk) and caches file and metadata keyed by
 `hash(source, key, revision)`.
 
@@ -437,7 +465,7 @@ static assets and WebSockets.
 
 Tunnel endpoints, served on the agent's **second port** (`tunnelListen`,
 `:8081`) at `Session.tunnelUrl`, reachable only by the ssh-gateway and never
-through the api proxy. The gateway's side is `contract.TunnelClient`; the
+through the api proxy. The gateway's side is `sshgw.TunnelClient` (`internal/contract/sshgw`); the
 agent's is `agent.Tunnels`, which the fake provider reuses.
 
 | Method | Path                     | Notes                                                                                                                                                                                                                                                                                                                  |
@@ -450,7 +478,7 @@ Messages are at most 1 MiB.
 
 ### ssh-gateway internal API
 
-`contract.RegisterSSHGateway` / `contract.SSHGatewayClient`; the gateway
+`sshgw.RegisterSSHGateway` / `sshgw.SSHGatewayClient` (`internal/contract/sshgw`); the gateway
 itself (`sshgateway.Gateway`) implements it. Each replica knows only the
 connect clients attached to it, so the api asks every replica.
 
@@ -462,7 +490,7 @@ connect clients attached to it, so the api asks every replica.
 | `GET`  | `/v1/health`                                      | readiness                                                                                                                                                                                                                    |
 
 In the other direction the gateway calls the api's internal port through
-`contract.SSHSessions` / `contract.SSHSessionsClient` (rows at the end of the
+`sshgw.SSHSessions` / `sshgw.SSHSessionsClient` (rows at the end of the
 UI API table).
 
 ### Connect client protocol
@@ -489,7 +517,7 @@ client binary stays small (decision #64).
 | `sessions` | gateway, on change and when the channel opens | `sessions: [{slug, provider, id, package?, label?, versionName?}]`, the user's ready sessions; absent = none                                                                                                                       |
 | `publish`  | gateway                                       | `publish: [port]`, the exact set of pinned ports (from the portal); absent = none. The mode adds its ports on top                                                                                                                  |
 
-The fake provider (`internal/provider/fake`) implements all of it with
+The fake provider (`provider/fake`) implements all of it with
 placeholder HTML for the screen and DevTools pages.
 
 ## UI API (served by api)
@@ -695,7 +723,7 @@ providers:
     url: http://holtdroid-provider-emulator:8080
 ```
 
-Secret values are references resolved through `internal/secrets`:
+Secret values are references resolved through `secrets`:
 
 | Scheme     | Example                                    | Resolver                                                                                                |
 | ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
@@ -717,7 +745,7 @@ events to the api's `/internal/audit/events` with the webhook's batching
 settings). `provider-emulator` passes
 `sessionTelemetry.{metricsPort, tracing}` to session agents as
 `HOLTDROID_TELEMETRY__*` variables. The audit event schema (version 1) is in
-`internal/audit` and documented on the public "Monitoring and audit" page.
+`audit` and documented on the public "Monitoring and audit" page.
 
 ## Recording archive (`.holtdroid`)
 

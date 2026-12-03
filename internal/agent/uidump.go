@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 const maxUINodes = 5000

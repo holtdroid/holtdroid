@@ -7063,3 +7063,36 @@ choppier; watched stretches still reuse the viewer's stream. Sessions
 started before this change keep their boot-time rate and report no
 `refreshRate`.
 
+
+### #228 — Reusable packages are public; Molo imports them
+
+**Context.** Molo, a separate single-owner product for persistent remote
+devices, runs on Holtdroid's agent, session image and Docker provider. Go
+doesn't let another module import `internal/`, so Molo would have to fork
+the contract, the redroid spec and the provider, and the forks would drift.
+
+**Decision.**
+
+- The packages another module needs move out of `internal/` to the module
+  root, without `pkg/` and without a nested module: `contract`, `session`,
+  `provider/docker`, `provider/fake`, `vpn`, `hostinfo`, `secrets`,
+  `storage`, `telemetry`, `audit`, `mcpfmt` and `apk`. One module keeps one
+  tag per release and lets the public packages keep importing `internal/`
+  where they need to (the fake provider reuses the agent). Behaviour doesn't
+  change.
+- Exported identifiers of a public package never expose a type from
+  `internal/`; `internal/publicapi` walks their exported API with
+  `go/types` in `make test`. So the ssh-gateway's APIs and the agent tunnel
+  protocol (which carry `internal/contract/control` types) move to
+  `internal/contract/sshgw`, `ShellPolicy` moves from the agent to
+  `contract` (it is a value providers hand the agent), and `ValidDexopt`
+  moves from `agent/redroid` to `session`, so `session` no longer imports
+  the agent. `contract` exports `HumaError`, `RegisterHealth` and `Client`
+  for contract servers and clients outside the package, `sshgw` among them.
+- Versioning refines #211 for these packages only: they follow the module's
+  `vX.Y.Z` tags (still v1, no `/v2`), patch releases keep their exported
+  API, and a breaking change is allowed with a minor release and an entry in
+  `CHANGELOG.md` with the way to migrate. Config, the portal's HTTP API and
+  the database stay best effort as in #211. Everything else stays internal:
+  the api, the agent, the emulator and physical providers, the connect
+  client and the ssh-gateway.

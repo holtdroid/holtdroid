@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/adbproto"
 )
 
@@ -37,7 +38,7 @@ func TestFilterADB(t *testing.T) {
 	device, deviceEnd := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		filterADB(clientEnd, deviceEnd, ShellFull)
+		filterADB(clientEnd, deviceEnd, contract.ShellFull)
 		close(done)
 	}()
 	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
@@ -145,15 +146,15 @@ func TestShellPolicy(t *testing.T) {
 		{"tcp:127.0.0.1:27042", false, false, false},
 		{"tcp:27043", false, false, false},
 	} {
-		for policy, want := range map[ShellPolicy]bool{ShellFull: tc.full, ShellAllowlist: tc.allowlist, ShellOff: tc.denied} {
-			if got := policy.allows(tc.service); got != want {
+		for policy, want := range map[contract.ShellPolicy]bool{contract.ShellFull: tc.full, contract.ShellAllowlist: tc.allowlist, contract.ShellOff: tc.denied} {
+			if got := shellAllows(policy, tc.service); got != want {
 				t.Errorf("%s %q: allowed %v, want %v", policy, tc.service, got, want)
 			}
 			direct := want
-			if policy == ShellFull {
+			if policy == contract.ShellFull {
 				direct = !refusedService(tc.service)
 			}
-			if got := policy.allowsDirect(tc.service); got != direct {
+			if got := shellAllowsDirect(policy, tc.service); got != direct {
 				t.Errorf("%s direct %q: allowed %v, want %v", policy, tc.service, got, direct)
 			}
 		}

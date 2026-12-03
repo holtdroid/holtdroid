@@ -16,22 +16,23 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/hostinfo"
 	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/agent/redroid"
 	"github.com/holtdroid/holtdroid/internal/api"
-	"github.com/holtdroid/holtdroid/internal/audit"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/db"
-	"github.com/holtdroid/holtdroid/internal/hostinfo"
-	dockerprovider "github.com/holtdroid/holtdroid/internal/provider/docker"
 	emulatorprovider "github.com/holtdroid/holtdroid/internal/provider/emulator"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
 	"github.com/holtdroid/holtdroid/internal/provider/physical"
 	"github.com/holtdroid/holtdroid/internal/source"
 	"github.com/holtdroid/holtdroid/internal/sshgateway"
-	"github.com/holtdroid/holtdroid/internal/storage"
 	"github.com/holtdroid/holtdroid/internal/users"
+	dockerprovider "github.com/holtdroid/holtdroid/provider/docker"
+	"github.com/holtdroid/holtdroid/provider/fake"
+	"github.com/holtdroid/holtdroid/storage"
 	"github.com/holtdroid/holtdroid/web"
 )
 
@@ -241,7 +242,7 @@ func sshGatewayCmd(c *common) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sessions := contract.NewSSHSessionsClient(cfg.APIURL, nil)
+			sessions := sshgw.NewSSHSessionsClient(cfg.APIURL, nil)
 			rt.audit.Store.Enabled = false
 			var opts []audit.Option
 			if rt.audit.Forward {
@@ -262,7 +263,7 @@ func sshGatewayCmd(c *common) *cobra.Command {
 				return err
 			}
 			mux := http.NewServeMux()
-			contract.RegisterSSHGateway(contract.NewAPI(mux, "Holtdroid ssh-gateway"), g)
+			sshgw.RegisterSSHGateway(contract.NewAPI(mux, "Holtdroid ssh-gateway"), g)
 			return rt.serve(cmd.Context(), "ssh-gateway", []listener{{cfg.HTTPListen, mux}}, func(ctx context.Context) { g.Serve(ctx, ln) })
 		},
 	}
@@ -369,7 +370,7 @@ func devCmd() *cobra.Command {
 				return err
 			}
 			gateway := http.NewServeMux()
-			contract.RegisterSSHGateway(contract.NewAPI(gateway, "Holtdroid ssh-gateway"), g)
+			sshgw.RegisterSSHGateway(contract.NewAPI(gateway, "Holtdroid ssh-gateway"), g)
 			return rt.serve(cmd.Context(), "dev", []listener{
 				{cfg.Listen, srv.Handler()},
 				{cfg.InternalListen, srv.InternalHandler()},
@@ -385,7 +386,7 @@ func devCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientDir, "connect-clients", "bin/connect", "directory with the client builds (holtdroid-{os}-{arch}) served to tunnel.sh")
 	cmd.Flags().StringVar(&sshListen, "ssh", ":2222", "address for the in-process ssh-gateway")
 	cmd.Flags().StringVar(&tunnels, "tunnels", ":8091", "address for the fake device agents' tunnel endpoints")
-	cmd.Flags().StringVar(&apks, "apks", "internal/apk/testdata", "read-only directory with APKs to list")
+	cmd.Flags().StringVar(&apks, "apks", "apk/testdata", "read-only directory with APKs to list")
 	cmd.Flags().StringVar(&uploads, "uploads", "", "directory for uploaded APKs (default: a temporary directory)")
 	cmd.Flags().StringVar(&cacheDir, "cache", "", "APK cache directory (default: a temporary directory)")
 	cmd.Flags().StringVar(&authMode, "auth", "anonymous", "sign-in mode: anonymous, password, users (passkeys; the first admin link is logged) or none")

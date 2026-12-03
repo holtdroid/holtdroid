@@ -20,11 +20,12 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/adbproto"
-	"github.com/holtdroid/holtdroid/internal/audit"
-	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/contract/control"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 type stubSessions struct {
@@ -55,15 +56,15 @@ func (s *stubSessions) SSHActivity(ctx context.Context, slug string) error {
 	return nil
 }
 
-func (s *stubSessions) SSHUserSessions(ctx context.Context, handle string) ([]contract.SSHSession, error) {
+func (s *stubSessions) SSHUserSessions(ctx context.Context, handle string) ([]sshgw.SSHSession, error) {
 	all, err := s.p.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []contract.SSHSession
+	var out []sshgw.SSHSession
 	for _, sess := range all {
-		if contract.HandlePrefix+sess.Owner == handle {
-			out = append(out, contract.SSHSession{Provider: "fake", ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL})
+		if sshgw.HandlePrefix+sess.Owner == handle {
+			out = append(out, sshgw.SSHSession{Provider: "fake", ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL})
 		}
 	}
 	return out, nil
@@ -174,7 +175,7 @@ type certOpts struct {
 // cert is what the api would issue to a connect client of user.
 func (h *harness) cert(user string, mod func(*certOpts)) ssh.Signer {
 	h.t.Helper()
-	o := certOpts{user: user, handle: contract.HandlePrefix + user, computer: "c-" + user, hostname: user + "-laptop", ca: h.ca, ttl: 15 * time.Minute}
+	o := certOpts{user: user, handle: sshgw.HandlePrefix + user, computer: "c-" + user, hostname: user + "-laptop", ca: h.ca, ttl: 15 * time.Minute}
 	if mod != nil {
 		mod(&o)
 	}

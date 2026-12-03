@@ -19,13 +19,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/db"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
 	"github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/provider/fake"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 type clock struct {
@@ -76,7 +76,7 @@ func newHarness(t *testing.T, slots int, opts ...func(*fake.Config)) *harness {
 func newHarnessWith(t *testing.T, slots int, configure func(*Config), opts ...func(*fake.Config)) *harness {
 	t.Helper()
 	apks := t.TempDir()
-	copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(apks, "hello.apk"))
+	copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(apks, "hello.apk"))
 	if err := os.WriteFile(filepath.Join(apks, "broken.apk"), []byte("nope"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func (p armPhone) Capabilities(ctx context.Context) (contract.Capabilities, erro
 
 func withNativeCode(t *testing.T, to, abi string) {
 	t.Helper()
-	in, err := zip.OpenReader("../apk/testdata/helloworld.apk")
+	in, err := zip.OpenReader("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ func TestProxyCachesAgentURL(t *testing.T) {
 
 func TestInstallArtifact(t *testing.T) {
 	h := newHarness(t, 1, func(c *fake.Config) { c.StepDelay = time.Millisecond })
-	copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(h.apks, "hello-v2.apk"))
+	copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(h.apks, "hello-v2.apk"))
 	v := h.create("otter")
 	path := "/api/v1/sessions/fake/" + v.ID + "/install"
 	body := map[string]any{"source": "local", "artifactId": encodeID("hello-v2.apk"), "keepData": true}
@@ -818,7 +818,7 @@ func TestLaunchRefreshRate(t *testing.T) {
 func TestRequiredSDK(t *testing.T) {
 	h := newHarness(t, 3)
 	apks := h.srv.cfg.Sources[0].Filesystem.Dir
-	copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(apks, "chromium-158.apk"))
+	copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(apks, "chromium-158.apk"))
 	if err := os.WriteFile(filepath.Join(apks, "chromium-158.apk.meta.json"), []byte(`{"tags":{"requiresSdk":"35"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -868,7 +868,7 @@ func TestAppFrontend(t *testing.T) {
 		"chromium-158.apk": `{"tags":{"frontend":"8d486529e60e7be71049111bc75420a018caf6f1"}}`,
 		"odd.apk":          `{"tags":{"frontend":"not-a-commit"}}`,
 	} {
-		copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(apks, name))
+		copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(apks, name))
 		if err := os.WriteFile(filepath.Join(apks, name+".meta.json"), []byte(meta), 0o600); err != nil {
 			t.Fatal(err)
 		}

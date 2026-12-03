@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func get(t *testing.T, c *http.Client, method, u, body string) (*http.Response, string) {

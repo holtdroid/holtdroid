@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/mcpfmt"
+	"github.com/holtdroid/holtdroid/mcpfmt"
 )
 
 func (m *mcpHandler) inspectUITree(ctx context.Context, prov, id string, p map[string]any) (string, error) {

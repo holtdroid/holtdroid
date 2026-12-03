@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/hostinfo"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/hostinfo"
 )
 
 // Metrics samples the device, the app and the session Pod, but only while

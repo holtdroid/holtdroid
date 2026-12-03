@@ -19,11 +19,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/holtdroid/holtdroid/apk"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/agent"
 	"github.com/holtdroid/holtdroid/internal/agent/phone"
-	"github.com/holtdroid/holtdroid/internal/apk"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/vpn"
 )
 
 type fakeHost struct {
@@ -193,7 +193,7 @@ func TestProviderRoundTrip(t *testing.T) {
 	}
 	cfg := host.agent(0).cfg
 	if cfg.Serial != "A1" || cfg.Package != "com.x" || cfg.ArtifactURL != "http://api/x" || cfg.WebView != *webview || cfg.Root || cfg.HostCgroup != "" || cfg.Resume || cfg.ADBAddr != "" ||
-		cfg.ADBServer != "127.0.0.1:5037" || cfg.ADBShell != agent.ShellAllowlist {
+		cfg.ADBServer != "127.0.0.1:5037" || cfg.ADBShell != contract.ShellAllowlist {
 		t.Fatalf("agent config %+v", cfg)
 	}
 	if _, err := c.Create(ctx, contract.CreateSession{ArtifactURL: "http://api/x", ArtifactRef: "src/x", Package: "com.x", Owner: "otter"}); !errors.Is(err, contract.ErrNoCapacity) {
@@ -388,7 +388,7 @@ func TestParseProps(t *testing.T) {
 }
 
 func TestValidateADB(t *testing.T) {
-	for shell, ok := range map[agent.ShellPolicy]bool{agent.ShellFull: true, agent.ShellAllowlist: true, agent.ShellOff: true, "": false, "some": false} {
+	for shell, ok := range map[contract.ShellPolicy]bool{contract.ShellFull: true, contract.ShellAllowlist: true, contract.ShellOff: true, "": false, "some": false} {
 		cfg := DefaultConfig()
 		cfg.ADB.Shell = shell
 		if err := cfg.Validate(); (err == nil) != ok {
@@ -400,7 +400,7 @@ func TestValidateADB(t *testing.T) {
 func TestTunnelAPKMustBeTheTunnel(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.StateFile = filepath.Join(t.TempDir(), "state.json")
-	cfg.Tunnel.APK = "../../apk/testdata/" + firstAPK(t)
+	cfg.Tunnel.APK = "../../../apk/testdata/" + firstAPK(t)
 	cfg.VPN.Locations = []vpn.Location{{ID: "de", Outbound: map[string]any{"type": "socks", "server": "gateway.example", "server_port": 1080}}}
 	if _, err := New(cfg, &fakeHost{}); err == nil || !strings.Contains(err.Error(), "not "+phone.TunnelPackage) {
 		t.Fatalf("err %v", err)
@@ -409,7 +409,7 @@ func TestTunnelAPKMustBeTheTunnel(t *testing.T) {
 
 func firstAPK(t *testing.T) string {
 	t.Helper()
-	m, _ := filepath.Glob("../../apk/testdata/*.apk")
+	m, _ := filepath.Glob("../../../apk/testdata/*.apk")
 	if len(m) == 0 {
 		t.Skip("no test APK")
 	}

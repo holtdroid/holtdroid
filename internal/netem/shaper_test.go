@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

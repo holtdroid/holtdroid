@@ -12,11 +12,12 @@ import (
 
 	"github.com/hashicorp/yamux"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/contract/control"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 )
 
-func isHandle(name string) bool { return strings.HasPrefix(name, contract.HandlePrefix) }
+func isHandle(name string) bool { return strings.HasPrefix(name, sshgw.HandlePrefix) }
 
 // retryAfter caps how long a port that a device refused (usually because it
 // is already published there) waits before it is asked for again. The wait
@@ -45,7 +46,7 @@ type fanPort struct {
 type device struct {
 	provider, id, slug string
 	info               control.Session
-	tunnel             *contract.TunnelClient
+	tunnel             *sshgw.TunnelClient
 	bytes              atomic.Int64
 	reported           time.Time
 	open               map[uint32]*yamux.Session
@@ -166,7 +167,7 @@ func (f *fanout) refresh(ctx context.Context) {
 		return
 	}
 
-	ready := map[string]contract.SSHSession{}
+	ready := map[string]sshgw.SSHSession{}
 	for _, s := range sessions {
 		if s.State == contract.StateReady && s.TunnelURL != "" {
 			ready[s.Provider+"-"+s.ID] = s
@@ -193,7 +194,7 @@ func (f *fanout) refresh(ctx context.Context) {
 	for slug, s := range ready {
 		if _, ok := f.devices[slug]; !ok {
 			f.devices[slug] = &device{
-				provider: s.Provider, id: s.ID, slug: slug, tunnel: contract.NewTunnelClient(s.TunnelURL, nil), reported: now,
+				provider: s.Provider, id: s.ID, slug: slug, tunnel: sshgw.NewTunnelClient(s.TunnelURL, nil), reported: now,
 				info: control.Session{Slug: slug, Provider: s.Provider, ID: s.ID, Package: s.Package, Label: s.Label, VersionName: s.VersionName},
 				open: map[uint32]*yamux.Session{}, failed: map[uint32]refusal{},
 			}

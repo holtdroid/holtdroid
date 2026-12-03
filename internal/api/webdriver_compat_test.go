@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func TestVendorOptions(t *testing.T) {
@@ -120,7 +120,7 @@ func TestWebDriverBrowserStack(t *testing.T) {
 		c.Recordings.Enabled, c.Recordings.MinDuration = true, 0
 		c.PublicURL = "https://android.example.com"
 	})
-	apk, err := os.ReadFile("../apk/testdata/helloworld.apk")
+	apk, err := os.ReadFile("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,15 +8,16 @@ import (
 	"slices"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/config"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/db"
 	"github.com/holtdroid/holtdroid/internal/geoip"
 	"github.com/holtdroid/holtdroid/internal/rules"
-	"github.com/holtdroid/holtdroid/internal/secrets"
 	"github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 type Endpoint struct {
@@ -357,7 +358,7 @@ func (c Config) Validate() error {
 		if seen[e.Name] {
 			errs = append(errs, fmt.Errorf("duplicate provider name %q", e.Name))
 		}
-		if e.Name+"-" == contract.HandlePrefix {
+		if e.Name+"-" == sshgw.HandlePrefix {
 			errs = append(errs, errors.New(`provider name "user" is reserved for SSH`))
 		}
 		seen[e.Name] = true

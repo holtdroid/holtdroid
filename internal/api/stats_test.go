@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 func TestSessionStats(t *testing.T) {

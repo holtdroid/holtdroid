@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/geoip/geoiptest"
 )
 

@@ -13,8 +13,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/session"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/session"
 )
 
 const (

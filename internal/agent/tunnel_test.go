@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/adbproto"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 )
 
 func echoServer(t *testing.T) string {
@@ -64,10 +65,10 @@ func roundTrip(t *testing.T, c io.ReadWriter, msg string) {
 
 func TestTunnels(t *testing.T) {
 	dev := &fakeDevice{}
-	tunnels := NewTunnels(adbTunnels{adb: dev, addr: echoServer(t)}, ShellFull, slog.New(slog.DiscardHandler))
+	tunnels := NewTunnels(adbTunnels{adb: dev, addr: echoServer(t)}, contract.ShellFull, slog.New(slog.DiscardHandler))
 	srv := httptest.NewServer(tunnels.Handler())
 	t.Cleanup(srv.Close)
-	client := contract.NewTunnelClient(srv.URL, nil)
+	client := sshgw.NewTunnelClient(srv.URL, nil)
 	ctx := context.Background()
 
 	events := make(chan contract.Tunnels, 64)
@@ -90,7 +91,7 @@ func TestTunnels(t *testing.T) {
 	if _, err := adbproto.Connect(adb); err != nil {
 		t.Fatal(err)
 	}
-	if s := tunnels.Snapshot(); len(s.ADB) != 1 || s.ADB[0].User != "otter" || s.ADB[0].Client != contract.ADBClientSSH {
+	if s := tunnels.Snapshot(); len(s.ADB) != 1 || s.ADB[0].User != "otter" || s.ADB[0].Client != sshgw.ADBClientSSH {
 		t.Fatalf("snapshot with adb %+v", s)
 	}
 	adb.Close()
@@ -152,13 +153,13 @@ func TestTunnels(t *testing.T) {
 }
 
 func TestTunnelProbes(t *testing.T) {
-	tunnels := NewTunnels(adbTunnels{adb: &fakeDevice{}, addr: echoServer(t)}, ShellFull, slog.New(slog.DiscardHandler))
+	tunnels := NewTunnels(adbTunnels{adb: &fakeDevice{}, addr: echoServer(t)}, contract.ShellFull, slog.New(slog.DiscardHandler))
 	tunnels.probeEvery, tunnels.probeWait = 20*time.Millisecond, 50*time.Millisecond
 	srv := httptest.NewServer(tunnels.Handler())
 	t.Cleanup(srv.Close)
 	t.Cleanup(tunnels.Close)
 	ctx := context.Background()
-	sess, err := contract.NewTunnelClient(srv.URL, nil).Reverse(ctx, 3000, "otter")
+	sess, err := sshgw.NewTunnelClient(srv.URL, nil).Reverse(ctx, 3000, "otter")
 	if err != nil {
 		t.Fatal(err)
 	}

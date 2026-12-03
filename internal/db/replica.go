@@ -10,8 +10,8 @@ import (
 	lsfile "github.com/benbjohnson/litestream/file"
 	lss3 "github.com/benbjohnson/litestream/s3"
 
-	"github.com/holtdroid/holtdroid/internal/secrets"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 func newReplicaClient(ctx context.Context, cfg storage.Config, reg *secrets.Registry) (litestream.ReplicaClient, error) {

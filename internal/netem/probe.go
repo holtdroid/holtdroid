@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // DownProbe is a download that measures the route's bandwidth.

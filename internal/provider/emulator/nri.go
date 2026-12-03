@@ -12,7 +12,7 @@ import (
 	"github.com/containerd/nri/pkg/api"
 	"github.com/containerd/nri/pkg/stub"
 
-	"github.com/holtdroid/holtdroid/internal/session"
+	"github.com/holtdroid/holtdroid/session"
 )
 
 // annotationDevices asks the session-devices NRI plugin for the Android

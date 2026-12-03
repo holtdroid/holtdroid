@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/hostinfo"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/hostinfo"
 )
 
 const inspectTimeout = 5 * time.Second

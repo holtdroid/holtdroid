@@ -22,7 +22,7 @@ providers:
 
 The endpoints are listed in [Contracts](/extending/contracts/#device-provider);
 the request and response shapes are the Go types in
-[`internal/contract/types.go`](https://github.com/holtdroid/holtdroid/blob/main/internal/contract/types.go)
+[`contract/types.go`](https://github.com/holtdroid/holtdroid/blob/main/contract/types.go)
 and the OpenAPI document a Go provider serves at `/openapi.json`.
 
 1. **The provider is the source of truth.** The api is stateless: it asks
@@ -101,7 +101,10 @@ agent that drives some other device.
 
 ## Writing it in Go
 
-Satisfy `contract.Provider` and mount it:
+Import `github.com/holtdroid/holtdroid/contract` from your own module (it
+is one of the public Go packages listed with their versioning rule in
+[`CHANGELOG.md`](https://github.com/holtdroid/holtdroid/blob/main/CHANGELOG.md)),
+satisfy `contract.Provider` and mount it:
 
 ```go
 mux := http.NewServeMux()
@@ -109,9 +112,9 @@ contract.RegisterProvider(contract.NewAPI(mux, "lab provider"), myProvider)
 http.ListenAndServe(":8080", mux)
 ```
 
-`internal/provider/fake` is the smallest complete example: slots, a session
+`provider/fake` is the smallest complete example: slots, a session
 lifecycle with delays, and an in-process agent. Test the round trip the way
-`internal/contract/contract_test.go` does: serve your implementation with
+`contract/contract_test.go` does: serve your implementation with
 `httptest.NewServer` and drive it through `contract.NewProviderClient`.
 
 ## Any other language

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func TestDevToolsSummaryCDPRequestsAndFilters(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 const (

@@ -82,6 +82,27 @@ With `sqlite` the api runs as one replica; PostgreSQL comes later for more.
 Features must still work with `memory`, where the data is gone after a
 restart.
 
+### Go packages
+
+One Go module. The packages other modules import live at the module root
+(decision #228, list in [contracts.md](contracts.md#public-go-packages));
+everything else is under `internal/`:
+
+```
+contract ──▶ telemetry
+session ──▶ contract, telemetry, vpn
+provider/docker ──▶ contract, session, vpn, hostinfo, secrets
+provider/fake ──▶ contract, internal/agent, internal/recording, …
+vpn ──▶ contract, secrets        hostinfo ──▶ contract
+storage ──▶ secrets              mcpfmt ──▶ contract
+audit ──▶ secrets, telemetry
+internal/contract/sshgw ──▶ contract, audit, internal/contract/control
+```
+
+Public packages may import `internal/` (the fake provider reuses the agent),
+but their exported identifiers never expose an internal type
+(`internal/publicapi`).
+
 ## Portal shell
 
 The web UI's shell (`web/src/components/app-shell.tsx`) is a full-height
@@ -212,7 +233,7 @@ uploads/3f9a1c02b7d4/my.apk.meta.json
 parallel. Each answer lists the slots as in `capacity`, the session on each
 and what the provider can tell about it: phones answer from adb without root
 (`agent.Inspect`: getprop, `dumpsys battery`, `dumpsys thermalservice`,
-`/proc`, `df /data`) plus the USB host itself (`internal/hostinfo`); the
+`/proc`, `df /data`) plus the USB host itself (`hostinfo`); the
 emulator provider builds a `HostInfo` per node from the Node object and asks
 the node-info Pod on that node (Node API) for the CPU model, load, free
 memory and sensors, once per slot of that node, and sets `Slot.group` to
@@ -603,7 +624,7 @@ it doesn't offer with `ErrInvalid`.
   unaffected.
 - A location is `{id, label, outbound}` where `outbound` is any sing-box
   outbound or endpoint object, inline or as a secret reference resolving to
-  its JSON (decision #28). `internal/vpn` renders them, tagged with the
+  its JSON (decision #28). `vpn` renders them, tagged with the
   location id, plus `direct` (unless `vpn.direct: false`) behind a
   `selector` (`interrupt_exist_connections`). Holtdroid has no VPN vendor
   code.
@@ -1090,7 +1111,7 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
   API, artifact upload/update/delete, computer enrollment, SSH connections and
   tunnels) is an audit event: a JSON line with `"log":"audit"` and a schema
   version on stdout of the api or the ssh-gateway, optionally also OTLP logs
-  and a batched webhook (`internal/audit`, decision #44). Session actions
+  and a batched webhook (`audit`, decision #44). Session actions
   also land in the api's `session_events` table through the same call. The
   api keeps a bounded list of recent events (`audit.store`, optionally a
   JSON lines file) that admins browse on the Audit log page; the
@@ -1102,7 +1123,7 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
 ## Observability
 
 Each service can serve Prometheus metrics on a separate port and export
-OpenTelemetry traces over OTLP/HTTP (`internal/telemetry`); both are off by
+OpenTelemetry traces over OTLP/HTTP (`telemetry`); both are off by
 default. Contract clients and servers propagate W3C trace context, so a
 launch shows up as one trace through the api, the provider and the agent.
 The chart adds a `metrics` port to every pod, a `PodMonitor` for the
@@ -1235,7 +1256,7 @@ one Linux x86_64 host (decision #207):
 | Agent reachability | Pod IP                           | Container IP on the shared Docker bridge network (`network`, auto-detected when empty)                        |
 | Cleanup            | Owner references                 | Remove all containers and `/data` volume carrying the session label                                           |
 
-Both providers share the runtime-neutral redroid spec (`internal/session`:
+Both providers share the runtime-neutral redroid spec (`session`:
 screens, boot args including `gpu: ""` software fallback, agent env,
 capabilities, seccomp profile and `/proc/devices` binder parser) so they cannot
 drift. The agent's cgroup metrics (`internal/agent/metrics.go`) also accept

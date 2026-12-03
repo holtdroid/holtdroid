@@ -18,10 +18,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/contract/control"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/sshkey"
 )
 
@@ -345,7 +346,7 @@ func (s *Server) gatewayHostKeys(ctx context.Context) ([]string, error) {
 	}
 	var errs []error
 	for _, u := range urls {
-		keys, err := contract.NewSSHGatewayClient(u, s.sshHTTP).HostKeys(ctx)
+		keys, err := sshgw.NewSSHGatewayClient(u, s.sshHTTP).HostKeys(ctx)
 		if err == nil {
 			return keys, nil
 		}
@@ -368,7 +369,7 @@ func (s *Server) computers(ctx context.Context, user string) ([]control.Computer
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Go(func() {
-			found[i], errs[i] = contract.NewSSHGatewayClient(u, s.sshHTTP).Computers(ctx, user)
+			found[i], errs[i] = sshgw.NewSSHGatewayClient(u, s.sshHTTP).Computers(ctx, user)
 		})
 	}
 	wg.Wait()
@@ -399,7 +400,7 @@ func (s *Server) setPublished(ctx context.Context, user, computer string, ports 
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Go(func() {
-			errs[i] = contract.NewSSHGatewayClient(u, s.sshHTTP).SetPublished(ctx, user, computer, ports)
+			errs[i] = sshgw.NewSSHGatewayClient(u, s.sshHTTP).SetPublished(ctx, user, computer, ports)
 		})
 	}
 	wg.Wait()

@@ -10,7 +10,7 @@ in any language, can plug in: add its URL to the api's `providers` list.
 Builds come in through files, not an API.
 
 The Go types and OpenAPI definitions live in
-[`internal/contract`](https://github.com/holtdroid/holtdroid/tree/main/internal/contract);
+[`contract`](https://github.com/holtdroid/holtdroid/tree/main/contract);
 the authoritative description is
 [`design/contracts.md`](https://github.com/holtdroid/holtdroid/blob/main/design/contracts.md).
 Each contract is a Go interface plus a `Register…` function that mounts it on

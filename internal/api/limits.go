@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
 var errTooManySessions = errors.New("you already run as many devices as you may; stop one first")

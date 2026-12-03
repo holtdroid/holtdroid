@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func TestParseSystemBars(t *testing.T) {

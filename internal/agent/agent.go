@@ -22,14 +22,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/agent/conns"
 	"github.com/holtdroid/holtdroid/internal/agent/dns"
 	"github.com/holtdroid/holtdroid/internal/agent/mitm"
 	"github.com/holtdroid/holtdroid/internal/agent/redroid"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/netem"
 	"github.com/holtdroid/holtdroid/internal/recording"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/vpn"
 )
 
 type Config struct {
@@ -37,7 +38,7 @@ type Config struct {
 	TunnelListen string
 	ADBAddr      string
 	ADBServer    string
-	ADBShell     ShellPolicy
+	ADBShell     contract.ShellPolicy
 	ArtifactURL  string
 	AppData      contract.AppDataRestore
 	WebView      contract.WebViewInstall
@@ -114,7 +115,7 @@ func DefaultConfig() Config {
 		Listen:          ":8080",
 		TunnelListen:    ":8081",
 		ADBAddr:         "127.0.0.1:5555",
-		ADBShell:        ShellFull,
+		ADBShell:        contract.ShellFull,
 		ADB:             "adb",
 		Serial:          "127.0.0.1:5555",
 		FridaHost:       "127.0.0.1:27042",
@@ -309,7 +310,7 @@ func (a *Agent) Handler() http.Handler {
 	mux := http.NewServeMux()
 	contract.RegisterAgent(contract.NewAPI(mux, "Holtdroid device agent"), a)
 	a.screen.Register(mux)
-	mux.HandleFunc("GET "+contract.AgentADBPath, a.tunnels.ServeADB(contract.ADBClientBrowser))
+	mux.HandleFunc("GET "+sshgw.AgentADBPath, a.tunnels.ServeADB(sshgw.ADBClientBrowser))
 	mux.HandleFunc("GET "+contract.AgentMicrophonePath, a.mic.ServeBrowser)
 	mux.HandleFunc("GET "+contract.AgentCameraPath, a.cam.ServeBrowser)
 	mux.HandleFunc("GET /devtools/{socket}/json/version", a.devtools.ServeDiscovery)

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func TestNetworkConnections(t *testing.T) {

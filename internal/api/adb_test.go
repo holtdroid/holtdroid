@@ -11,9 +11,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/internal/adbproto"
-	"github.com/holtdroid/holtdroid/internal/audit"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 func (h *harness) dialADB(srv *httptest.Server, id, user, groups string) (*websocket.Conn, int) {

@@ -1,6 +1,6 @@
 package dns
 
-import "github.com/holtdroid/holtdroid/internal/contract"
+import "github.com/holtdroid/holtdroid/contract"
 
 // encrypted are the names of well-known DNS-over-HTTPS and DNS-over-TLS
 // servers: Chrome's automatic upgrade list (net/dns/public/doh_provider_entry.cc)

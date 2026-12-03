@@ -10,7 +10,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 )
 
 type SessionShare struct {
@@ -242,7 +243,7 @@ func (s *Server) serveWatchAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not available in watch view", http.StatusForbidden)
 		return
 	}
-	adb := rel == contract.AgentADBPath
+	adb := rel == sshgw.AgentADBPath
 	if adb && (!s.cfg.ADB.Browser || s.cfg.ADB.OwnerOnly) {
 		http.Error(w, "browser ADB is restricted on watch links", http.StatusForbidden)
 		return

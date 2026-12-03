@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/agent/mitm"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/vpn"
 )
 
 // MITMConfig turns on the traffic proxy the VPN sidecar routes the device's

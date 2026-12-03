@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func (h *harness) uploadMedia(user, name, contentType string, content []byte) *httptest.ResponseRecorder {

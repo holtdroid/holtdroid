@@ -12,9 +12,9 @@ silently drop any.
 ## Phase 1 — Scaffold
 
 - [x] Go module `github.com/holtdroid/holtdroid`, `cmd/holtdroid` with cobra subcommands (`api`, `provider-fake`, `agent`, `dev`, `openapi`; `source-dir` was removed by decision #27)
-- [x] `internal/contract`: Provider/Agent interfaces (Source removed by decision #27), huma registration, Go clients, round-trip tests
-- [ ] `internal/contract/conformance`: reusable suite for third-party implementations
-- [x] `internal/secrets` (env, file, openbao) with tests
+- [x] `contract`: Provider/Agent interfaces (Source removed by decision #27), huma registration, Go clients, round-trip tests
+- [ ] `contract/conformance`: reusable suite for third-party implementations
+- [x] `secrets` (env, file, openbao) with tests
 - [x] `internal/auth` with tests (all modes: see Phase 1.5)
 - [x] Config loading (koanf, YAML + `HOLTDROID_` env) shared helper
 - [x] `web/`: Vite + React + TS 7 strict + Tailwind v4 + shadcn/ui + TanStack Router/Query, embedded via `embed`
@@ -32,7 +32,7 @@ silently drop any.
 - [x] `users` mode (decision #103): user directory in the database, passkeys, invite links (role, single-use or reusable, expiry, email domains; an empty role waits for approval), recovery links, admin-created users who register their first passkey with one, first-admin link in the logs, OIDC as a second sign-in, per-user limits, Users and Account pages
 - [ ] Email verification for sign-ups (needs an SMTP setting), so domain rules prove an address
 - [ ] Stop a deleted user's devices
-- [x] `internal/storage`: filesystem and S3 (minio-go) backends; APK cache on top of it
+- [x] `storage`: filesystem and S3 (minio-go) backends; APK cache on top of it
 - [x] `images/Dockerfile` (distroless, multi-arch) and release workflow: `ghcr.io/holtdroid/holtdroid:<sha>` on every push to `main`, chart to OCI on tags
 - [x] Helm chart `deploy/helm/holtdroid` (api with a data PVC for the `local` source and uploads, provider-fake, ingress, extraObjects)
 - [x] Live deployment tracking `main` (Argo CD, holtdroid.homelab.example)
@@ -56,7 +56,7 @@ Goal: one hand-written Pod on a KVM node proves the device side end to end.
 
 ## Phase 3 — Provider, source, api
 
-- [x] `internal/vpn` (decision #28): locations as sing-box outbounds/endpoints (inline or secret ref), optional `direct`, selector + clash API, tun with `bypassCIDRs`, device DNS hijacked through the tunnel (`vpn.dns`, emulator `-dns-server`), `vpn.resolver` for `*.cluster.local`; golden tests checked with `sing-box check` 1.14.2; docs page "Shared VPN gateway" (one sing-box with a tunnel per location, SOCKS user = location)
+- [x] `vpn` (decision #28): locations as sing-box outbounds/endpoints (inline or secret ref), optional `direct`, selector + clash API, tun with `bypassCIDRs`, device DNS hijacked through the tunnel (`vpn.dns`, emulator `-dns-server`), `vpn.resolver` for `*.cluster.local`; golden tests checked with `sing-box check` 1.14.2; docs page "Shared VPN gateway" (one sing-box with a tunnel per location, SOCKS user = location)
 - [x] `provider-emulator`: capacity from nodes + config, Pod/Secret rendering (golden tests), create/list/delete, state from annotations, `touch`; `vpn` config → capabilities `Offered()`, `vpn.Render` into the per-session Secret, `HOLTDROID_CLASHAPI` + `HOLTDROID_EMULATOR__DNSSERVER` when enabled, `Validate()` at startup
 - [x] Artifact sources in the api (decision #27): filesystem/S3 stores, `.meta.json` sidecars, revisions keyed into the cache and `ArtifactRef`, polling + `event: artifacts`, uploads (`uploads.*`), public/private, delete by owner/admin, `readOnly` sources; UI upload dialog, drag & drop, changelog/tags, manage menu; temporary uploads deleted `uploads.temporaryTTL` after their last use (decision #42)
 - [x] Slack sync job, independent of the api (decision #30, [holtdroid/holtdroid-sync](https://github.com/holtdroid/holtdroid-sync), job `slack`): channels, thread replies and forwards → `{channel}/{file id}/{name}.apk` + sidecar in an S3/folder source; optional reaction and thread reply with APK info and a launch link; fake Slack server in tests
@@ -66,7 +66,7 @@ Goal: one hand-written Pod on a KVM node proves the device side end to end.
 - [x] Chromium browser builds per milestone ([holtdroid/holtdroid-sync](https://github.com/holtdroid/holtdroid-sync), job `chromium`, decision #91): `ChromePublic.apk` from the x86_64 snapshots, channels + newest 10 + every 2nd, every 5th past the newest 24, pruned as they fall out
 - [x] DevTools for Chromium browser builds from a source: the build's `frontend` tag reaches the agent as `CreateSession.Frontend`, the fallback for the app's own sockets
 - [x] Builds from sources carry a launch limit: `minSdk` on artifacts (the APK's or the `requiresSdk` tag), greyed-out Android versions in the launch dialog (offering the newest build of the app that runs there), 422 from the api; Chromium 157+ is tagged `requiresSdk: 35`
-- [x] `internal/apk`: metadata + icon (densest bitmap or composed adaptive icon, re-rendered at 256 px, untrusted-input limits) + ABIs with a fixture; `x.apk.icon.png` sidecars override the extracted icon
+- [x] `apk`: metadata + icon (densest bitmap or composed adaptive icon, re-rendered at 256 px, untrusted-input limits) + ABIs with a fixture; `x.apk.icon.png` sidecars override the extracted icon
 - [x] `api`: registries, artifact merge, APK cache (LRU on disk, background warm-up), session create flow, `/s/{provider}/{id}` proxy, input-based activity + flush, reaper, UI API, SSE events, internal artifact endpoint
 - [x] `provider/fake` (+ fake agent) for `holtdroid dev` and tests
 - [ ] Conformance suite covers Provider and Agent; every implementation runs it (round-trip tests exist for fake)
@@ -197,7 +197,7 @@ investigate apps to author automated tests, and bridge ADB/DevTools. Off by defa
 - [x] `mcp` scope on access tokens (`api`, `webdriver`, `mcp`), `/api/v1/mcp` and `/s/{p}/{id}/devtools/*` gating
 - [x] Platform & discovery: `discover`, `builds.list`, `apps.list`, `providers.list`, `sessions.list/status/launch/install/extend/stop`, audit events, activity
 - [x] Agent primitives & `provider/fake`: `GET /v1/logcat`, compressed `GET /v1/device/screenshot`, `POST /v1/app/open`, batched `POST /v1/device/act` (session-keyed ref cache), `POST /v1/devtools/cdp`, `GET /v1/devtools/summary`, `/devtools/{socket}/json/{version,list}` & `WS /devtools/{socket}/browser`, scripted fake UI
-- [x] UI formatter, diff & selector engine (`ui.tree`, `ui.shot`, `ui.selectors`, `ui.run`, `app.control`, unit tests in `internal/mcpfmt`)
+- [x] UI formatter, diff & selector engine (`ui.tree`, `ui.shot`, `ui.selectors`, `ui.run`, `app.control`, unit tests in `mcpfmt`)
 - [x] Web, debug & Frida in MCP (`web.targets/dom/run/clear`, `logs.*`, `mitm.*`, `dns.*`, `scripts.*`, `device.*`, `recording.*`)
 - [x] Local client: `holtdroid mcp`, `holtdroid token [--json]`, `holtdroid skill install`, `tunnel.sh --install-only`, `connect.setup` (ADB, ports, CDP relay / `chrome-devtools-mcp` handoff)
 - [x] Prompts, Resources, Agent Skill (`skills/holtdroid/`), UI ("AI agents" card & `mcp` token scope), tests (`mcp_test.go` + `go-sdk`), docs (`AI agents (MCP)` in EN/RU/UK)
@@ -418,10 +418,18 @@ Goal: several Android devices per node instead of one emulator per node.
 - [x] Docs site on the same tokens and dock (decision #191)
 - [ ] Guide scenes still drawing the old session layout (session-tour, app-actions, crash, bug-report, device-settings, vpn, gps) and the session part of `start/introduction.mdx`
 
+## Phase E — Reusable packages for Molo (decision #228)
+
+- [x] Wave 1: `contract`, `session`, `provider/docker`, `provider/fake`, `vpn`, `hostinfo`, `secrets`, `storage`, `telemetry`, `audit`, `mcpfmt`, `apk` moved out of `internal/` without behaviour changes; ssh-gateway APIs and the tunnel protocol in `internal/contract/sshgw`; `contract.ShellPolicy`, `session.ValidDexopt`; `internal/publicapi` test; `CHANGELOG.md`
+- [ ] `apidiff` against the last tag in `make check`, failing on a breaking change without a CHANGELOG entry
+- [ ] `doc.go` in every public package
+- [ ] `contract.Version`, `agentproxy`, `doctor`
+- [ ] `contract/conformance` (also listed in Phase 1)
+
 ## Later
 
 - [ ] Speed and bearing on the faked GPS location (not settable through `cmd location`)
-- [x] Docker-only deployment & ARM64 / Apple Silicon macOS (decisions #207, #208): `internal/session` shared with `provider-emulator` (arch-aware ABIs), `provider-docker` (Docker Engine HTTP API v1.44, session state in container labels + optional `stateFile`, automatic GPU `guest` fallback, VPN sidecar via `network_mode: container:` and `/archive` config upload, async image pull), multi-arch `linux/amd64,linux/arm64` `holtdroid-session` and `holtdroid-redroid` (Android 12–16 `_64only`; Android 11 `amd64`-only), `deploy/docker/compose.yaml` (local volumes, `auth.mode: none`, Chromium + Holtdroid WebView sync), `deploy/docker/lima-holtdroid.yaml` for macOS, and docs (`start/docker`, `configuration/docker`, [docker-compose.md](docker-compose.md))
+- [x] Docker-only deployment & ARM64 / Apple Silicon macOS (decisions #207, #208): `session` shared with `provider-emulator` (arch-aware ABIs), `provider-docker` (Docker Engine HTTP API v1.44, session state in container labels + optional `stateFile`, automatic GPU `guest` fallback, VPN sidecar via `network_mode: container:` and `/archive` config upload, async image pull), multi-arch `linux/amd64,linux/arm64` `holtdroid-session` and `holtdroid-redroid` (Android 12–16 `_64only`; Android 11 `amd64`-only), `deploy/docker/compose.yaml` (local volumes, `auth.mode: none`, Chromium + Holtdroid WebView sync), `deploy/docker/lima-holtdroid.yaml` for macOS, and docs (`start/docker`, `configuration/docker`, [docker-compose.md](docker-compose.md))
 - [ ] More sync jobs (CI artifacts) writing the source layout
 - [ ] Listing cache for very large buckets (today every request lists the store)
 - [ ] `.apks` / `.xapk` split APK support

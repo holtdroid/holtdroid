@@ -19,10 +19,10 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/holtdroid/holtdroid/internal/apk"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/apk"
+	"github.com/holtdroid/holtdroid/contract"
 	src "github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 type CacheEntry struct {

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/apk"
+	"github.com/holtdroid/holtdroid/apk"
 	"github.com/holtdroid/holtdroid/internal/source"
 )
 
@@ -66,7 +66,7 @@ func artifactPathFor(v ArtifactView) string {
 
 func TestUploads(t *testing.T) {
 	h := newHarness(t, 2)
-	apk, err := os.ReadFile("../apk/testdata/helloworld.apk")
+	apk, err := os.ReadFile("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestUploads(t *testing.T) {
 }
 
 func TestTemporaryUploads(t *testing.T) {
-	apk, err := os.ReadFile("../apk/testdata/helloworld.apk")
+	apk, err := os.ReadFile("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestTemporaryUploads(t *testing.T) {
 }
 
 func TestUploadLimits(t *testing.T) {
-	apk, err := os.ReadFile("../apk/testdata/helloworld.apk")
+	apk, err := os.ReadFile("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +371,7 @@ func TestCacheReparsesOldParserEntries(t *testing.T) {
 }
 
 func TestDownloads(t *testing.T) {
-	want, err := os.ReadFile("../apk/testdata/helloworld.apk")
+	want, err := os.ReadFile("../../apk/testdata/helloworld.apk")
 	if err != nil {
 		t.Fatal(err)
 	}

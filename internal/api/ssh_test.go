@@ -24,10 +24,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/contract/control"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 type sshHarness struct {
@@ -73,7 +74,7 @@ func newSSHHarness(t *testing.T, enabled bool, replicas int) *sshHarness {
 	for i := range replicas {
 		stub := &gatewayStub{computers: map[string][]control.Computer{}, published: map[string][]int{}}
 		mux := http.NewServeMux()
-		contract.RegisterSSHGateway(contract.NewAPI(mux, "gateway"), stub)
+		sshgw.RegisterSSHGateway(contract.NewAPI(mux, "gateway"), stub)
 		gw := httptest.NewServer(mux)
 		t.Cleanup(gw.Close)
 		ip := "10.0.0." + string(rune('1'+i))
@@ -378,7 +379,7 @@ func TestInternalSSHSessions(t *testing.T) {
 	v := h.create("otter")
 	srv := httptest.NewServer(h.internal)
 	t.Cleanup(srv.Close)
-	c := contract.NewSSHSessionsClient(srv.URL, nil)
+	c := sshgw.NewSSHSessionsClient(srv.URL, nil)
 
 	if _, err := c.SSHAuthority(ctx); !errors.Is(err, contract.ErrNotFound) {
 		t.Fatalf("authority with ssh off: %v", err)
@@ -399,7 +400,7 @@ func TestInternalSSHSessions(t *testing.T) {
 
 	h.create("badger")
 	mine, err := c.SSHUserSessions(ctx, h.srv.sshHandle("otter"))
-	want := contract.SSHSession{
+	want := sshgw.SSHSession{
 		Provider: "fake", ID: v.ID, Owner: "otter", State: contract.StateProvisioning, TunnelURL: "http://tunnels/agents/" + v.ID,
 		Package: "com.example.helloworld", Label: "HelloWorld", VersionName: "1.0",
 	}
@@ -434,7 +435,7 @@ func TestSSHTunnels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ys, err := contract.NewTunnelClient(sess.TunnelURL, nil).Reverse(ctx, port, user)
+		ys, err := sshgw.NewTunnelClient(sess.TunnelURL, nil).Reverse(ctx, port, user)
 		if err != nil {
 			t.Fatal(err)
 		}

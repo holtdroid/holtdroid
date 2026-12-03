@@ -52,29 +52,33 @@ or cluster layout. The maintainer's homelab is just the first deployment.
 ```
 cmd/holtdroid/            main + cobra subcommands (api, provider-fake, provider-emulator, provider-docker, provider-physical, node-info, agent, ssh-gateway, dev)
 cmd/holtdroid-connect/    `holtdroid`, the client users run on their computers (served by the api via /tunnel.sh)
+contract/                 public: shared request/response types + huma operations + Go clients for the Provider/Agent/Node APIs, ShellPolicy
+session/                  public: runtime-neutral redroid session spec (screens, boot args, env, capabilities, seccomp) shared by provider-emulator and provider-docker
+provider/docker/          public: Provider on the Docker Engine API
+provider/fake/            public: simulated devices for dev and tests
+vpn/                      public: sing-box sidecar config: locations as sing-box outbounds, no vendor code
+hostinfo/                 public: a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)
+secrets/                  public: secret resolvers: env:, file:, openbao:
+storage/                  public: object store for sources and the APK cache: filesystem, s3 (static keys, IAM, or a credentials endpoint)
+telemetry/                public: Prometheus metrics, OpenTelemetry tracing, huma request metrics
+audit/                    public: audit events (schema v1): stdout JSON lines, OTLP logs, webhook
+mcpfmt/                   public: UI/DOM tree formatter, diff and Appium/Selenide selector ranking for MCP
+apk/                      public: APK metadata (package, version, label, icon)
 internal/
-  contract/               shared request/response types + huma operations for Provider/Agent/SSH-gateway APIs
   contract/control/       dependency-free types shared with the client (enrollment, control channel)
+  contract/sshgw/         the ssh-gateway's internal APIs (gateway, api side) and the agent tunnel protocol
+  publicapi/              test: exported identifiers of the public packages expose no internal type
   connect/                the client: enrollment, certificate refresh, published ports, per-device ADB
   connect/tui/            the client's full-screen UI (bubbletea); golden frames double as the docs demo
   api/                    BFF: UI REST API, registries, APK cache, session proxy, activity, reaper
   source/                 artifact sources: *.apk + .meta.json sidecars in a storage.Store (folder or S3), listed by the api
-  session/                runtime-neutral redroid session spec (screens, boot args, env, capabilities, seccomp) shared by provider-emulator and provider-docker
-  provider/               provider implementations: provider/fake (simulated devices for dev/tests), provider/emulator (k8s), provider/docker (Docker Engine), provider/physical (USB phones)
+  provider/               internal provider implementations: provider/emulator (k8s), provider/physical (USB phones)
   agent/                  device agent: adb, frida or a launcher, devtools proxy, clipboard, scrcpy screen bridge, ssh tunnels; agent/redroid, agent/phone, agent/mitm (traffic proxy)
   sshgateway/             SSH gateway for connect clients: certificates from the api's CA, ADB and published ports, no shells
-  hostinfo/               a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)
-  vpn/                    sing-box sidecar config: locations as sing-box outbounds, no vendor code
-  secrets/                secret resolvers: env:, file:, openbao:
-  storage/                object store for sources and the APK cache: filesystem, s3 (static keys, IAM, or a credentials endpoint)
   rules/                  gitignore-style include rules for sources
   db/                     api SQL database: goose migrations, sqlc queries (generated code committed)
   auth/                   sign-in modes: anonymous, password, oidc (signed JWT cookie), header, users, none
   users/                  the users mode's directory: users, passkeys (go-webauthn), invite and recovery links, roles, limits
-  apk/                    APK metadata (package, version, label, icon)
-  audit/                  audit events (schema v1): stdout JSON lines, OTLP logs, webhook
-  telemetry/              Prometheus metrics, OpenTelemetry tracing, huma request metrics
-  mcpfmt/                 UI/DOM tree formatter, diff and Appium/Selenide selector ranking for MCP
 web/                      React + Vite + TanStack Router/Query + shadcn/ui (embedded into the api binary)
 skills/                   Embedded Agent Skill bundle (`SKILL.md` and workflow references for AI agents)
 frida/                    Frida scripts (TypeScript, own bun.lock), bundled into agent.js/system.js by the session image build
@@ -87,6 +91,12 @@ images/                   Dockerfile (distroless holtdroid), session.Dockerfile 
 ```
 
 Directories that do not exist yet are planned — create them exactly there.
+
+Packages marked public are imported by other modules (Molo, decision #228)
+and versioned with the module's tags: a breaking change to one needs a minor
+version bump and an entry in [`CHANGELOG.md`](CHANGELOG.md). Their exported
+identifiers never expose a type from `internal/` (checked by
+`internal/publicapi`). Everything else stays under `internal/`.
 
 ## Tech stack (decided, see decisions.md)
 
@@ -155,7 +165,8 @@ Directories that do not exist yet are planned — create them exactly there.
 - Keep the codebase small. Use a library or the standard library instead of
   writing a framework. No speculative abstractions beyond the extension points
   listed in `design/contracts.md`.
-- Every cross-service call goes through a contract in `internal/contract`.
+- Every cross-service call goes through a contract in `contract` (the
+  ssh-gateway's internal APIs: `internal/contract/sshgw`).
   The api never talks to Kubernetes, Slack or ADB directly — that is the
   job of the provider, the agent and independent sync jobs that write into
   sources (folders or S3, decisions.md #27).
@@ -165,7 +176,10 @@ Directories that do not exist yet are planned — create them exactly there.
   to break existing deployments anyway: upgrade stored data with migrations
   instead of dropping it, and keep the docs in sync with the code. Don't
   add long-lived deprecation shims; once the replacement and the way to
-  upgrade exist, drop the old field.
+  upgrade exist, drop the old field. Public Go packages are a bit stricter
+  (decision #228): patch releases never break them, and a breaking change
+  takes a minor release plus an entry in `CHANGELOG.md` with the way to
+  migrate.
 - **Goose migrations are append-only** (decision #102): never edit one that
   has been pushed, since deployments with `database.type: sqlite` already
   applied it. Change the schema with a new migration that carries existing
@@ -185,7 +199,7 @@ Directories that do not exist yet are planned — create them exactly there.
   rescheduling any service must not lose sessions or sign people out.
 - Secrets are always referenced, never inlined: config values like
   `env:SLACK_BOT_TOKEN`, `file:/run/secrets/slack`,
-  `openbao:secret/holtdroid#slack_bot_token` go through `internal/secrets`.
+  `openbao:secret/holtdroid#slack_bot_token` go through `secrets`.
   Never log a resolved secret; never add one to an error message.
 - No vendor lock-in in defaults: auth defaults to `anonymous`, storage to
   `filesystem`, VPN to `none`, secrets to `env`.
@@ -219,7 +233,7 @@ make sqlc         # regenerate internal/db queries from migrations/ + queries.sq
 make build        # web + bin/holtdroid with the UI embedded + bin/connect client builds
 make connect      # the holtdroid client for darwin/linux × amd64/arm64 into bin/connect
 make docs         # docs site into docs/dist
-make dev          # holtdroid dev: api + APKs from internal/apk/testdata + fake devices, anonymous sign-in, on :8080
+make dev          # holtdroid dev: api + APKs from apk/testdata + fake devices, anonymous sign-in, on :8080
 make image       # local linux/amd64 image (images/Dockerfile)
 make physical-image # local provider-physical image (images/physical.Dockerfile)
 make web-dev      # Vite dev server proxying /api and /s to :8080
@@ -239,7 +253,7 @@ is ticked.
 - Unit tests next to the code (`_test.go`), table-driven.
 - Contract tests: every Provider/Agent implementation gets a round-trip
   test through a real `httptest.Server` and the contract's Go client (see
-  `internal/contract/contract_test.go`). Once `internal/contract/conformance`
+  `contract/contract_test.go`). Once `contract/conformance`
   exists (roadmap), new implementations run it instead.
 - api behaviour is tested end to end in `internal/api/api_test.go` with a
   filesystem source, the `fake` provider and a controllable clock — extend that

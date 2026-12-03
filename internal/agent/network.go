@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/vpn"
 )
 
 // Network reports the egress IP and switches the VPN location through the

@@ -16,11 +16,11 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
 	"github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/provider/fake"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 func newWebDriverHarness(t *testing.T, index string, configure ...func(*Config)) *harness {
@@ -41,7 +41,7 @@ func newWebDriverHarness(t *testing.T, index string, configure ...func(*Config))
 			{"chromium-159.apk", "159", "beta", "x86_64"},
 			{"chromium-160-riscv.apk", "160", "", "riscv64"},
 		} {
-			copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(chromium, b.file))
+			copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(chromium, b.file))
 			tags := map[string]string{"milestone": b.milestone, "abis": b.abis}
 			if b.channel != "" {
 				tags["channel"] = b.channel
@@ -54,7 +54,7 @@ func newWebDriverHarness(t *testing.T, index string, configure ...func(*Config))
 		c.Sources = append(c.Sources, source.Config{Name: "chromium", Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: chromium}})
 		github := t.TempDir()
 		for _, f := range []string{"holtdroid-webview-0.5.9.apk", "holtdroid-webview-0.5.10.apk", "holtdroid-webview-gecko-0.6.0-x86_64.apk"} {
-			copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(github, f))
+			copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(github, f))
 		}
 		c.Sources = append(c.Sources, source.Config{Name: "github", Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: github}})
 	}, func(fc *fake.Config) {

@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 const maxADBOutputBytes = 64 << 10
 
 func (a *Agent) ADBRun(ctx context.Context, req contract.ADBRunRequest) (contract.ADBRunResult, error) {
-	if a.cfg.ADBShell == ShellOff {
+	if a.cfg.ADBShell == contract.ShellOff {
 		return contract.ADBRunResult{}, fmt.Errorf("%w: adb shell is disabled on this provider", contract.ErrInvalid)
 	}
 	cmd, err := contract.SanitizeADBShellCmd(req.Cmd)

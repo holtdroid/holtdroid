@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
 func (m *mcpHandler) inspectBuildsList(ctx context.Context, p map[string]any) (string, error) {

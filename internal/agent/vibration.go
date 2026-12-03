@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 const vibrationScript = `dumpsys vibrator_manager | sed -n '/^  CurrentVibration:/,/^  NextVibration:/p;/^  Recent vibrations:/,/^  Aggregated/p'`

@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 func newRecordingHarness(t *testing.T, configure func(*RecordingsConfig)) *harness {

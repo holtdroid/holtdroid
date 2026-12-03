@@ -18,18 +18,19 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/db"
 	"github.com/holtdroid/holtdroid/internal/frontend"
 	"github.com/holtdroid/holtdroid/internal/geoip"
 	"github.com/holtdroid/holtdroid/internal/rules"
-	"github.com/holtdroid/holtdroid/internal/secrets"
 	"github.com/holtdroid/holtdroid/internal/source"
-	"github.com/holtdroid/holtdroid/internal/storage"
-	"github.com/holtdroid/holtdroid/internal/telemetry"
 	"github.com/holtdroid/holtdroid/internal/users"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/storage"
+	"github.com/holtdroid/holtdroid/telemetry"
 )
 
 type Server struct {
@@ -448,7 +449,7 @@ func (s *Server) InternalHandler() http.Handler {
 	mux.HandleFunc("GET /internal/media/{user}/{id}", s.serveInternalMedia)
 	mux.HandleFunc("PUT /internal/recordings/{user}/{id}/{secret}/{file}", s.serveRecordingUpload)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	contract.RegisterSSHSessions(contract.NewAPI(mux, "Holtdroid api internal"), s)
+	sshgw.RegisterSSHSessions(contract.NewAPI(mux, "Holtdroid api internal"), s)
 	return mux
 }
 

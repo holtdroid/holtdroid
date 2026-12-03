@@ -22,12 +22,11 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/yaml"
 
-	"github.com/holtdroid/holtdroid/internal/agent"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/secrets"
-	"github.com/holtdroid/holtdroid/internal/session"
-	"github.com/holtdroid/holtdroid/internal/telemetry"
-	"github.com/holtdroid/holtdroid/internal/vpn"
+	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/secrets"
+	"github.com/holtdroid/holtdroid/session"
+	"github.com/holtdroid/holtdroid/telemetry"
+	"github.com/holtdroid/holtdroid/vpn"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -78,7 +77,7 @@ func TestRender(t *testing.T) {
 	}{
 		{"plain", func(c *Config) {}, "", nil, "", "", nil},
 		{"vpn", func(c *Config) {
-			c.Redroid.Shell = agent.ShellFull
+			c.Redroid.Shell = contract.ShellFull
 			c.VPN = vpnConfig()
 			c.ImagePullSecrets = []string{"ghcr"}
 			c.VPN.Locations[0].Timezone = "Europe/Warsaw"

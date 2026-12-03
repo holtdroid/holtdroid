@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/agent/conns"
-	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
 func TestEdgeProber(t *testing.T) {

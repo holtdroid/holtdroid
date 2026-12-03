@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 const sampleDump = `UI hierchary dumped to: /data/local/tmp/holtdroid-ui-x.xml

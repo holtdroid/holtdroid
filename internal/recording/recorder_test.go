@@ -20,7 +20,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 type bucket struct {
@@ -88,7 +88,7 @@ func (c *clock) add(d time.Duration) {
 // and PPS in a config packet, then one packet per picture.
 func screenPackets(t *testing.T) []Packet {
 	t.Helper()
-	stream, err := os.ReadFile("../provider/fake/testdata/screen.h264")
+	stream, err := os.ReadFile("../../provider/fake/testdata/screen.h264")
 	if err != nil {
 		t.Fatal(err)
 	}

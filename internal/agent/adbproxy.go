@@ -13,25 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/adbproto"
 )
-
-// ShellPolicy says which shell commands users may run through the ADB proxy.
-type ShellPolicy string
-
-const (
-	ShellFull      ShellPolicy = "full"
-	ShellAllowlist ShellPolicy = "allowlist"
-	ShellOff       ShellPolicy = "off"
-)
-
-func (p ShellPolicy) Validate() error {
-	switch p {
-	case ShellFull, ShellAllowlist, ShellOff:
-		return nil
-	}
-	return fmt.Errorf("adb.shell must be full, allowlist or off, not %q", p)
-}
 
 // passiveServices carry no commands: file transfer, debuggers and forwards.
 var passiveServices = []string{
@@ -48,32 +32,32 @@ func proxyRefused(service string) bool {
 	return service == "root:" || strings.HasPrefix(service, "reverse:") || fridaForward.MatchString(service)
 }
 
-func (p ShellPolicy) allows(service string) bool {
+func shellAllows(p contract.ShellPolicy, service string) bool {
 	if refusedService(service) || proxyRefused(service) {
 		return false
 	}
-	if p == ShellFull {
+	if p == contract.ShellFull {
 		return true
 	}
 	if cmd, ok := shellCommand(service); ok {
-		return p == ShellAllowlist && allowedCommand(cmd)
+		return p == contract.ShellAllowlist && allowedCommand(cmd)
 	}
 	for _, prefix := range []string{"abb_exec:", "abb:"} {
 		if args, ok := strings.CutPrefix(service, prefix); ok {
-			return p == ShellAllowlist && allowedPackageCommand(strings.Split(args, "\x00"))
+			return p == contract.ShellAllowlist && allowedPackageCommand(strings.Split(args, "\x00"))
 		}
 	}
 	return slices.ContainsFunc(passiveServices, func(prefix string) bool { return strings.HasPrefix(service, prefix) })
 }
 
-// allowsDirect is the policy for a client speaking to adbd itself (redroid):
+// shellAllowsDirect is the policy for a client speaking to adbd itself (redroid):
 // with the full policy only the refused services are off, as the agent's own
 // adb needs nothing else; otherwise commands follow the proxy's rules.
-func (p ShellPolicy) allowsDirect(service string) bool {
-	if p == ShellFull {
+func shellAllowsDirect(p contract.ShellPolicy, service string) bool {
+	if p == contract.ShellFull {
 		return !refusedService(service)
 	}
-	return p.allows(service)
+	return shellAllows(p, service)
 }
 
 func shellCommand(service string) (string, bool) {
@@ -196,12 +180,12 @@ const proxyMaxPayload = 256 << 10
 // and replays allowed services as `host:transport:<serial>` connections.
 type ADBProxy struct {
 	server adbServer
-	shell  ShellPolicy
+	shell  contract.ShellPolicy
 	log    *slog.Logger
 }
 
 // NewADBProxy serves serial from the adb server at addr (host:port).
-func NewADBProxy(addr, serial string, shell ShellPolicy, log *slog.Logger) *ADBProxy {
+func NewADBProxy(addr, serial string, shell contract.ShellPolicy, log *slog.Logger) *ADBProxy {
 	return &ADBProxy{server: adbServer{addr: addr, serial: serial}, shell: shell, log: log}
 }
 
@@ -336,7 +320,7 @@ func (pc *proxyConn) closeAll() {
 
 func (pc *proxyConn) open(remote uint32, service string) {
 	refuse := func() { _ = pc.send(adbproto.Packet{Command: adbproto.CLSE, Arg1: remote}) }
-	if !pc.p.shell.allows(service) {
+	if !shellAllows(pc.p.shell, service) {
 		pc.p.log.Info("adb service refused", "service", service)
 		refuse()
 		return

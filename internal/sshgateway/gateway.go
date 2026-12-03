@@ -20,11 +20,11 @@ import (
 	"github.com/hashicorp/yamux"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/internal/contract/control"
-	"github.com/holtdroid/holtdroid/internal/secrets"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/sshkey"
+	"github.com/holtdroid/holtdroid/secrets"
 )
 
 type Config struct {
@@ -90,7 +90,7 @@ type Gateway struct {
 	cfg       Config
 	hostKey   ssh.Signer
 	authority *authority
-	sessions  contract.SSHSessions
+	sessions  sshgw.SSHSessions
 	ports     portSet
 	audit     *audit.Logger
 	log       *slog.Logger
@@ -100,7 +100,7 @@ type Gateway struct {
 	conns map[*conn]struct{}
 }
 
-func New(cfg Config, hostKey ssh.Signer, sessions contract.SSHSessions, aud *audit.Logger, log *slog.Logger) (*Gateway, error) {
+func New(cfg Config, hostKey ssh.Signer, sessions sshgw.SSHSessions, aud *audit.Logger, log *slog.Logger) (*Gateway, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (g *Gateway) HostKeys(context.Context) ([]string, error) {
 // authority is the api's CA key, fetched again when a certificate names a
 // different one, which happens after the api changed it.
 type authority struct {
-	sessions contract.SSHSessions
+	sessions sshgw.SSHSessions
 	log      *slog.Logger
 
 	mu      sync.Mutex
@@ -462,7 +462,7 @@ func (c *conn) forwarded(fr forwardRequest, stream *yamux.Stream, count func(int
 		return
 	}
 	go ssh.DiscardRequests(reqs)
-	contract.Splice(ch, stream, count)
+	sshgw.Splice(ch, stream, count)
 }
 
 func (c *conn) channel(ctx context.Context, nch ssh.NewChannel) {
@@ -523,7 +523,7 @@ func (c *conn) directTCPIP(ctx context.Context, nch ssh.NewChannel) {
 	tunnelsGauge.WithLabelValues("adb").Inc()
 	defer tunnelsGauge.WithLabelValues("adb").Dec()
 	go ssh.DiscardRequests(reqs)
-	contract.Splice(ch, adb, func(n int) {
+	sshgw.Splice(ch, adb, func(n int) {
 		c.count(n)
 		dev.bytes.Add(int64(n))
 	})

@@ -3,7 +3,7 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, internal/**, .github/workflows/docs.yml]
+    paths: [docs/**, internal/**, contract/**, .github/workflows/docs.yml]
   schedule:
     - cron: "15 5 * * *"
   workflow_dispatch:

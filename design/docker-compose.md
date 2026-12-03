@@ -10,7 +10,7 @@ itself.
 ## What it is
 
 A new provider, `provider-docker`, implementing the existing Provider
-contract (`internal/contract`, [contracts.md](contracts.md)) against the
+contract (`contract`, [contracts.md](contracts.md)) against the
 Docker Engine API on one host. Everything above the contract stays as it
 is: the api, the agent, the session image, the UI. The plan is already
 sketched in [architecture.md](architecture.md) ("Future: Docker-only
@@ -37,10 +37,10 @@ directly, so no NRI plugin is needed.
 
 Implemented and covered by unit/contract tests:
 
-- `internal/session` shares the redroid spec (screens, boot args with `gpu: ""`
+- `session` shares the redroid spec (screens, boot args with `gpu: ""`
   software fallback, agent env, capabilities, seccomp profile, binder major)
   between `provider-emulator` and `provider-docker`.
-- `internal/provider/docker` implements the Provider contract against Docker
+- `provider/docker` implements the Provider contract against Docker
   Engine API v1.44 over plain `net/http` (Unix socket or TCP), tested against
   an `httptest` fake Engine + contract round-trip test.
 - `holtdroid provider-docker`, `deploy/docker/compose.yaml` (local volumes,

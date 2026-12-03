@@ -16,9 +16,10 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 )
 
 // proxy forwards /s/{provider}/{id}/... to the session's agent. Everything a
@@ -89,7 +90,7 @@ func (s *Server) proxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	adb := rel == contract.AgentADBPath
+	adb := rel == sshgw.AgentADBPath
 	if adb {
 		if err := s.allowBrowserADB(r, p, id, who); err != nil {
 			s.emitResult(r.Context(), audit.Event{Action: audit.ADBConnect, Provider: providerName, Session: id}, err)
@@ -135,9 +136,9 @@ func (s *Server) reverseProxyAgent(
 			pr.Out.URL.Path = singleJoin(target.Path, strings.TrimPrefix(pr.In.URL.Path, prefix))
 			pr.Out.URL.RawPath = ""
 			pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
-			pr.Out.Header.Del(contract.TunnelUserHeader)
+			pr.Out.Header.Del(sshgw.TunnelUserHeader)
 			if adb {
-				pr.Out.Header.Set(contract.TunnelUserHeader, tunnelUser)
+				pr.Out.Header.Set(sshgw.TunnelUserHeader, tunnelUser)
 			}
 			if mutateOut != nil {
 				mutateOut(pr.Out)
@@ -184,7 +185,7 @@ func (s *Server) proxyAudit(r *http.Request, rel string) *audit.Event {
 		return &audit.Event{Action: audit.SessionLocation, Details: map[string]string{"location": in.Location}}
 	case r.Method == http.MethodPost && rel == "/v1/clipboard":
 		return &audit.Event{Action: audit.SessionClipboard}
-	case rel == contract.AgentADBPath:
+	case rel == sshgw.AgentADBPath:
 		return &audit.Event{Action: audit.ADBConnect}
 	}
 	return nil

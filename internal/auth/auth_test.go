@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/secrets"
+	"github.com/holtdroid/holtdroid/secrets"
 )
 
 const testKey = "0123456789abcdef0123456789abcdef"

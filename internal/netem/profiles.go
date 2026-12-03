@@ -6,7 +6,7 @@ package netem
 import (
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // Link is a network's conditions. Loss is the percent of packets lost in

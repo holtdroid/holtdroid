@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/audit"
+	"github.com/holtdroid/holtdroid/audit"
+	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
-	"github.com/holtdroid/holtdroid/internal/contract"
-	"github.com/holtdroid/holtdroid/internal/provider/fake"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
+	"github.com/holtdroid/holtdroid/provider/fake"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -45,7 +46,7 @@ func (h *harness) expect(code int, method, path, user, groups string, body any) 
 
 func TestAuditEvents(t *testing.T) {
 	h := newHarness(t, 2, func(c *fake.Config) { c.StepDelay = time.Millisecond })
-	copyFile(t, "../apk/testdata/helloworld.apk", filepath.Join(h.apks, "hello-v2.apk"))
+	copyFile(t, "../../apk/testdata/helloworld.apk", filepath.Join(h.apks, "hello-v2.apk"))
 
 	v := h.create("otter")
 	h.waitReady(v.ID)
@@ -68,7 +69,7 @@ func TestAuditEvents(t *testing.T) {
 		t.Fatal("idle session survived")
 	}
 
-	raw, _ := os.ReadFile("../apk/testdata/helloworld.apk")
+	raw, _ := os.ReadFile("../../apk/testdata/helloworld.apk")
 	rec := h.upload("otter", "", "mine.apk", raw, map[string]string{"visibility": "private"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("upload: %d %s", rec.Code, rec.Body.String())
@@ -141,7 +142,7 @@ func TestAuditLogPage(t *testing.T) {
 	h.expect(http.StatusForbidden, http.MethodDelete, "/api/v1/sessions/fake/"+v.ID, "beaver", "", nil)
 	internal := httptest.NewServer(h.internal)
 	t.Cleanup(internal.Close)
-	gw := contract.NewSSHSessionsClient(internal.URL, nil)
+	gw := sshgw.NewSSHSessionsClient(internal.URL, nil)
 	if err := gw.RecordAudit(context.Background(), []audit.Event{
 		{Time: h.clock.Now(), Schema: audit.Schema, Service: "ssh-gateway", Action: audit.SSHConnect, Result: audit.OK, Actor: "otter", Session: v.ID},
 	}); err != nil {

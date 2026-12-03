@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 func encodePolyline6(pts []contract.GeoPoint) string {

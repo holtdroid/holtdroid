@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/holtdroid/holtdroid/internal/config"
-	"github.com/holtdroid/holtdroid/internal/storage"
+	"github.com/holtdroid/holtdroid/storage"
 )
 
 func testPNG(t *testing.T, w, h int) []byte {

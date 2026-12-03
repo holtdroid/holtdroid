@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/holtdroid/holtdroid/internal/contract"
+	"github.com/holtdroid/holtdroid/contract"
 )
 
 // HAR renders flows as HAR 1.2.
