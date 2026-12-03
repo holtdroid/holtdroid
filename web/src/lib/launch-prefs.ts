@@ -80,6 +80,20 @@ export const inspectHttpsPreference = () => read(inspectHttpsKey) !== "0"
 
 export const rememberInspectHttps = (on: boolean) => write(inspectHttpsKey, on ? "1" : "0")
 
+const smoothKey = "holtdroid:smooth-display"
+
+/** Whether virtual devices start at their fastest refresh rate instead of the provider's default (decision #227). */
+export const smoothDisplayPreference = () => read(smoothKey) === "1"
+
+export const rememberSmoothDisplay = (on: boolean) => write(smoothKey, on ? "1" : "0")
+
+/** The refresh rate to ask for: the fastest one when smooth and faster than the default, otherwise none. */
+export function refreshRateFor(rates: readonly number[] | null | undefined, smooth: boolean): number | undefined {
+  if (!smooth || !rates?.length) return undefined
+  const fastest = Math.max(...rates)
+  return fastest > rates[0]! ? fastest : undefined
+}
+
 export type QuickLaunchMode = "fresh" | "data" | "cache"
 
 const quickModeKey = "holtdroid:quick-launch"

@@ -30,7 +30,7 @@ redroid:
   images: # Android version → image; the newest is the default
     "15": ghcr.io/holtdroid/holtdroid-redroid:15
   screens: [] # the built-in presets; see below
-  fps: 60
+  refreshRates: [30, 60] # Hz; the first is the default
   gpu: /dev/dri/renderD128
   dataSize: 8Gi
   dexopt: skip # compiler filter for installs; empty keeps the image's
@@ -73,7 +73,7 @@ nodeInfo:
 | `tunnelPort`               | Port of the agent's tunnel endpoints, reachable only by the ssh-gateway; taken on the device as well                                                                                                                                                                                                                                                       |
 | `redroid.images`           | Android version → image, [holtdroid-redroid](https://github.com/holtdroid/holtdroid-redroid) tagged by version: multi-arch `linux/amd64` and `linux/arm64` (Android 12–16, native `arm64-v8a` on `arm64` and ARM64 translation on `amd64`) plus Android 11 on `amd64`. The launch dialog offers the versions; the newest is the default                    |
 | `redroid.screens`          | Screens the launch dialog offers (`id`, `label`, `like`, `width`, `height`, `dpi`, `cutout`); the first is the default. Empty takes the built-in presets, see [Screens](#screens-and-android-versions)                                                                                                                                                     |
-| `redroid.fps`              | Refresh rate, fixed at boot                                                                                                                                                                                                                                                                                                                                |
+| `redroid.refreshRates`     | Display refresh rates in Hz a launch may pick, fixed at boot; the first is the default (`[30, 60]`). 30 Hz halves what apps, WebGL and SurfaceFlinger draw, see [Refresh rate](#refresh-rate)                                                                                                                                                              |
 | `redroid.shell`            | What users' ADB may run inside Android: `allowlist` (default), `full` or `off`, see [Users' ADB](#users-adb-inside-android)                                                                                                                                                                                                                                |
 | `redroid.gpu`              | DRI render node Android renders on                                                                                                                                                                                                                                                                                                                         |
 | `redroid.dataSize`         | Size limit of the `emptyDir` holding Android's `/data`                                                                                                                                                                                                                                                                                                     |
@@ -264,6 +264,20 @@ Streaming a bigger screen costs more CPU in the session (about one core for
 a changing 1080p screen; the portal streams 936p at 30 fps by default) and bandwidth in the browser; the default screen is
 Classic 16:9, the 360×640 CSS px viewport most mobile layouts are drawn for. Density can still be changed in a session's display card.
 
+### Refresh rate
+
+Devices draw at the first of `redroid.refreshRates`, 30 Hz by default. The
+launch dialog's **Smooth 60 Hz** (`refreshRate: 60` in the API and MCP)
+starts a device at 60 Hz for testing smooth animation, scrolling and games.
+A busy page at 60 Hz costs about half a core more than at 30 Hz: Chromium
+and SurfaceFlinger draw twice as many frames (measured on an i5 with UHD 630,
+decision #227). The stream never runs faster than the device draws, so a
+30 Hz device offers stream rates up to 30 fps. List only `[60]` to keep every
+device at 60 Hz.
+
+`redroid.refreshRates` replaces `redroid.fps`, which is no longer read:
+set `refreshRates: [60, 30]` to keep devices at 60 Hz by default.
+
 Android versions are the keys of `redroid.images` (the chart: `versions`,
 each pulled from `<repository>:<version>`). holtdroid-redroid publishes one
 tag per Android major version it supports (11 to 16). Android 16 expects
@@ -409,7 +423,7 @@ providers:
       image: { repository: ghcr.io/holtdroid/holtdroid-redroid }
       versions: ["15"] # tags of the repository, offered at launch
       screens: [] # the built-in presets
-      fps: 60
+      refreshRates: [30, 60]
       gpu: /dev/dri/renderD128
       dataSize: 8Gi
       shell: allowlist

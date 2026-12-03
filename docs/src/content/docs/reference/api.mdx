@@ -199,6 +199,7 @@ curl -s -H "Authorization: Bearer $HOLTDROID_TOKEN" -H 'Content-Type: applicatio
 | `slot`                 | A specific device of `provider`                                                                                     |
 | `screen`, `android`    | A screen and Android version of the provider (virtual devices); empty takes the first screen and the newest Android |
 | `location`             | A VPN location id from `GET /api/v1/providers`                                                                      |
+| `refreshRate`          | One of the provider's `capabilities.refreshRates` (Hz); empty takes the first, 30 by default                        |
 | `webview`              | A WebView build from `GET /api/v1/webviews` to install over the built-in one                                        |
 | `appData`              | Start with saved [app data](/concepts/app-data/) instead of a fresh install                                         |
 | `queue`                | `true`: when every device is busy, wait in line instead of failing                                                  |

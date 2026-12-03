@@ -40,25 +40,25 @@ var devicesJSON []byte
 // the GPU render node (empty for software rendering), the ADB shell policy
 // and whether the container runs privileged.
 type Redroid struct {
-	Images     map[string]string
-	Screens    []contract.Display
-	FPS        int
-	GPU        string
-	DataSize   string
-	Args       []string
-	Dexopt     string
-	Shell      agent.ShellPolicy
-	Privileged bool
+	Images       map[string]string
+	Screens      []contract.Display
+	RefreshRates []int
+	GPU          string
+	DataSize     string
+	Args         []string
+	Dexopt       string
+	Shell        agent.ShellPolicy
+	Privileged   bool
 }
 
 func DefaultRedroid() Redroid {
 	return Redroid{
-		Screens:  DefaultScreens(),
-		FPS:      60,
-		GPU:      "/dev/dri/renderD128",
-		DataSize: "8Gi",
-		Dexopt:   "skip",
-		Shell:    agent.ShellAllowlist,
+		Screens:      DefaultScreens(),
+		RefreshRates: []int{30, 60},
+		GPU:          "/dev/dri/renderD128",
+		DataSize:     "8Gi",
+		Dexopt:       "skip",
+		Shell:        agent.ShellAllowlist,
 	}
 }
 
@@ -75,8 +75,8 @@ func (r Redroid) Validate() error {
 	if err := r.Shell.Validate(); err != nil {
 		errs = append(errs, fmt.Errorf("redroid.shell: %w", err))
 	}
-	if r.FPS <= 0 {
-		errs = append(errs, errors.New("redroid.fps must be positive"))
+	if err := validRefreshRates(r.RefreshRates); err != nil {
+		errs = append(errs, err)
 	}
 	if !redroid.ValidDexopt(r.Dexopt) {
 		errs = append(errs, fmt.Errorf("redroid.dexopt %q is not a compiler filter", r.Dexopt))
@@ -111,7 +111,7 @@ func (r Redroid) DataLimit() int64 {
 
 // BootArgs are redroid's kernel-style boot arguments: the GPU (or software
 // guest rendering when gpu is empty), the screen and memfd instead of ashmem.
-func (r Redroid) BootArgs(screen contract.Display) []string {
+func (r Redroid) BootArgs(screen contract.Display, refreshRate int) []string {
 	args := []string{
 		"qemu=1",
 		"androidboot.hardware=redroid",
@@ -129,7 +129,7 @@ func (r Redroid) BootArgs(screen contract.Display) []string {
 		"androidboot.redroid_width="+strconv.Itoa(screen.Width),
 		"androidboot.redroid_height="+strconv.Itoa(screen.Height),
 		"androidboot.redroid_dpi="+strconv.Itoa(screen.DPI),
-		"androidboot.redroid_fps="+strconv.Itoa(r.FPS),
+		"androidboot.redroid_fps="+strconv.Itoa(refreshRate),
 	)
 	return append(args, r.Args...)
 }
@@ -234,6 +234,32 @@ func (r Redroid) Screen(id string) (contract.Display, error) {
 		return contract.Display{}, fmt.Errorf("%w: unknown screen %q", contract.ErrInvalid, id)
 	}
 	return r.Screens[i], nil
+}
+
+// RefreshRate picks one of redroid.refreshRates; 0 takes the first.
+func (r Redroid) RefreshRate(hz int) (int, error) {
+	if hz == 0 {
+		return r.RefreshRates[0], nil
+	}
+	if !slices.Contains(r.RefreshRates, hz) {
+		return 0, fmt.Errorf("%w: refresh rate %d Hz isn't offered, pick one of %v", contract.ErrInvalid, hz, r.RefreshRates)
+	}
+	return hz, nil
+}
+
+func validRefreshRates(rates []int) error {
+	if len(rates) == 0 {
+		return errors.New("redroid.refreshRates must list at least one rate")
+	}
+	for i, hz := range rates {
+		if hz < 1 || hz > 240 {
+			return fmt.Errorf("redroid.refreshRates: %d Hz is outside 1-240", hz)
+		}
+		if slices.Contains(rates[:i], hz) {
+			return fmt.Errorf("redroid.refreshRates: %d Hz is listed twice", hz)
+		}
+	}
+	return nil
 }
 
 // Versions lists the configured Android versions, newest first.

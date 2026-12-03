@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/recording"
 )
 
@@ -414,7 +415,7 @@ func TestVideoStreamsKeepTheRecordingsFeed(t *testing.T) {
 			rec := recording.Start(target, recording.DefaultConfig(), slog.New(slog.DiscardHandler))
 			defer rec.Stop(context.Background())
 			h := p.s.video
-			h.attach(t.Context(), rec)
+			h.attach(t.Context(), rec, &contract.RecordingStream{MaxSize: 720, MaxFPS: 10})
 			defer h.detach(rec)
 			runs := func() int {
 				dev.mu.Lock()
@@ -422,8 +423,9 @@ func TestVideoStreamsKeepTheRecordingsFeed(t *testing.T) {
 				return len(dev.cmds)
 			}
 			waitFor(t, func() bool { return runs() == 1 })
-			if !strings.Contains(dev.lastCmd(), "control=false") {
-				t.Fatalf("the recording's own stream: %q", dev.lastCmd())
+			want := fmt.Sprintf("video_bit_rate=%d max_fps=10 max_size=720 ", p.s.cfg.Record.BitRate)
+			if cmd := dev.lastCmd(); !strings.Contains(cmd, "control=false") || !strings.Contains(cmd, want) {
+				t.Fatalf("the recording's own stream: %q, want %q", cmd, want)
 			}
 
 			a := p.s.streams.join(h264Opts)

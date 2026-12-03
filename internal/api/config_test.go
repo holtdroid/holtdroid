@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/holtdroid/holtdroid/internal/contract"
+
 	"github.com/holtdroid/holtdroid/internal/config"
 )
 
@@ -62,5 +64,28 @@ func TestValidateSources(t *testing.T) {
 	cfg.Sources, cfg.Uploads.Enabled = nil, false
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("no sources and no uploads is fine: %v", err)
+	}
+}
+
+func TestValidateRecordingStream(t *testing.T) {
+	tests := []struct {
+		stream contract.RecordingStream
+		ok     bool
+	}{
+		{stream: contract.RecordingStream{}, ok: true},
+		{stream: DefaultConfig().Recordings.Stream, ok: true},
+		{stream: contract.RecordingStream{MaxSize: 720, MaxFPS: 10, BitRate: 500_000}, ok: true},
+		{stream: contract.RecordingStream{MaxSize: 100}},
+		{stream: contract.RecordingStream{MaxSize: -1}},
+		{stream: contract.RecordingStream{MaxFPS: 61}},
+		{stream: contract.RecordingStream{BitRate: 1000}},
+	}
+	for _, tt := range tests {
+		cfg := DefaultConfig()
+		cfg.Recordings.Enabled = true
+		cfg.Recordings.Stream = tt.stream
+		if err := cfg.Validate(); (err == nil) != tt.ok {
+			t.Errorf("recordings.stream %+v: %v, want ok %v", tt.stream, err, tt.ok)
+		}
 	}
 }

@@ -788,6 +788,33 @@ func (p recordCreate) Create(ctx context.Context, req contract.CreateSession) (c
 	return p.Provider.Create(ctx, req)
 }
 
+func TestLaunchRefreshRate(t *testing.T) {
+	h := newHarnessWith(t, 4, nil)
+	for _, tt := range []struct {
+		hz   any
+		code int
+		want int
+	}{
+		{hz: 60, code: http.StatusCreated, want: 60},
+		{hz: nil, code: http.StatusCreated, want: 30},
+		{hz: 45, code: http.StatusUnprocessableEntity},
+	} {
+		body := map[string]any{"source": "local", "artifactId": encodeID("hello.apk"), "provider": "fake"}
+		if tt.hz != nil {
+			body["refreshRate"] = tt.hz
+		}
+		rec := h.do(http.MethodPost, "/api/v1/sessions", "otter", "", body)
+		if rec.Code != tt.code {
+			t.Fatalf("refresh rate %v: %d %s", tt.hz, rec.Code, rec.Body.String())
+		}
+		if tt.code == http.StatusCreated {
+			if v := decode[SessionView](t, rec); v.Capabilities == nil || v.Capabilities.RefreshRate != tt.want {
+				t.Fatalf("refresh rate %v: capabilities %+v", tt.hz, v.Capabilities)
+			}
+		}
+	}
+}
+
 func TestRequiredSDK(t *testing.T) {
 	h := newHarness(t, 3)
 	apks := h.srv.cfg.Sources[0].Filesystem.Dir

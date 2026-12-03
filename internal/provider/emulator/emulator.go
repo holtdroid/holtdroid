@@ -460,6 +460,10 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 	if err != nil {
 		return contract.Session{}, err
 	}
+	refresh, err := p.cfg.Redroid.RefreshRate(req.RefreshRate)
+	if err != nil {
+		return contract.Session{}, err
+	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -472,7 +476,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 		return contract.Session{}, err
 	}
 
-	pod := p.renderPod(session.RandomID(), c.Slots[i].ID, c.nodes[i].Name, req, session.Device{Screen: screen, Version: version, Image: image, Location: location}, p.now())
+	pod := p.renderPod(session.RandomID(), c.Slots[i].ID, c.nodes[i].Name, req, session.Device{Screen: screen, RefreshRate: refresh, Version: version, Image: image, Location: location}, p.now())
 	created, err := p.kube.CoreV1().Pods(p.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
 		return contract.Session{}, fmt.Errorf("create session pod: %w", err)

@@ -399,6 +399,7 @@ Goal: several Android devices per node instead of one emulator per node.
 - [ ] A camera on Android 11 and 12 (a HIDL camera provider)
 - [x] Spike: hardware H.264 encoding on redroid through VA-API (redroid-hwenc) — measured on 2026-12-03, no-go for now (decision #223)
 - [x] Session Pods start from pre-pulled `repo:tag@digest` images with `IfNotPresent`, published once the prepull DaemonSet has them on every node; the DaemonSet no longer re-pulls moving tags (decision "Session Pods use pre-pulled image digests")
+- [x] Devices draw at 30 Hz unless a launch asks for 60 (`redroid.refreshRates`, **Smooth 60 Hz**), viewers default to 30 fps, and unwatched recordings encode a lighter `recordings.stream` (decision #227)
 
 ## Phase 9 — Portal redesign (decision #184)
 

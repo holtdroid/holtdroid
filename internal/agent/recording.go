@@ -75,7 +75,7 @@ func (a *Agent) startRecording(target contract.RecordingTarget) error {
 		recording.OnTouch(func(t int64) { a.touchThumbnail(ctx, rec, thumb, t) }))
 	a.rec, a.recID, a.recCancel, a.recThumb = rec, target.ID, cancel, thumb
 	a.watch.record(rec, target.ID)
-	a.screen.video.attach(ctx, rec)
+	a.screen.video.attach(ctx, rec, target.Stream)
 	a.screen.sound.attach(ctx, rec)
 	go a.feedRecording(ctx, rec, thumb)
 	a.mu.Lock()

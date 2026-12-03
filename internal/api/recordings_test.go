@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/provider/fake"
 )
@@ -509,5 +510,18 @@ func TestRenameRecording(t *testing.T) {
 
 	if got := decode[RecordingView](t, put("alice", "   ")); got.Title != "" {
 		t.Fatalf("an empty name should go back to the app's: %+v", got)
+	}
+}
+
+func TestRecordingStreamSettingsReachTheAgent(t *testing.T) {
+	h := newRecordingHarness(t, func(c *RecordingsConfig) {
+		c.Stream = contract.RecordingStream{MaxSize: 720, MaxFPS: 10, BitRate: 500_000}
+	})
+	target, _, err := h.srv.newRecording(t.Context(), auth.Identity{User: "alice"}, contract.Session{Package: "com.example.app"}, "fake")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.Stream == nil || *target.Stream != (contract.RecordingStream{MaxSize: 720, MaxFPS: 10, BitRate: 500_000}) {
+		t.Fatalf("stream: %+v", target.Stream)
 	}
 }

@@ -139,7 +139,7 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pod := p.renderPod("0a1b2c3d4e", "k3s-1-2", "k3s-1", r, session.Device{Screen: screen, Version: version, Image: image, Location: tt.location}, epoch)
+			pod := p.renderPod("0a1b2c3d4e", "k3s-1-2", "k3s-1", r, session.Device{Screen: screen, RefreshRate: 30, Version: version, Image: image, Location: tt.location}, epoch)
 			got, err := yaml.Marshal(pod)
 			if err != nil {
 				t.Fatal(err)
@@ -333,6 +333,14 @@ func TestRoundTrip(t *testing.T) {
 	if _, err := c.Create(ctx, contract.CreateSession{ArtifactURL: req.ArtifactURL, ArtifactRef: req.ArtifactRef, Package: req.Package, Owner: req.Owner, Location: "mars"}); !errors.Is(err, contract.ErrInvalid) {
 		t.Fatalf("unknown location: %v", err)
 	}
+	if !slices.Equal(caps.RefreshRates, []int{30, 60}) {
+		t.Fatalf("refresh rates %v", caps.RefreshRates)
+	}
+	at45 := req
+	at45.RefreshRate = 45
+	if _, err := c.Create(ctx, at45); !errors.Is(err, contract.ErrInvalid) {
+		t.Fatalf("a refresh rate not offered: %v", err)
+	}
 
 	first, err := c.Create(ctx, req)
 	if err != nil || first.Slot != "k3s-1-1" || first.SlotLabel != "k3s-1-1" || first.State != contract.StateProvisioning || first.Location != "direct" || first.AgentURL != "" || !first.CreatedAt.Equal(epoch) {
@@ -345,9 +353,17 @@ func TestRoundTrip(t *testing.T) {
 
 	withPL := req
 	withPL.Location = "pl"
+	withPL.RefreshRate = 60
 	second, err := c.Create(ctx, withPL)
-	if err != nil || second.Slot != "k3s-2-1" || second.Location != "pl" {
+	if err != nil || second.Slot != "k3s-2-1" || second.Location != "pl" || second.Capabilities == nil || second.Capabilities.RefreshRate != 60 {
 		t.Fatalf("second create %+v, %v", second, err)
+	}
+	pod, err := kube.CoreV1().Pods("holtdroid").Get(ctx, podName(second.ID), metav1.GetOptions{})
+	if err != nil || pod.Annotations[annotationRefreshRate] != "60" || !slices.Contains(pod.Spec.Containers[0].Args, "androidboot.redroid_fps=60") {
+		t.Fatalf("a 60 Hz pod: %v %v", pod.Annotations, err)
+	}
+	if got, err := c.Get(ctx, second.ID); err != nil || got.Capabilities == nil || got.Capabilities.RefreshRate != 60 {
+		t.Fatalf("a 60 Hz session read back: %+v, %v", got, err)
 	}
 	if _, err := c.Create(ctx, req); !errors.Is(err, contract.ErrNoCapacity) {
 		t.Fatalf("third create: %v", err)

@@ -109,6 +109,7 @@ type RecordingsConfig struct {
 	MaxFileSize   config.ByteSize
 	SweepInterval time.Duration
 	MinDuration   time.Duration
+	Stream        contract.RecordingStream
 }
 
 // PixelPerfectConfig controls the reference images compared with the screen
@@ -207,7 +208,7 @@ func DefaultConfig() Config {
 		},
 		Recordings: RecordingsConfig{
 			Mode: RecordAlways, MaxAge: 7 * 24 * time.Hour, Share: true, MaxFileSize: 64 << 20, SweepInterval: 10 * time.Minute,
-			MinDuration: 20 * time.Second,
+			MinDuration: 20 * time.Second, Stream: contract.RecordingStream{MaxSize: 1024, MaxFPS: 15, BitRate: 1_000_000},
 		},
 		PixelPerfect: PixelPerfectConfig{
 			Enabled: true, Quota: 1 << 30, MaxAge: 30 * 24 * time.Hour, MaxFileSize: 25 << 20, SweepInterval: time.Hour,
@@ -325,6 +326,9 @@ func (c Config) Validate() error {
 		if c.Recordings.MaxFileSize == 0 || c.Recordings.SweepInterval <= 0 {
 			errs = append(errs, errors.New("recordings.maxFileSize and recordings.sweepInterval must be positive"))
 		}
+		if err := validRecordingStream(c.Recordings.Stream); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if c.PixelPerfect.Enabled {
 		if c.PixelPerfect.MaxAge < 0 {
@@ -359,4 +363,14 @@ func (c Config) Validate() error {
 		seen[e.Name] = true
 	}
 	return errors.Join(errs...)
+}
+
+// validRecordingStream takes the bounds the agent puts on viewers' streams;
+// 0 keeps the agent's own value.
+func validRecordingStream(st contract.RecordingStream) error {
+	out := func(v, lo, hi int) bool { return v != 0 && (v < lo || v > hi) }
+	if out(st.MaxSize, 240, 4096) || out(st.MaxFPS, 1, 60) || out(st.BitRate, 100_000, 50_000_000) {
+		return errors.New("recordings.stream: maxSize must be 240-4096, maxFps 1-60 and bitRate 100000-50000000, or 0 for the agent's own")
+	}
+	return nil
 }

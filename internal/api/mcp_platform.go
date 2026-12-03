@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,15 +171,19 @@ func (m *mcpHandler) inspectProvidersList(ctx context.Context, _ map[string]any)
 		for _, l := range p.Capabilities.Locations {
 			locs = append(locs, l.ID)
 		}
-		var screens []string
+		var screens, rates []string
 		for _, sc := range p.Capabilities.Screens {
 			screens = append(screens, sc.ID)
 		}
-		fmt.Fprintf(&b, "%s (%s)  slots:%d/%d free  abis:%s  android:%s  screens:%s  locations:%s  caps:[wd=%v scripts=%v mitm=%v webview=%v]",
+		for _, hz := range p.Capabilities.RefreshRates {
+			rates = append(rates, strconv.Itoa(hz))
+		}
+		fmt.Fprintf(&b, "%s (%s)  slots:%d/%d free  abis:%s  android:%s  screens:%s  hz:%s  locations:%s  caps:[wd=%v scripts=%v mitm=%v webview=%v]",
 			p.Name, p.Capabilities.Kind, free, len(p.Capacity.Slots),
 			strings.Join(p.Capabilities.ABIs, ","),
 			cmp.Or(strings.Join(p.Capabilities.Versions, ","), "-"),
 			cmp.Or(strings.Join(screens, ","), "-"),
+			cmp.Or(strings.Join(rates, ","), "-"),
 			cmp.Or(strings.Join(locs, ","), "-"),
 			p.Capabilities.WebDriver, p.Capabilities.Scripts, p.Capabilities.MITM, p.Capabilities.WebView)
 		if p.Error != "" {
@@ -499,6 +504,7 @@ func (m *mcpHandler) actSessionLaunch(ctx context.Context, p map[string]any) (st
 		slot:         strArg(p, "slot"),
 		screen:       strArg(p, "screen"),
 		android:      strArg(p, "android"),
+		refreshRate:  intArg(p, "refreshRate", 0),
 		location:     strArg(p, "location"),
 		webview:      strArg(p, "webview"),
 		queue:        boolArg(p, "queue", false),

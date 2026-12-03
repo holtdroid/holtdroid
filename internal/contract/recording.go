@@ -8,8 +8,17 @@ import (
 // RecordingTarget tells an agent where to upload a recording: every file is
 // PUT to URL + "/" + its name, the manifest last.
 type RecordingTarget struct {
-	ID  string `json:"id" pattern:"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{24}$"`
-	URL string `json:"url" format:"uri"`
+	ID     string           `json:"id" pattern:"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{24}$"`
+	URL    string           `json:"url" format:"uri"`
+	Stream *RecordingStream `json:"stream,omitempty" doc:"the stream the agent encodes for the recording while no H.264 viewer watches; empty or zero fields keep the agent's own"`
+}
+
+// RecordingStream is what the recording's own screen stream costs: the long
+// side in pixels, frames per second and bits per second.
+type RecordingStream struct {
+	MaxSize int `json:"maxSize,omitempty" minimum:"0"`
+	MaxFPS  int `json:"maxFps,omitempty" minimum:"0"`
+	BitRate int `json:"bitRate,omitempty" minimum:"0"`
 }
 
 type RecordingStatus string

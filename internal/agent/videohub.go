@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/holtdroid/holtdroid/internal/contract"
 	"github.com/holtdroid/holtdroid/internal/recording"
 )
 
@@ -21,6 +22,7 @@ type videoHub struct {
 	feeds  []*videoFeed
 	active *videoFeed
 	own    context.CancelFunc
+	stream RecordStream
 }
 
 type videoFeed struct {
@@ -66,10 +68,10 @@ func (h *videoHub) close(f *videoFeed) {
 	}
 }
 
-func (h *videoHub) attach(ctx context.Context, rec *recording.Recorder) {
+func (h *videoHub) attach(ctx context.Context, rec *recording.Recorder, stream *contract.RecordingStream) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.ctx, h.rec = ctx, rec
+	h.ctx, h.rec, h.stream = ctx, rec, h.s.cfg.Record.with(stream)
 	h.pick()
 }
 
@@ -141,7 +143,7 @@ func (h *videoHub) startOwn() {
 	h.own = cancel
 	f := h.feed()
 	h.active = f
-	cfg := h.s.cfg.Record
+	cfg := h.stream
 	opts := videoOpts("h264", cfg.BitRate, cfg.MaxFPS, cfg.MaxSize, recordKeyInterval) + " control=false"
 	go func() {
 		for ctx.Err() == nil {

@@ -59,6 +59,9 @@ import {
   rememberRecord,
   rememberSaveAppData,
   inspectHttpsPreference,
+  refreshRateFor,
+  rememberSmoothDisplay,
+  smoothDisplayPreference,
   saveAppDataPreference,
   useFavoriteScreens,
 } from "@/lib/launch-prefs"
@@ -210,6 +213,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const [record, setRecord] = useState(recordPreference)
   const [saveData, setSaveData] = useState(saveAppDataPreference)
   const [inspectHttps, setInspectHttps] = useState(inspectHttpsPreference)
+  const [smooth, setSmooth] = useState(smoothDisplayPreference)
   const snapshot = appData.items.find((d) => d.id === chosenData)
   const appVersion = shown.app?.versionCode ?? 0
   const newerData = !!snapshot?.versionCode && appVersion > 0 && snapshot.versionCode > appVersion
@@ -236,6 +240,8 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   const recordable = !!recordings.data?.enabled && recordings.data.mode !== "always"
   const recording = record ?? recordings.data?.mode === "auto"
   const mitm = provider ? !!provider.capabilities.mitm : usable.some((p) => p.capabilities.mitm)
+  const rates = virtual ? provider?.capabilities.refreshRates : undefined
+  const fastest = refreshRateFor(rates, true)
 
   const submit = () => {
     if (usable.length === 0 || !build || scriptGaps.length > 0) return
@@ -656,6 +662,25 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                 title="The screen, logcat, device and network on the server, to watch or share later in Recordings"
               >
                 Record from start
+              </Label>
+            </div>
+          )}
+          {fastest && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="launch-smooth"
+                checked={smooth}
+                onCheckedChange={(v) => {
+                  setSmooth(v === true)
+                  rememberSmoothDisplay(v === true)
+                }}
+              />
+              <Label
+                htmlFor="launch-smooth"
+                className="font-normal"
+                title={`The device draws ${fastest} frames a second instead of ${rates?.[0]}: smoother animations and games, for more of the server's CPU`}
+              >
+                Smooth {fastest} Hz
               </Label>
             </div>
           )}

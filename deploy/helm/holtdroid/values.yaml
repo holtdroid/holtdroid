@@ -222,7 +222,10 @@ providers:
       # cutout: none|corner|double|hole|tall|waterfall); the first is the
       # default. Empty takes the built-in presets of popular budget phones.
       screens: []
-      fps: 60
+      # Display refresh rates in Hz offered in the launch dialog; the first is
+      # the default. 30 Hz halves what apps, WebGL and SurfaceFlinger draw.
+      # Replaces `fps`; [60, 30] keeps 60 Hz as the default.
+      refreshRates: [30, 60]
       gpu: /dev/dri/renderD128
       # emptyDir for Android's /data.
       dataSize: 8Gi

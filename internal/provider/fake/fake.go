@@ -37,6 +37,8 @@ var screens = []contract.Display{
 
 var versions = []string{"15", "14", "13"}
 
+var refreshRates = []int{30, 60}
+
 var abis = []string{"x86_64", "x86", "arm64-v8a"}
 
 var Locations = []contract.Location{
@@ -88,6 +90,7 @@ func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) 
 		DefaultLocation: p.location,
 		ABIs:            slices.Clone(abis),
 		Screens:         slices.Clone(screens),
+		RefreshRates:    slices.Clone(refreshRates),
 		Versions:        slices.Clone(versions),
 		WebView:         true,
 		MITM:            true,
@@ -144,7 +147,7 @@ func (p *Provider) Create(_ context.Context, req contract.CreateSession) (contra
 	if req.Location != "" && !p.offers(req.Location) {
 		return contract.Session{}, fmt.Errorf("%w: unknown location %q", contract.ErrInvalid, req.Location)
 	}
-	screen, android, err := pickDevice(req)
+	screen, refresh, android, err := pickDevice(req)
 	if err != nil {
 		return contract.Session{}, err
 	}
@@ -177,15 +180,16 @@ func (p *Provider) Create(_ context.Context, req contract.CreateSession) (contra
 		SaveAppData: req.SaveAppData,
 		State:       contract.StateProvisioning,
 		Capabilities: &contract.SlotCapabilities{
-			Model:    "Fake " + screen.Label,
-			Android:  android,
-			ABIs:     slices.Clone(abis),
-			Root:     true,
-			DevTools: contract.DevToolsAll,
-			ADB:      true,
-			Screen:   &screen,
-			Shell:    true,
-			AppData:  true,
+			Model:       "Fake " + screen.Label,
+			Android:     android,
+			ABIs:        slices.Clone(abis),
+			Root:        true,
+			DevTools:    contract.DevToolsAll,
+			ADB:         true,
+			Screen:      &screen,
+			RefreshRate: refresh,
+			Shell:       true,
+			AppData:     true,
 		},
 		AgentURL:     strings.TrimRight(p.cfg.PublicURL, "/") + "/agents/" + id,
 		TunnelURL:    tunnelURL,
@@ -198,19 +202,22 @@ func (p *Provider) Create(_ context.Context, req contract.CreateSession) (contra
 	return d.session(), nil
 }
 
-func pickDevice(req contract.CreateSession) (contract.Display, string, error) {
+func pickDevice(req contract.CreateSession) (contract.Display, int, string, error) {
 	screen := screens[0]
 	if req.Screen != "" {
 		i := slices.IndexFunc(screens, func(s contract.Display) bool { return s.ID == req.Screen })
 		if i < 0 {
-			return contract.Display{}, "", fmt.Errorf("%w: unknown screen %q", contract.ErrInvalid, req.Screen)
+			return contract.Display{}, 0, "", fmt.Errorf("%w: unknown screen %q", contract.ErrInvalid, req.Screen)
 		}
 		screen = screens[i]
 	}
-	if req.Android != "" && !slices.Contains(versions, req.Android) {
-		return contract.Display{}, "", fmt.Errorf("%w: unknown Android version %q", contract.ErrInvalid, req.Android)
+	if req.RefreshRate != 0 && !slices.Contains(refreshRates, req.RefreshRate) {
+		return contract.Display{}, 0, "", fmt.Errorf("%w: refresh rate %d Hz isn't offered, pick one of %v", contract.ErrInvalid, req.RefreshRate, refreshRates)
 	}
-	return screen, cmp.Or(req.Android, versions[0]), nil
+	if req.Android != "" && !slices.Contains(versions, req.Android) {
+		return contract.Display{}, 0, "", fmt.Errorf("%w: unknown Android version %q", contract.ErrInvalid, req.Android)
+	}
+	return screen, cmp.Or(req.RefreshRate, refreshRates[0]), cmp.Or(req.Android, versions[0]), nil
 }
 
 func (p *Provider) device(id string) (*device, error) {

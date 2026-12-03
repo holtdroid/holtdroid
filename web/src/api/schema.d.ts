@@ -1941,6 +1941,8 @@ export interface components {
             locations: components["schemas"]["Location"][];
             /** @description sessions run behind the agent's traffic proxy, and inspectHttps can install its CA (decision #199) */
             mitm?: boolean;
+            /** @description display refresh rates in Hz a session can be launched with (virtual devices); the first is the default */
+            refreshRates?: number[];
             /** @description screens a session can be launched with (virtual devices); the first is the default */
             screens?: components["schemas"]["Display"][];
             /** @description the agent loads users' Frida scripts into the app (decision #198) */
@@ -2085,6 +2087,11 @@ export interface components {
             queue?: boolean;
             /** @description record the session from its start; empty follows the server's recordings.auto */
             record?: boolean;
+            /**
+             * Format: int64
+             * @description a display refresh rate in Hz the provider offers (virtual devices); 0 takes its first
+             */
+            refreshRate?: number;
             /** @description save the app's data when the session is stopped or reaped; it can always be saved by hand */
             saveAppData?: boolean;
             /** @description a screen of the provider (virtual devices); empty takes its first */
@@ -4128,6 +4135,11 @@ export interface components {
              */
             devtools: "all" | "debuggable";
             model?: string;
+            /**
+             * Format: int64
+             * @description the display refresh rate in Hz chosen at launch (virtual devices)
+             */
+            refreshRate?: number;
             /** @description the agent has root on the device */
             root: boolean;
             /** @description the device's screen when it is a virtual one chosen at launch: size, density and emulated cutout */

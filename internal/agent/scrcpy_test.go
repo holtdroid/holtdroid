@@ -313,7 +313,7 @@ func TestScrcpyBridge(t *testing.T) {
 	cmd := dev.cmds[0]
 	for _, want := range []string{
 		`u="su 2000"`, "export LD_PRELOAD=/system/lib64/libholtdroid_ashmem.so;", "CLASSPATH=" + jar + " ", "com.genymobile.scrcpy.Server 3.3.3", "scid=" + scid,
-		"tunnel_forward=true", "cleanup=false", "audio=false", "control=true", "video_codec=h264", "video_bit_rate=4000000", "max_fps=60", "max_size=0", "video_codec_options=i-frame-interval:int=2,frame-rate:int=60",
+		"tunnel_forward=true", "cleanup=false", "audio=false", "control=true", "video_codec=h264", "video_bit_rate=4000000", "max_fps=30", "max_size=0", "video_codec_options=i-frame-interval:int=2,frame-rate:int=30",
 	} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("command %q lacks %q", cmd, want)
@@ -373,9 +373,9 @@ func TestScrcpyVideoOptions(t *testing.T) {
 		want  videoOptions
 		err   bool
 	}{
-		{"", videoOptions{codec: "h264", maxFPS: 60, bitRate: 4_000_000}, false},
+		{"", videoOptions{codec: "h264", maxFPS: 30, bitRate: 4_000_000}, false},
 		{"codec=h265&maxSize=1280&maxFps=30&bitRate=2000000", videoOptions{codec: "h265", maxSize: 1280, maxFPS: 30, bitRate: 2_000_000}, false},
-		{"codec=av1&maxSize=0", videoOptions{codec: "av1", maxFPS: 60, bitRate: 4_000_000}, false},
+		{"codec=av1&maxSize=0", videoOptions{codec: "av1", maxFPS: 30, bitRate: 4_000_000}, false},
 		{"codec=vp9", videoOptions{}, true},
 		{"maxSize=100", videoOptions{}, true},
 		{"maxFps=0", videoOptions{}, true},

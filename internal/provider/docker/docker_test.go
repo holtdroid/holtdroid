@@ -701,6 +701,35 @@ func TestDockerProviderPrivilegedAndGuestGPU(t *testing.T) {
 	}
 }
 
+func TestDockerProviderRefreshRate(t *testing.T) {
+	fd := newFakeDocker()
+	p := newTestProvider(t, fd, nil)
+	req := contract.CreateSession{
+		ArtifactURL: "http://api:8081/internal/artifacts/abc",
+		ArtifactRef: "local/app.apk@1",
+		Package:     "com.example.app",
+		Owner:       "local",
+		RefreshRate: 45,
+	}
+	if _, err := p.Create(t.Context(), req); !errors.Is(err, contract.ErrInvalid) {
+		t.Fatalf("a refresh rate not offered: %v", err)
+	}
+	req.RefreshRate = 60
+	s, err := p.Create(t.Context(), req)
+	if err != nil || s.Capabilities == nil || s.Capabilities.RefreshRate != 60 {
+		t.Fatalf("create %+v, %v", s, err)
+	}
+	android := fd.byRole(session.ContainerAndroid)
+	if !slices.Contains(android.spec.Cmd, "androidboot.redroid_fps=60") || android.spec.Labels["holtdroid.refresh-rate"] != "60" {
+		t.Fatalf("android spec = %+v", android.spec)
+	}
+	restarted := newTestProvider(t, fd, nil)
+	got, err := restarted.Get(t.Context(), s.ID)
+	if err != nil || got.Capabilities == nil || got.Capabilities.RefreshRate != 60 {
+		t.Fatalf("after a restart %+v, %v", got, err)
+	}
+}
+
 func TestDockerProviderARM64AndAutoGPUFallback(t *testing.T) {
 	fd := newFakeDocker()
 	fd.info.Architecture = "aarch64"

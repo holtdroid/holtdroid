@@ -113,6 +113,11 @@ buttons catch the pointer:
   turns grey and input pauses until the stream is back;
 - **… crashed** or **… is closed** at the top (see above).
 
+Virtual devices draw at 30 Hz unless the launch dialog's **Smooth 60 Hz** was
+ticked, which costs the server about half a core more on a busy screen. The
+choice is fixed for the session; see
+[Refresh rate](/configuration/emulator/#refresh-rate).
+
 ## Metrics
 
 The App and Device rows show the load every two seconds. The App row

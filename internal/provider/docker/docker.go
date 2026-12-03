@@ -43,6 +43,7 @@ const (
 	labelArtifactRef = "holtdroid.artifact-ref"
 	labelLocation    = "holtdroid.location"
 	labelScreen      = "holtdroid.screen"
+	labelRefreshRate = "holtdroid.refresh-rate"
 	labelAndroid     = "holtdroid.android"
 	labelAppData     = "holtdroid.app-data"
 	labelWebView     = "holtdroid.webview"
@@ -561,7 +562,7 @@ func (p *Provider) groupSessionLocked(g *containerGroup) contract.Session {
 		State:        state,
 		Reason:       reason,
 		Detail:       detail,
-		Capabilities: session.SlotCapabilitiesForArch(p.cfg.Redroid, l[labelScreen], l[labelAndroid], p.arch),
+		Capabilities: session.SlotCapabilitiesForArch(p.cfg.Redroid, l[labelScreen], l[labelRefreshRate], l[labelAndroid], p.arch),
 		AgentURL:     agentURL,
 		TunnelURL:    tunnelURL,
 		CreatedAt:    created,
@@ -640,7 +641,11 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 	if err != nil {
 		return contract.Session{}, err
 	}
-	dev := session.Device{Screen: screen, Version: version, Image: androidImage, Location: location}
+	refresh, err := p.cfg.Redroid.RefreshRate(req.RefreshRate)
+	if err != nil {
+		return contract.Session{}, err
+	}
+	dev := session.Device{Screen: screen, RefreshRate: refresh, Version: version, Image: androidImage, Location: location}
 
 	var binderMajor int64
 	if !p.cfg.Redroid.Privileged {
@@ -676,7 +681,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 		SaveAppData:  req.SaveAppData,
 		State:        contract.StateProvisioning,
 		Detail:       "Starting the device containers",
-		Capabilities: session.SlotCapabilitiesForArch(p.cfg.Redroid, screen.ID, version, p.arch),
+		Capabilities: session.SlotCapabilitiesForArch(p.cfg.Redroid, screen.ID, strconv.Itoa(refresh), version, p.arch),
 		CreatedAt:    now,
 		LastActivity: now,
 	}
@@ -821,6 +826,7 @@ func (p *Provider) sessionLabels(id, slot, role string, req contract.CreateSessi
 		labelArtifactRef: req.ArtifactRef,
 		labelLocation:    dev.Location,
 		labelScreen:      dev.Screen.ID,
+		labelRefreshRate: strconv.Itoa(dev.RefreshRate),
 		labelAndroid:     dev.Version,
 		labelCreatedAt:   now.UTC().Format(time.RFC3339Nano),
 		labelAgentPort:   strconv.Itoa(p.cfg.AgentPort),
@@ -945,7 +951,7 @@ func (p *Provider) createAndStartAndroid(ctx context.Context, name, dataVol, net
 		}
 		androidSpec := ContainerCreate{
 			Image:      dev.Image,
-			Cmd:        r.BootArgs(dev.Screen),
+			Cmd:        r.BootArgs(dev.Screen, dev.RefreshRate),
 			Labels:     p.sessionLabels(id, slot, session.ContainerAndroid, req, dev, now),
 			HostConfig: androidHost,
 		}

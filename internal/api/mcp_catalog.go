@@ -72,7 +72,7 @@ var mcpCatalog = []mcpActionSpec{
 	{
 		Name: "sessions.launch", Tool: "act", Group: "sessions",
 		Summary: "Launch a build on a device; waits for ready by default and optionally snapshots the screen tree.",
-		Params:  "{source, artifactId} OR {build:\"source/id\"|query} + {provider?, slot?, android?, screen?, location?, webview?:(\"stable\"|\"beta\"|<id>), inspectHttps?, darkMode?, record?, saveAppData?, scripts?:[{slug|id|name, params?, source?, automation?, rules?, dns?}], wait?=true, timeoutSec?=120, observe?:none|tree}",
+		Params:  "{source, artifactId} OR {build:\"source/id\"|query} + {provider?, slot?, android?, screen?, refreshRate?:(Hz, e.g. 30|60), location?, webview?:(\"stable\"|\"beta\"|<id>), inspectHttps?, darkMode?, record?, saveAppData?, scripts?:[{slug|id|name, params?, source?, automation?, rules?, dns?}], wait?=true, timeoutSec?=120, observe?:none|tree}",
 		Example: `{"action":"sessions.launch","params":{"build":"local/app.apk","inspectHttps":true,"scripts":[{"slug":"auto-login"}],"wait":true}}`,
 	},
 	{

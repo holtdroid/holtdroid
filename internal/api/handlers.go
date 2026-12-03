@@ -81,6 +81,7 @@ type createSessionInput struct {
 		Slot         string         `json:"slot,omitempty" doc:"a device of the provider; empty picks any free one"`
 		Screen       string         `json:"screen,omitempty" doc:"a screen of the provider (virtual devices); empty takes its first"`
 		Android      string         `json:"android,omitempty" doc:"an Android version of the provider (virtual devices); empty takes its newest"`
+		RefreshRate  int            `json:"refreshRate,omitempty" minimum:"0" doc:"a display refresh rate in Hz the provider offers (virtual devices); 0 takes its first"`
 		Location     string         `json:"location,omitempty"`
 		AppData      *AppDataChoice `json:"appData,omitempty" doc:"start the app with saved app data instead of a fresh install"`
 		WebView      string         `json:"webview,omitempty" doc:"a build from GET /api/v1/webviews to install over the built-in WebView; only providers with the webview capability take it"`
@@ -146,7 +147,7 @@ func (s *Server) register(api huma.API) {
 		id, _ := auth.FromContext(ctx)
 		v, err := s.createSession(ctx, id, launchRequest{
 			source: in.Body.Source, artifactID: in.Body.ArtifactID, provider: in.Body.Provider, slot: in.Body.Slot,
-			screen: in.Body.Screen, android: in.Body.Android, location: in.Body.Location, appData: in.Body.AppData, webview: in.Body.WebView, queue: in.Body.Queue,
+			screen: in.Body.Screen, android: in.Body.Android, refreshRate: in.Body.RefreshRate, location: in.Body.Location, appData: in.Body.AppData, webview: in.Body.WebView, queue: in.Body.Queue,
 			record: in.Body.Record, darkMode: in.Body.DarkMode, saveAppData: in.Body.SaveAppData, scripts: in.Body.Scripts,
 			inspectHTTPS: in.Body.InspectHTTPS,
 		})
@@ -440,6 +441,7 @@ func (s *Server) view(ctx context.Context, provider string, sess contract.Sessio
 
 type launchRequest struct {
 	source, artifactID, provider, slot, screen, android, location, webview string
+	refreshRate                                                            int
 	appData                                                                *AppDataChoice
 	queue, saveAppData, inspectHTTPS                                       bool
 	record, darkMode                                                       *bool
@@ -554,6 +556,7 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 			Slot:         target.slot,
 			Screen:       req.screen,
 			Android:      req.android,
+			RefreshRate:  req.refreshRate,
 			AppData:      restore,
 			SaveAppData:  req.saveAppData && s.appData != nil,
 			WebView:      webview,

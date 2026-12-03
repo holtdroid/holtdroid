@@ -49,13 +49,13 @@ you change them back or the session ends.
 **Media → Stream** decides how the screen reaches your browser. None of these
 settings change the device. They only change the video it sends.
 
-| Control          | Choices                                                     | Remembered                                            |
-| ---------------- | ----------------------------------------------------------- | ----------------------------------------------------- |
-| **Device audio** | on, off                                                     | in this browser                                       |
-| **Codec**        | H.264 (default), H.265 (HEVC), AV1                          | in this browser                                       |
-| **Quality**      | the screen's own size or 1080p, then 936p, 720p, 480p, 360p | for this session                                      |
-| **Frame rate**   | the display's own rate (up to 60), then 45, 30, 15 fps      | for this session; a rate below 30 fps in this browser |
-| **Bitrate**      | 8, 4 (default), 2, 1 or 0.5 Mbit/s                          | in this browser                                       |
+| Control          | Choices                                                                              | Remembered                                            |
+| ---------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| **Device audio** | on, off                                                                              | in this browser                                       |
+| **Codec**        | H.264 (default), H.265 (HEVC), AV1                                                   | in this browser                                       |
+| **Quality**      | the screen's own size or 1080p, then 936p, 720p, 480p, 360p                          | for this session                                      |
+| **Frame rate**   | the display's own rate (30 Hz unless launched with 60), then 45, 30, 15 fps below it | for this session; a rate below 30 fps in this browser |
+| **Bitrate**      | 8, 4 (default), 2, 1 or 0.5 Mbit/s                                                   | in this browser                                       |
 
 - The stream starts at 936p and 30 fps. It is never sharper than 1080p and
   never faster than 60 fps.

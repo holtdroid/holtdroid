@@ -2252,8 +2252,18 @@ export interface components {
             /** Format: date-time */
             startedAt?: string;
         };
+        RecordingStream: {
+            /** Format: int64 */
+            bitRate?: number;
+            /** Format: int64 */
+            maxFps?: number;
+            /** Format: int64 */
+            maxSize?: number;
+        };
         RecordingTarget: {
             id: string;
+            /** @description the stream the agent encodes for the recording while no H.264 viewer watches; empty or zero fields keep the agent's own */
+            stream?: components["schemas"]["RecordingStream"];
             /** Format: uri */
             url: string;
         };

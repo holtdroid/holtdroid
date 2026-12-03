@@ -426,7 +426,8 @@ func (s *Server) newRecording(ctx context.Context, who auth.Identity, sess contr
 		return nil, m, err
 	}
 	url := strings.TrimRight(s.cfg.InternalURL, "/") + "/internal/recordings/" + user + "/" + m.ID + "/" + secret
-	return &contract.RecordingTarget{ID: m.ID, URL: url}, m, nil
+	stream := s.cfg.Recordings.Stream
+	return &contract.RecordingTarget{ID: m.ID, URL: url, Stream: &stream}, m, nil
 }
 
 func (s *Server) writeRecordingMeta(ctx context.Context, m recordingMeta) error {

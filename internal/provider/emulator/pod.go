@@ -28,6 +28,7 @@ const (
 	annotationLocation     = "holtdroid/location"
 	annotationScreen       = "holtdroid/screen"
 	annotationAndroid      = "holtdroid/android"
+	annotationRefreshRate  = "holtdroid/refresh-rate"
 	annotationAppData      = "holtdroid/app-data"
 	annotationWebView      = "holtdroid/webview"
 	annotationSaveAppData  = "holtdroid/save-app-data"
@@ -145,7 +146,7 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 			Name:            containerAndroid,
 			Image:           androidImage,
 			ImagePullPolicy: androidPull,
-			Args:            p.cfg.Redroid.BootArgs(dev.Screen),
+			Args:            p.cfg.Redroid.BootArgs(dev.Screen, dev.RefreshRate),
 			Resources:       resources,
 			SecurityContext: p.androidSecurity(),
 			VolumeMounts:    []corev1.VolumeMount{{Name: "data", MountPath: "/data"}},
@@ -196,6 +197,7 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		annotationLocation:     location,
 		annotationScreen:       dev.Screen.ID,
 		annotationAndroid:      dev.Version,
+		annotationRefreshRate:  strconv.Itoa(dev.RefreshRate),
 		annotationCreatedAt:    at,
 		annotationLastActivity: at,
 	}
@@ -294,7 +296,7 @@ func (p *Provider) podSession(pod corev1.Pod) contract.Session {
 		State:        state,
 		Reason:       reason,
 		Detail:       detail,
-		Capabilities: session.SlotCapabilities(p.cfg.Redroid, a[annotationScreen], a[annotationAndroid]),
+		Capabilities: session.SlotCapabilities(p.cfg.Redroid, a[annotationScreen], a[annotationRefreshRate], a[annotationAndroid]),
 		AgentURL:     agentURL,
 		TunnelURL:    tunnelURL,
 		CreatedAt:    created,

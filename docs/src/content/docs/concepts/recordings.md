@@ -76,8 +76,9 @@ device goes away.
 The screen is taken from what a viewer of the session already streams in
 H.264, so watching and recording cost one encoder on the device. When nobody
 watches, or the viewer picked H.265 or AV1, the agent runs a stream of its
-own for the recording: H.264, at most 1280 pixels on the long side, 30 fps,
-2 Mbit/s. A static screen costs next to nothing either way.
+own for the recording, set by `recordings.stream`: H.264, by default at most
+1024 pixels on the long side, 15 fps and 1 Mbit/s, about half a core less than
+a viewer's stream. A static screen costs next to nothing either way.
 
 The sound is taken the same way: the stream of a viewer who listens, or a
 capture of its own for the recording when nobody does (phones capture sound all
@@ -458,6 +459,10 @@ recordings:
   share: true # allow share links
   maxFileSize: 64MiB # largest file an agent may upload
   sweepInterval: 10m # how often retention runs
+  stream: # the recording's own stream while nobody watches in H.264
+    maxSize: 1024 # long side in pixels
+    maxFps: 15
+    bitRate: 1000000
   storage: # optional: where recordings go; default is the shared storage under recordings/
     type: s3
     s3:

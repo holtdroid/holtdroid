@@ -26,10 +26,11 @@ type Telemetry struct {
 
 // Device is what a launch picked for its Android container.
 type Device struct {
-	Screen   contract.Display
-	Version  string
-	Image    string
-	Location string
+	Screen      contract.Display
+	RefreshRate int
+	Version     string
+	Image       string
+	Location    string
 }
 
 // EnvVar is a single environment variable for the agent container.
@@ -81,6 +82,7 @@ func CapabilitiesForArch(v vpn.Config, r Redroid, arch string) contract.Capabili
 		DefaultLocation: v.DefaultLocation(),
 		ABIs:            ABIsForArch(arch),
 		Screens:         r.Screens,
+		RefreshRates:    r.RefreshRates,
 		Versions:        r.Versions(),
 		WebView:         true,
 		MITM:            v.Enabled() && v.MITM,
@@ -88,13 +90,13 @@ func CapabilitiesForArch(v vpn.Config, r Redroid, arch string) contract.Capabili
 }
 
 // SlotCapabilities describes a running x86_64 redroid session's capabilities.
-func SlotCapabilities(r Redroid, screenID, android string) *contract.SlotCapabilities {
-	return SlotCapabilitiesForArch(r, screenID, android, "amd64")
+func SlotCapabilities(r Redroid, screenID, refreshRate, android string) *contract.SlotCapabilities {
+	return SlotCapabilitiesForArch(r, screenID, refreshRate, android, "amd64")
 }
 
 // SlotCapabilitiesForArch describes a running redroid session's capabilities
 // for host arch.
-func SlotCapabilitiesForArch(r Redroid, screenID, android, arch string) *contract.SlotCapabilities {
+func SlotCapabilitiesForArch(r Redroid, screenID, refreshRate, android, arch string) *contract.SlotCapabilities {
 	caps := &contract.SlotCapabilities{
 		Android:  android,
 		ABIs:     ABIsForArch(arch),
@@ -103,6 +105,9 @@ func SlotCapabilitiesForArch(r Redroid, screenID, android, arch string) *contrac
 		ADB:      true,
 		Shell:    r.Shell == agent.ShellFull,
 		AppData:  true,
+	}
+	if hz, err := strconv.Atoi(refreshRate); err == nil && hz > 0 {
+		caps.RefreshRate = hz
 	}
 	if screen, err := r.Screen(screenID); err == nil {
 		caps.Model = Model(screen)
@@ -174,6 +179,16 @@ func AgentEnv(opts Options, id, slot string, req contract.CreateSession, dev Dev
 			EnvVar{Name: "HOLTDROID_RECORDING__ID", Value: r.ID},
 			EnvVar{Name: "HOLTDROID_RECORDING__URL", Value: r.URL},
 		)
+		if st := r.Stream; st != nil {
+			for _, f := range []struct {
+				name string
+				v    int
+			}{{"MAXSIZE", st.MaxSize}, {"MAXFPS", st.MaxFPS}, {"BITRATE", st.BitRate}} {
+				if f.v > 0 {
+					env = append(env, EnvVar{Name: "HOLTDROID_RECORDING__STREAM__" + f.name, Value: strconv.Itoa(f.v)})
+				}
+			}
+		}
 	}
 	if mp := opts.Telemetry.MetricsPort; mp != 0 {
 		env = append(env, EnvVar{Name: "HOLTDROID_TELEMETRY__METRICS__LISTEN", Value: ":" + strconv.Itoa(mp)})

@@ -38,6 +38,7 @@ type Capabilities struct {
 	DefaultLocation string      `json:"defaultLocation,omitempty"`
 	ABIs            []string    `json:"abis"`
 	Screens         []Display   `json:"screens,omitempty" doc:"screens a session can be launched with (virtual devices); the first is the default"`
+	RefreshRates    []int       `json:"refreshRates,omitempty" doc:"display refresh rates in Hz a session can be launched with (virtual devices); the first is the default"`
 	Versions        []string    `json:"versions,omitempty" doc:"Android versions a session can be launched with (virtual devices), newest first"`
 	WebView         bool        `json:"webview,omitempty" doc:"a session can start with a WebView build from the portal's catalog instead of the built-in one"`
 	WebDriver       bool        `json:"webdriver,omitempty" doc:"the agent runs chromedriver for WebDriver sessions (decision #196)"`
@@ -100,15 +101,16 @@ const (
 
 // SlotCapabilities describe one physical device.
 type SlotCapabilities struct {
-	Model    string        `json:"model,omitempty"`
-	Android  string        `json:"android,omitempty" doc:"Android version, e.g. 15"`
-	ABIs     []string      `json:"abis"`
-	Root     bool          `json:"root" doc:"the agent has root on the device"`
-	DevTools DevToolsScope `json:"devtools" enum:"all,debuggable" doc:"all WebViews, or only those of debuggable builds"`
-	ADB      bool          `json:"adb" doc:"ADB tunnels (browser and holtdroid client) are available"`
-	Screen   *Display      `json:"screen,omitempty" doc:"the device's screen when it is a virtual one chosen at launch: size, density and emulated cutout"`
-	Shell    bool          `json:"shell" doc:"ADB runs any shell command, so the Terminal tab is offered; otherwise only the allowlisted commands behind the other tabs"`
-	AppData  bool          `json:"appData" doc:"app data can be saved and restored"`
+	Model       string        `json:"model,omitempty"`
+	Android     string        `json:"android,omitempty" doc:"Android version, e.g. 15"`
+	ABIs        []string      `json:"abis"`
+	Root        bool          `json:"root" doc:"the agent has root on the device"`
+	DevTools    DevToolsScope `json:"devtools" enum:"all,debuggable" doc:"all WebViews, or only those of debuggable builds"`
+	ADB         bool          `json:"adb" doc:"ADB tunnels (browser and holtdroid client) are available"`
+	Screen      *Display      `json:"screen,omitempty" doc:"the device's screen when it is a virtual one chosen at launch: size, density and emulated cutout"`
+	RefreshRate int           `json:"refreshRate,omitempty" doc:"the display refresh rate in Hz chosen at launch (virtual devices)"`
+	Shell       bool          `json:"shell" doc:"ADB runs any shell command, so the Terminal tab is offered; otherwise only the allowlisted commands behind the other tabs"`
+	AppData     bool          `json:"appData" doc:"app data can be saved and restored"`
 }
 
 type Capacity struct {
@@ -168,6 +170,7 @@ type CreateSession struct {
 	Slot         string           `json:"slot,omitempty" doc:"run on this slot; empty picks any free one"`
 	Screen       string           `json:"screen,omitempty" doc:"one of the provider's screens; empty takes the first"`
 	Android      string           `json:"android,omitempty" doc:"one of the provider's Android versions; empty takes the newest"`
+	RefreshRate  int              `json:"refreshRate,omitempty" minimum:"0" doc:"one of the provider's display refresh rates in Hz; 0 takes the first"`
 	AppData      *AppDataRestore  `json:"appData,omitempty" doc:"app data to put back after installing the app and before it first starts"`
 	SaveAppData  bool             `json:"saveAppData,omitempty" doc:"save the app's data when the session is stopped or reaped"`
 	Scripts      string           `json:"scripts,omitempty" format:"uri" doc:"api-internal URL of the []UserScript the agent loads into the app at every start; needs Capabilities.Scripts (decision #198)"`

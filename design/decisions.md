@@ -2800,7 +2800,7 @@ pass a recording to someone without an account.
   and the player decodes a run from such a segment on. The agent taps the newest viewer's H.264 stream
   (`videoHub`), so watching and recording share one encoder on the device;
   with no such viewer it runs its own stream (H.264, 1280 px, 30 fps,
-  2 Mbit/s). Sound is a track of its own (`ainit-N.mp4`, `aseg-N.m4s`, `manifest.audio`):
+  2 Mbit/s; 1024 px, 15 fps, 1 Mbit/s and configurable since decision #227). Sound is a track of its own (`ainit-N.mp4`, `aseg-N.m4s`, `manifest.audio`):
   the Opus packets of the newest viewer who listens, or a capture for the
   recording alone when nobody does, which stops once the device says it
   can't (a device with no audio; Android 11 too until decision #140); phones feed the recording
@@ -7022,3 +7022,44 @@ opens linked entries and copies examples. The documents themselves are published
 `internal/`), so the reference describes `main`, not necessarily the portal
 you call; the REST API page says so. Operations without a summary get a title made from
 their `operationId`. `/api/docs` on a portal stays as it is.
+
+### #227 — Devices draw at 30 Hz, and unwatched sessions record a lighter stream
+
+Amends #96 and #220.
+
+**Context.** Measured on k3s-1 (6 cores) on 2026-12-03 with Chromium running
+a live-dealer casino game and WebGL Aquarium: a session with one viewer at
+936p/30 costs about 2.6 cores in its Android container, and two such
+sessions saturate the node. Chromium's renderer and GPU process plus
+SurfaceFlinger take about 1 core at 60 Hz, and the software H.264 encoder
+1.25. With `recordings.mode: always` an unwatched session still encoded the
+recording's own 1280 px, 30 fps, 2 Mbit/s stream for 0.8–1 core. What the
+encoder exposes from outside changes nothing (2 vs 4 Mbit/s, CBR, key frame
+interval 10, Main profile, `complexity`: all within ±0.08 core), while frames
+and pixels do: 15 fps −0.41 core, 720p −0.40 on the casino page. Dropping
+SurfaceFlinger to 30 Hz at runtime on Android 15 and 16 halved Chromium and
+SurfaceFlinger (Aquarium: 2.21 → 1.71 cores with a viewer, 1.95 → 1.30 with
+none) and the viewer still got 30 fps.
+
+**Decision.** `redroid.refreshRates` (default `[30, 60]`, the first is the
+default) replaces `redroid.fps` (was 60): a launch may pick any listed rate
+with `refreshRate`, it becomes `androidboot.redroid_fps`, and the session
+reports it in `capabilities.refreshRate`. The launch dialog offers "Smooth
+60 Hz", remembered in the browser. The recording's own stream follows
+`recordings.stream` (default 1024 px, 15 fps, 1 Mbit/s; 1024 keeps both sides
+of a 16:9 stream in whole macroblocks, #224), sent to the agent in
+`RecordingTarget.Stream`; the agent's own fallback is the same. Viewers that
+send no `maxFps` get 30 instead of 60. Hardware encoding stays rejected
+(#223), and patching libavc's speed preset, thread count or RGB→YUV loop
+waits for a profile of `media.swcodec`.
+
+**Consequences.** About 0.5 core less per session at 30 Hz and 0.3–0.5 less
+while nobody watches a recorded session. Everything on the device animates
+at 30 fps unless the session was launched with 60 Hz, so 60 fps behaviour
+(and games whose logic is tied to frames) needs that option; the stream's
+45 and 60 fps choices disappear on a 30 Hz device, since the portal caps
+them at the device's rate. Recordings of unwatched stretches are softer and
+choppier; watched stretches still reuse the viewer's stream. Sessions
+started before this change keep their boot-time rate and report no
+`refreshRate`.
+

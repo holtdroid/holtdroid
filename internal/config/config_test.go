@@ -59,3 +59,21 @@ func TestLoadDefaultsOnly(t *testing.T) {
 		t.Fatalf("listen = %q", got.Listen)
 	}
 }
+
+func TestLoadRecordingStreamFromEnv(t *testing.T) {
+	type target struct {
+		URL    string
+		Stream *struct{ MaxSize, MaxFPS, BitRate int }
+	}
+	type agentConfig struct{ Recording target }
+	t.Setenv("HOLTDROID_RECORDING__URL", "http://api/r")
+	t.Setenv("HOLTDROID_RECORDING__STREAM__MAXSIZE", "720")
+	t.Setenv("HOLTDROID_RECORDING__STREAM__MAXFPS", "10")
+	var got agentConfig
+	if err := Load("", agentConfig{}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Recording.URL != "http://api/r" || got.Recording.Stream == nil || got.Recording.Stream.MaxSize != 720 || got.Recording.Stream.MaxFPS != 10 {
+		t.Fatalf("got %+v %+v", got.Recording, got.Recording.Stream)
+	}
+}

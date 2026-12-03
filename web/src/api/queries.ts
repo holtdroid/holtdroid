@@ -2,7 +2,13 @@ import type { ScriptChoice } from "./scripts"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTheme } from "next-themes"
 import { useEventSource } from "@/hooks/use-event-source"
-import { recordPreference, inspectHttpsPreference, saveAppDataPreference } from "@/lib/launch-prefs"
+import {
+  recordPreference,
+  inspectHttpsPreference,
+  refreshRateFor,
+  saveAppDataPreference,
+  smoothDisplayPreference,
+} from "@/lib/launch-prefs"
 import { readDevTools, readEvents } from "@/lib/recording/bundle"
 import type { RecordingFiles } from "@/lib/recording/files"
 import { getScreenPrefs } from "@/lib/screen-prefs"
@@ -299,6 +305,14 @@ export function useLaunch() {
     const saveAppData = saveAppDataPreference()
     const inspectHttps = inspectHttpsPreference()
     const darkMode = getScreenPrefs().deviceTheme === "sync" ? resolvedTheme === "dark" : undefined
+    const smooth = smoothDisplayPreference() && !!body.provider
+    const providers = smooth
+      ? await qc
+          .ensureQueryData({ queryKey: keys.providers, queryFn: () => unwrap(api.GET("/api/v1/providers")) })
+          .catch(() => undefined)
+      : undefined
+    const offered = providers?.find((p) => p.name === body.provider)
+    const refreshRate = refreshRateFor(offered?.capabilities.refreshRates, smooth)
     const session = await unwrap(
       api.POST("/api/v1/sessions", {
         body: {
@@ -307,6 +321,7 @@ export function useLaunch() {
           ...(darkMode !== undefined && { darkMode }),
           ...(saveAppData && { saveAppData }),
           ...(inspectHttps && { inspectHttps }),
+          ...(refreshRate && { refreshRate }),
         },
         signal,
       }),

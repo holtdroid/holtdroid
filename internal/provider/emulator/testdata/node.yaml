@@ -8,6 +8,7 @@ metadata:
     holtdroid/location: ""
     holtdroid/owner: otter
     holtdroid/package: com.example.app
+    holtdroid/refresh-rate: "30"
     holtdroid/screen: tablet
   labels:
     app.kubernetes.io/managed-by: holtdroid-provider-emulator
@@ -38,7 +39,7 @@ spec:
     - androidboot.redroid_width=1200
     - androidboot.redroid_height=1920
     - androidboot.redroid_dpi=240
-    - androidboot.redroid_fps=60
+    - androidboot.redroid_fps=30
     image: ghcr.io/holtdroid/holtdroid-redroid:15
     imagePullPolicy: IfNotPresent
     name: android

@@ -205,6 +205,10 @@ export function LaunchDialog({ s }: { s: PortalState }) {
             <Checkbox checked={s.record} />
             <Label className="font-normal">Record from start</Label>
           </div>
+          <div className="flex items-center gap-2">
+            <Checkbox checked={false} />
+            <Label className="font-normal">Smooth 60 Hz</Label>
+          </div>
           <Button data-g="launch-submit" size="lg" className="w-full">
             <PlayIcon />
             Launch

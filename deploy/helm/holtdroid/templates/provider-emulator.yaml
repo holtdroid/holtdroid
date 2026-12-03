@@ -32,7 +32,7 @@
   "resources" $e.redroid.resources
   "redroid" (dict
     "images" $redroidImages
-    "fps" $e.redroid.fps
+    "refreshRates" $e.redroid.refreshRates
     "gpu" $e.redroid.gpu
     "dataSize" $e.redroid.dataSize
     "dexopt" $e.redroid.dexopt

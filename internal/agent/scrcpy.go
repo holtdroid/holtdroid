@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,10 +42,17 @@ type RecordStream struct {
 	MaxSize int
 }
 
+func (r RecordStream) with(s *contract.RecordingStream) RecordStream {
+	if s == nil {
+		return r
+	}
+	return RecordStream{BitRate: cmp.Or(s.BitRate, r.BitRate), MaxFPS: cmp.Or(s.MaxFPS, r.MaxFPS), MaxSize: cmp.Or(s.MaxSize, r.MaxSize)}
+}
+
 func DefaultScrcpyConfig() ScrcpyConfig {
 	return ScrcpyConfig{
-		Server: "/opt/scrcpy/scrcpy-server", Version: "3.3.3", BitRate: 4_000_000, MaxFPS: 60,
-		Record: RecordStream{BitRate: 2_000_000, MaxFPS: 30, MaxSize: 1280},
+		Server: "/opt/scrcpy/scrcpy-server", Version: "3.3.3", BitRate: 4_000_000, MaxFPS: 30,
+		Record: RecordStream{BitRate: 1_000_000, MaxFPS: 15, MaxSize: 1024},
 	}
 }
 
