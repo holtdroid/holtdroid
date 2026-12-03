@@ -176,7 +176,9 @@ func TestRoutes(t *testing.T) {
 		wifi = "{ [ \"$r\" != 1 ] || { { ip rule list pref 9002 | grep -q . || ip rule add uidrange 0-0 fwmark 0x0/0xffff lookup main pref 9002; } && " +
 			"{ ip rule list pref 9500 | grep -q . || ip rule add iif wifiup lookup main pref 9500; } && " +
 			"{ ip rule list pref 9501 | grep -q . || ip rule add to 10.254.0.0/30 lookup main pref 9501; } && " +
-			"{ ndc ipfwd enable holtdroid >/dev/null || true; }"
+			"{ ndc ipfwd enable holtdroid >/dev/null || true; } && " +
+			"{ ! iptables -L oem_fwd -n >/dev/null 2>&1 || iptables -C oem_fwd -i wifiup -j ACCEPT 2>/dev/null || iptables -A oem_fwd -i wifiup -j ACCEPT; } && " +
+			"{ ! iptables -L oem_fwd -n >/dev/null 2>&1 || iptables -C oem_fwd -o wifiup -j ACCEPT 2>/dev/null || iptables -A oem_fwd -o wifiup -j ACCEPT; }"
 		agentMain = " && { ip rule list pref 9003 | grep -q . || ip rule add uidrange 65532-65532 lookup main pref 9003; }"
 		tun       = "ip link show holtdroid0 >/dev/null && " +
 			"ip route replace default dev holtdroid0 table 2022 && " +

@@ -359,12 +359,18 @@ func (r *Redroid) route(ctx context.Context) error {
 // the eth1 uplink and the router, which arrives on wifiup, and netd sends
 // every other unmarked socket to Android's default network or nowhere. So
 // root (sing-box, adbd's clients) and the agent's uid, which answers the
-// api, are pinned to the Pod's own routes.
+// api, are pinned to the Pod's own routes. On kernels with legacy xtables
+// netd's tetherctrl_FORWARD drops everything forwarded, the router's traffic
+// included, so wifiup is accepted in the oem_fwd hook netd leaves alone.
 func Routes(cfg Config, agentUID int) string {
 	table := vpn.TunTable
 	rule := func(pref int, sel string) string {
 		p := strconv.Itoa(pref)
 		return "{ ip rule list pref " + p + " | grep -q . || ip rule add " + sel + " pref " + p + "; }"
+	}
+	accept := func(dir string) string {
+		r := "oem_fwd " + dir + " wifiup -j ACCEPT"
+		return "{ ! iptables -L oem_fwd -n >/dev/null 2>&1 || iptables -C " + r + " 2>/dev/null || iptables -A " + r + "; }"
 	}
 	agent := ""
 	if agentUID != 0 {
@@ -375,6 +381,7 @@ func Routes(cfg Config, agentUID int) string {
 		rule(9500, "iif wifiup lookup main"),
 		rule(9501, "to 10.254.0.0/30 lookup main"),
 		"{ ndc ipfwd enable holtdroid >/dev/null || true; }",
+		accept("-i"), accept("-o"),
 	}
 	if agent != "" {
 		router = append(router, rule(9003, agent+" lookup main"))

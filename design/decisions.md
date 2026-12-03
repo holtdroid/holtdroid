@@ -7205,3 +7205,27 @@ ready status, so it doesn't delay the device.
 device locked by its user in the last 15 seconds unlocks it; that window is
 short enough to accept. A keyguard that appears later (the user's lock) is
 left alone.
+
+### #232 — The agent accepts the router's traffic in netd's `oem_fwd`
+
+**Context.** Apps reach the network through holtdroid-redroid's router
+namespace (#105): their packets arrive in the Pod or container namespace on
+`wifiup` and are forwarded out of `eth0`. On the cluster's NixOS nodes the
+kernel has no legacy xtables, so Android's netd installs no filter rules.
+On Ubuntu and Debian hosts, which is what `provider-docker` and Molo run on,
+legacy xtables exist and netd's `tetherctrl_FORWARD` ends in `DROP`, so
+every forwarded packet is dropped: the device pings by IP from a root shell
+but apps get no DNS and the "no internet" dialog appears. Without a VPN
+sidecar nothing else carries that traffic.
+
+**Decision.** `Routes`, which the agent re-runs whenever netd may have
+reset the policy routing, appends `-i wifiup -j ACCEPT` and
+`-o wifiup -j ACCEPT` to netd's `oem_fwd` chain when the chain exists, each
+only if missing. `oem_fwd` is the vendor hook netd creates and never
+flushes; on kernels without legacy xtables the chain is absent and the step
+does nothing.
+
+**Consequences.** Devices on Docker hosts have working networking for apps,
+with or without a VPN. Forwarding through `wifiup` is accepted regardless of
+Android's own tethering state, which only matters for the router this image
+adds.
