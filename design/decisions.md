@@ -6603,3 +6603,41 @@ big APKs also skip verification at install. Apps verify classes and JIT
 at run time instead, so the first launch of a large app can be slightly
 slower; `verify` or `speed-profile` bring the old behaviour back. A warm
 pool of booted devices remains the way to get under 10 s.
+
+### #214 — The Apps page is a grid of app tiles whose Launch is a quick launch
+
+**Context.** The Apps page was a list of rows with two launch buttons per
+app (⚡ quick launch and Launch for the dialog) whose difference wasn't
+visible, four or five badges per row, builds hidden behind a chevron, and a
+right column with the Devices card and Recent recordings that took a third
+of the width.
+
+**Decision.**
+
+- Every app is a fixed-height tile: icon, name (a link to the app's page
+  with all builds), latest version and age, a running badge, a pin, one
+  line of tags (branch, sources, temporary, private, other tags; three
+  shown, the rest in a **+N** popover; a tag filters the list by its
+  source or puts its value into the search).
+- **Launch** on a tile is the quick launch (the remembered mode, with the
+  fresh / app data / cache menu on hover). The line under it names the
+  device it will use; it and the settings button next to Launch open the
+  launch dialog, which is also what Launch does when a quick launch can't
+  start. Builds on the app's page keep the ⚡ button and their own Launch.
+- Pinned apps get their own **Pinned** section; the rest are **All apps**,
+  whose first tile is **Upload APK** (dropping a file anywhere still works).
+  **Recent recordings** is one horizontally scrolling row between them.
+- Search and the source filters share one bar; source filters scroll
+  sideways instead of wrapping.
+- The right column is gone. A chip at the top right shows how many devices
+  are free and a bar of the pool; a click opens the former Devices card
+  (slot ticks per provider, running sessions with Extend and Stop) in a
+  popover, so nothing it did is lost and it works for users who can't open
+  Inventory.
+
+**Consequences.** One clear launch button per app and twice as many apps on
+screen. Picking an older build takes one more click (through the app's
+page). Running sessions are one click away on the Apps page, as they
+already are in the dock. The guides' home scene, the limits, quick launch,
+upload and launch scenarios and the docs that described rows and the
+Devices card changed with it.

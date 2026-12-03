@@ -21,6 +21,7 @@ export type Panel =
   | "device"
   | "versions"
   | "quick"
+  | "devices"
 
 export type DeviceTab = "environment" | "media" | "app"
 

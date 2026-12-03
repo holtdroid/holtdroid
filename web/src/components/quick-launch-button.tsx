@@ -1,4 +1,14 @@
-import { CheckIcon, DatabaseIcon, HardDriveIcon, type LucideIcon, PackageIcon, ZapIcon } from "lucide-react"
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  DatabaseIcon,
+  HardDriveIcon,
+  type LucideIcon,
+  PackageIcon,
+  SlidersHorizontalIcon,
+  SmartphoneIcon,
+  ZapIcon,
+} from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import type { ArtifactView } from "@/api/client"
 import { useAppData, useArtifacts } from "@/api/queries"
@@ -14,7 +24,15 @@ import { type QuickLaunchMode, quickLaunchMode, rememberQuickLaunchMode } from "
 import { locationLabel } from "@/lib/location"
 import { cn } from "@/lib/utils"
 
-export function QuickLaunchButton({ artifact, size = "icon" }: { artifact: ArtifactView; size?: "icon" | "icon-sm" }) {
+export function QuickLaunchButton({
+  artifact,
+  size = "icon",
+  onOptions,
+}: {
+  artifact: ArtifactView
+  size?: "icon" | "icon-sm"
+  onOptions?: () => void
+}) {
   const { usable, provider, target, locations, location, free, screen, android, webview, blocked } = useLaunchTarget(
     null,
     null,
@@ -41,7 +59,7 @@ export function QuickLaunchButton({ artifact, size = "icon" }: { artifact: Artif
   const latest = rules?.items.find((d) => d.package === pkg)
   const disabled = usable.length === 0 || blocked || !build
   const place = locations.find((l) => l.id === location)
-  const where = `${provider?.name ?? "any device"}${android ? ` · Android ${android}` : ""}${place ? ` · ${locationLabel(place)}` : ""}`
+  const where = `${provider?.name ?? "Any device"}${android ? ` · Android ${android}` : ""}${place ? ` · ${locationLabel(place)}` : ""}`
   const hint = !build
     ? `“${provider?.name}” doesn't run this build's native code (${artifact.app?.abis.join(", ")})`
     : blocked
@@ -62,21 +80,58 @@ export function QuickLaunchButton({ artifact, size = "icon" }: { artifact: Artif
     launch(build, { provider: target, location, screen, android, webview }, quickAppData(m, rules, pkg))
   }
 
-  const button = (
+  const button = onOptions ? (
+    <Button variant="outline" className="w-full" onClick={() => (disabled ? onOptions() : fire(mode))}>
+      <ZapIcon />
+      Launch
+    </Button>
+  ) : (
     <Button variant="outline" size={size} disabled={disabled} onClick={() => fire(mode)}>
       <ZapIcon />
       <span className="sr-only">Quick launch</span>
     </Button>
   )
 
+  const tile = (anchor: ReactNode) =>
+    onOptions ? (
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex gap-1.5">
+          {anchor}
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Launch with options"
+            title="Launch with options"
+            onClick={onOptions}
+          >
+            <SlidersHorizontalIcon />
+          </Button>
+        </div>
+        <button
+          type="button"
+          onClick={onOptions}
+          className="text-muted-foreground hover:text-foreground flex min-w-0 items-center gap-1 text-left text-[11px] transition-colors"
+        >
+          <SmartphoneIcon className="size-3 shrink-0" />
+          <span className="truncate">{disabled ? hint : where}</span>
+          <ChevronDownIcon className="size-3 shrink-0" />
+        </button>
+      </div>
+    ) : (
+      anchor
+    )
+  const wrap = onOptions ? "flex min-w-0 flex-1" : undefined
+
   if (!rules?.enabled || disabled) {
-    return (
+    return tile(
       <Tooltip>
         <TooltipTrigger asChild>
-          <span tabIndex={disabled ? 0 : undefined}>{button}</span>
+          <span className={wrap} tabIndex={disabled && !onOptions ? 0 : undefined}>
+            {button}
+          </span>
         </TooltipTrigger>
         <TooltipContent>{hint}</TooltipContent>
-      </Tooltip>
+      </Tooltip>,
     )
   }
 
@@ -89,10 +144,10 @@ export function QuickLaunchButton({ artifact, size = "icon" }: { artifact: Artif
   }
   const saved = latest ? `Saved ${formatRelative(latest.createdAt)}` : "Nothing saved yet, starts fresh"
 
-  return (
+  return tile(
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <span onMouseEnter={show} onMouseLeave={hide}>
+        <span className={wrap} onMouseEnter={show} onMouseLeave={hide}>
           {button}
         </span>
       </PopoverAnchor>
@@ -121,7 +176,7 @@ export function QuickLaunchButton({ artifact, size = "icon" }: { artifact: Artif
           </ModeItem>
         )}
       </PopoverContent>
-    </Popover>
+    </Popover>,
   )
 }
 

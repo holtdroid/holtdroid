@@ -35,7 +35,7 @@ The launch dialog has an **App data** choice: **Fresh install** (the
 default) or one of your saves of that app, newest first. Tick **Also restore
 the cache** to bring the cache back too, when the save has one.
 
-The quick launch button (⚡) shows a menu when you hover it:
+Quick launch (**Launch** on an app tile, the ⚡ button next to a build) shows a menu when you hover it:
 
 - **Fresh install**: no app data;
 - **With app data**: your newest save of the app;

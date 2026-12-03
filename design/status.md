@@ -24,9 +24,11 @@ deployment"):
   and tests only.
 - Page redesign (decisions #185–#191), checked through types, lint and
   tests only:
-  - Apps page: app rows with build timelines, a Devices card with slot
-    ticks, Recent recordings; the one-screen launch configurator with a live
-    preview and the All devices picker; the start pipeline card.
+  - Apps page: app tiles whose Launch is a quick launch, Pinned and All
+    apps sections with an Upload APK tile, Recent recordings as one row, a
+    devices chip that opens the slot ticks and running sessions (decision
+    #214); the one-screen launch configurator with a live preview and the
+    All devices picker; the start pipeline card.
   - Session page: Device panel rows, stage toolbar, screen-state cards,
     tools card with More. Network conditions moved from a tab into a picker
     that shows scenario steps and the live step from the agent. Guide

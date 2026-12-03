@@ -55,7 +55,7 @@ What gets recorded is set by `recordings.mode`:
   dialog and no Stop button.
 - **`auto`**: sessions are recorded unless you untick **Record from start**
   in the launch dialog (the choice is remembered in the browser and used by
-  the quick launch button). A recording can be stopped from the session page.
+  quick launch). A recording can be stopped from the session page.
 - **`manual`**: sessions are recorded only when you tick **Record from start** at launch or
   start it from the session page.
 

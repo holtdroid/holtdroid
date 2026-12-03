@@ -8,8 +8,6 @@ import { AppIcon } from "@/components/app-icon"
 import { appTitle, ArtifactList } from "@/components/artifact-list"
 import { LaunchDialog } from "@/components/launch-dialog"
 import { QuickLauncher } from "@/components/quick-launcher"
-import { RecentRecordings } from "@/components/recent-recordings"
-import { SessionsPanel } from "@/components/sessions-panel"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { appInfoFor, appLabel } from "@/lib/apps"
@@ -48,12 +46,6 @@ export function HomePage({ pkg, label }: { pkg?: string; label?: string }) {
           onLaunch={setLaunching}
           upload={!pkg && search.upload}
           onUploadClose={search.upload ? clearLink : undefined}
-          aside={
-            <>
-              <SessionsPanel />
-              <RecentRecordings />
-            </>
-          }
         />
         {search.quick && linked.data && <QuickLauncher artifact={linked.data} onFallback={dropQuick} />}
         <LaunchDialog

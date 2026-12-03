@@ -58,24 +58,28 @@ stays open.
 
 ## A session, end to end
 
-1. Open the portal. The Apps page shows one row per app (package name) found
-   in your configured sources (a folder or bucket that CI or a Slack sync job
-   fills, plus your own uploads): its latest version, how many builds there
-   are, which sources they come from and how many devices run it now; tabs
-   filter by source and `/` jumps to the search. **Launch** on a row starts
-   the latest build; the arrow at the end opens its builds (version, build
-   number, branch, who posted it, size, age) with a launch button and a menu
-   (download, origin, visibility, delete) each, and the app's name opens a page
-   with every build's note and changelog. Builds of one version for different
-   processors (x86 and ARM) share a row, and a launch takes the one the chosen
-   device runs natively. Anyone signed in can give an app a description (what
-   it is for, how to test it): it shows above the builds and, shortened, in
-   the app's row. Pin the apps you test most: they come first in the list for
-   everyone. Next to the list, the **Devices** card shows each provider's
-   slots as a bar of ticks (running, starting, about to stop, free) and the
-   running sessions, yours first; **Recent recordings** lists the newest
-   recordings when recording is on.
-2. Press **Launch**. The launch dialog puts the device together on the left:
+1. Open the portal. The Apps page shows one tile per app (package name)
+   found in your configured sources (a folder or bucket that CI or a Slack
+   sync job fills, plus your own uploads): its latest version and age, a
+   line of tags (branch, sources, temporary, private; the rest behind
+   **+N**, and a click on one filters by it) and how many devices run it
+   now. The search and the source filters share one bar, and `/` jumps to
+   the search. Pinned apps get a **Pinned** section above the rest for
+   everyone; **Recent recordings** sits between them as one scrolling row
+   when recording is on, and **Upload APK** is the first tile of the apps.
+   **Launch** on a tile is a quick launch of the latest build; the line
+   under it names the device it will use, and the settings button next to
+   it opens the launch dialog. The app's name opens a page with every build
+   (version, build number, branch, who posted it, size, age, note and
+   changelog), each with a launch button and a menu (download, origin,
+   visibility, delete), under the app's description (what it is for, how to
+   test it), which anyone signed in can write. Builds of one version for
+   different processors (x86 and ARM) share a row there, and a launch takes
+   the one the chosen device runs natively. The chip at the top right says
+   how many devices are free; a click opens each provider's slots as a bar
+   of ticks (running, starting, about to stop, free) and the running
+   sessions, yours first, with Extend and Stop.
+2. Press the settings button next to **Launch**. The launch dialog puts the device together on the left:
    where it runs (a virtual device or a physical phone, each with how many are
    free, the virtual one preselected when the build runs on it), the Android
    version (versions below the app's `minSdk` are greyed out), the screen
@@ -85,8 +89,8 @@ stays open.
    start** and **Launch**. A physical provider lists its phones instead,
    **Any available** by default. A fresh Android device boots (about a
    minute) while a progress card shows each real start stage and the time
-   since launch. The ⚡ button next to Launch skips the dialog and launches
-   with the provider and location you used last time (or the defaults). When
+   since launch. **Launch** itself skips the dialog and launches with the
+   provider and location you used last time (or the defaults). When
    every device is busy, or the one you picked, the launch waits in line and
    starts as soon as one frees up.
 3. The APK is installed as-is and started with WebView debugging enabled at

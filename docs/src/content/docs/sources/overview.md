@@ -204,7 +204,7 @@ base64url (no padding) of the file's key inside the source, e.g. `slack` +
 `C0123/F0456/app.apk` → `?source=slack&launch=QzAxMjMvRjA0NTYvYXBwLmFwaw`.
 Add `&quick=1` to skip the dialog: the session starts right away on the
 provider and location the user launched with last time (or the first
-provider with a free slot), as the quick launch button in the list does.
+provider with a free slot), as **Launch** on an app tile does.
 If nothing is free or the launch fails, the dialog opens instead.
 Sync jobs use these links to post launch buttons next to the build; a build
 that is gone or private to someone else shows a notice instead.

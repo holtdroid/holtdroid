@@ -7,14 +7,16 @@ import {
   ClockIcon,
   DatabaseIcon,
   EllipsisIcon,
+  GitBranchIcon,
   HardDriveIcon,
   LaptopIcon,
   LayoutGridIcon,
   MoonIcon,
   PackageIcon,
-  PlayIcon,
   PlusIcon,
   SearchIcon,
+  SlidersHorizontalIcon,
+  SmartphoneIcon,
   TimerResetIcon,
   UploadIcon,
   ZapIcon,
@@ -105,65 +107,73 @@ export function Dock({ s }: { s: PortalState }) {
   )
 }
 
-function AppRow({
+function AppTile({
   title,
-  pkg,
   icon,
   version,
-  builds,
   source,
   latest,
+  branch,
   running,
   target,
   s,
 }: {
   title: string
-  pkg: string
   icon: string
   version: string
-  builds: number
   source: string
   latest: string
+  branch?: string
   running: number
   target?: boolean
   s: PortalState
 }) {
   return (
-    <li data-g={target ? "app-card" : undefined} className="border-b border-dashed py-3 last:border-0">
-      <div className="flex items-center gap-3">
-        <AppIcon src={icon} className="size-9 rounded-[10px]" />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-[15px] font-semibold">{title}</span>
-            <Badge variant="secondary" className="font-mono">
-              {version}
-            </Badge>
-            <Badge variant="secondary">{source}</Badge>
-            {running > 0 && (
-              <Badge variant="success" dot>
-                {running} running
-              </Badge>
-            )}
-          </div>
-          <div className="text-muted-foreground mt-0.5 truncate font-mono text-xs">{pkg}</div>
+    <li
+      data-g={target ? "app-card" : undefined}
+      className="bg-card flex h-[176px] min-w-0 flex-col gap-2.5 rounded-[14px] border p-3.5"
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <AppIcon src={icon} className="size-[42px] shrink-0 rounded-xl" />
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <span className="truncate text-[15px] font-semibold">{title}</span>
+          <span className="text-muted-foreground truncate text-xs">
+            <span className="font-mono">{version}</span> · {latest}
+          </span>
         </div>
-        <div className="flex min-w-[84px] flex-col items-end gap-0.5">
-          <span className="text-[13px]">{builds} builds</span>
-          <span className="text-muted-foreground text-xs">{latest}</span>
-        </div>
-        <span className="relative">
-          <Button data-g={target ? "quick-launch" : undefined} variant="outline" size="icon">
-            <ZapIcon />
+        {running > 0 && (
+          <Badge variant="success" dot>
+            {running} running
+          </Badge>
+        )}
+      </div>
+      <div className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden text-[11px]">
+        {branch && (
+          <span className="bg-muted text-foreground/80 inline-flex h-5 items-center gap-1 rounded-md px-1.5">
+            <GitBranchIcon className="size-3" />
+            {branch}
+          </span>
+        )}
+        <span className="bg-muted text-foreground/80 inline-flex h-5 items-center rounded-md px-1.5">{source}</span>
+      </div>
+      <div className="mt-auto grid gap-1.5">
+        <div className="flex gap-1.5">
+          <span className="relative flex flex-1">
+            <Button data-g={target ? "quick-launch" : undefined} variant="outline" className="w-full">
+              <ZapIcon />
+              Launch
+            </Button>
+            {target && s.panel === "quick" && <QuickMenu />}
+          </span>
+          <Button data-g={target ? "launch" : undefined} variant="outline" size="icon">
+            <SlidersHorizontalIcon />
           </Button>
-          {target && s.panel === "quick" && <QuickMenu />}
+        </div>
+        <span className="text-muted-foreground flex items-center gap-1 text-[11px]">
+          <SmartphoneIcon className="size-3" />
+          Virtual device · Android {s.android}
+          <ChevronDownIcon className="size-3" />
         </span>
-        <Button data-g={target ? "launch" : undefined}>
-          <PlayIcon />
-          Launch
-        </Button>
-        <Button variant="outline" size="icon">
-          <ChevronDownIcon />
-        </Button>
       </div>
     </li>
   )
@@ -181,7 +191,7 @@ function QuickMenu() {
     </div>
   )
   return (
-    <Pop className="top-full right-0 mt-1 w-72 p-1">
+    <Pop className="top-full left-0 mt-1 w-72 p-1">
       <p className="text-muted-foreground px-2 py-1.5 text-xs">Quick launch on Android 16 · Classic 16:9</p>
       {item("quick-fresh", PackageIcon, "Fresh install", "Without app data", true)}
       {item("quick-data", DatabaseIcon, "With app data", "Saved 2 hours ago")}
@@ -282,14 +292,14 @@ function SessionRow({ s, index }: { s: PortalState; index: number }) {
 
 export function Home({ s }: { s: PortalState }) {
   const q = s.search.toLowerCase()
-  const rows = [
+  const tiles = [
     {
       title: app.label,
       pkg: app.pkg,
       icon: app.icon,
       version: s.uploaded ? "2.5.0-rc1" : "2.4.0",
-      builds: s.uploaded ? 4 : 3,
       source: s.uploaded ? "uploads" : "slack",
+      branch: s.uploaded ? undefined : "main",
       latest: s.uploaded ? "just now" : "2 days ago",
       running: s.sessions > 0 ? 1 : 0,
       target: true,
@@ -299,72 +309,110 @@ export function Home({ s }: { s: PortalState }) {
       pkg: a.pkg,
       icon: a.icon,
       version: a.version,
-      builds: a.builds,
       source: a.source,
+      branch: undefined,
       latest: "3 days ago",
       running: a === otter && s.sessions > 1 ? 1 : 0,
       target: false,
     })),
   ].filter((c) => !q || c.title.toLowerCase().includes(q) || c.pkg.includes(q))
+  const free = 6 - s.sessions
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-hidden px-6 pt-5">
       <header className="flex items-center gap-3">
-        <div className="mr-1 flex items-baseline gap-2.5">
+        <div className="flex items-baseline gap-2.5">
           <h1 className="text-[22px] font-semibold tracking-[-.01em]">Apps</h1>
           <span className="text-muted-foreground text-xs">4 apps · {s.uploaded ? 15 : 14} builds</span>
         </div>
-        <div className="bg-muted inline-flex h-9 items-center gap-0.5 rounded-[11px] border p-[3px] text-[13px] font-medium">
-          <span className="bg-card text-foreground rounded-md border px-3 py-1">All</span>
-          <span className="text-muted-foreground px-3">slack</span>
-          <span className="text-muted-foreground px-3">uploads</span>
-        </div>
-        <span className="flex-1" />
+        <span className="relative ml-auto">
+          <span
+            data-g="devices"
+            className="bg-muted text-muted-foreground flex h-8 items-center gap-3 rounded-full px-3.5 text-xs"
+          >
+            <span>
+              <span className="text-success font-semibold">{free}</span> of 6 devices free
+            </span>
+            <span className="flex w-24 gap-0.5">
+              {Array.from({ length: 6 }, (_, i) => (
+                <span
+                  key={`slot-${i + 1}`}
+                  className={cn("h-1.5 flex-1 rounded-[1px]", i < s.sessions ? "bg-success" : "bg-border")}
+                />
+              ))}
+            </span>
+            {s.sessions > 0 && <span>{s.sessions} running</span>}
+            <ChevronDownIcon className="size-3.5" />
+          </span>
+          {s.panel === "devices" && (
+            <Pop className="top-full right-0 z-20 mt-1 w-[400px] p-0">
+              <section data-g="sessions" className="flex min-w-0 flex-col gap-4 p-5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold">Devices</h2>
+                  {s.sessions > 0 && (
+                    <Badge variant="secondary">{s.sessions === 1 ? "1 running" : `1 of ${s.sessions} yours`}</Badge>
+                  )}
+                </div>
+                <Capacity s={s} />
+                {s.sessions === 0 ? (
+                  <p className="text-muted-foreground rounded-xl border border-dashed py-8 text-center text-sm">
+                    No devices running. Launch an app to start one.
+                  </p>
+                ) : (
+                  <ul className="flex flex-col">
+                    {Array.from({ length: s.sessions }, (_, i) => (
+                      <SessionRow key={i} s={s} index={i} />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </Pop>
+          )}
+        </span>
+      </header>
+      <div className="bg-muted flex items-center gap-2.5 rounded-full p-1.5">
         <label
           data-g="search"
-          className="bg-card text-muted-foreground flex h-9 w-60 items-center gap-2 rounded-[10px] border px-3"
+          className="bg-card text-muted-foreground flex h-9 w-64 items-center gap-2 rounded-full border px-3.5"
         >
           <SearchIcon className="size-4 shrink-0" />
           <input
             readOnly
             value={s.search}
-            placeholder="App, package or branch"
+            placeholder="App, package, branch or tag"
             className="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
           />
           <kbd className="rounded-[5px] border px-[5px] py-px font-sans text-[11px]">/</kbd>
         </label>
-        <Button data-g="upload" className="h-9">
-          <UploadIcon />
-          Upload APK
-        </Button>
-      </header>
-      <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_320px] items-start gap-5">
-        <ul className="bg-card rounded-2xl border px-5 py-1">
-          {rows.map((r) => (
-            <AppRow key={r.pkg} s={s} {...r} />
+        <span className="bg-border h-5 w-px" />
+        <span className="bg-primary text-primary-foreground grid h-8 place-items-center rounded-full px-3 text-[13px]">
+          All
+        </span>
+        <span className="bg-card grid h-8 place-items-center rounded-full border px-3 text-[13px]">slack</span>
+        <span className="bg-card grid h-8 place-items-center rounded-full border px-3 text-[13px]">uploads</span>
+      </div>
+      <section className="flex min-h-0 flex-col gap-2.5">
+        <h2 className="text-[13px] font-semibold">Apps</h2>
+        <ul className="grid grid-cols-3 gap-3.5">
+          <li>
+            <span
+              data-g="upload"
+              className="flex h-[176px] flex-col items-center justify-center gap-2.5 rounded-[14px] border-[1.5px] border-dashed text-center"
+            >
+              <span className="bg-primary text-primary-foreground grid size-[42px] place-items-center rounded-xl">
+                <UploadIcon className="size-5" />
+              </span>
+              <span className="grid gap-0.5">
+                <span className="text-[15px] font-semibold">Upload APK</span>
+                <span className="text-muted-foreground text-xs">or drop a file anywhere on the page</span>
+              </span>
+            </span>
+          </li>
+          {tiles.map(({ pkg, ...t }) => (
+            <AppTile key={pkg} s={s} {...t} />
           ))}
         </ul>
-        <section data-g="sessions" className="bg-card flex min-w-0 flex-col gap-4 rounded-2xl border p-5">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold">Devices</h2>
-            {s.sessions > 0 && (
-              <Badge variant="secondary">{s.sessions === 1 ? "1 running" : `1 of ${s.sessions} yours`}</Badge>
-            )}
-          </div>
-          <Capacity s={s} />
-          {s.sessions === 0 ? (
-            <p className="text-muted-foreground rounded-xl border border-dashed py-8 text-center text-sm">
-              No devices running. Launch an app to start one.
-            </p>
-          ) : (
-            <ul className="flex flex-col">
-              {Array.from({ length: s.sessions }, (_, i) => (
-                <SessionRow key={i} s={s} index={i} />
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      </section>
     </div>
   )
 }

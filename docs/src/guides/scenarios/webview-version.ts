@@ -6,9 +6,9 @@ export default {
       target: "launch",
       set: { dialog: "launch" },
       text: {
-        en: "The WebView version is chosen at launch. Press Launch on the app.",
-        ru: "Версия WebView выбирается при запуске. Нажмите Launch на приложении.",
-        uk: "Версія WebView обирається під час запуску. Натисніть Launch на застосунку.",
+        en: "The WebView version is chosen at launch. Press the settings button next to Launch on the app.",
+        ru: "Версия WebView выбирается при запуске. Нажмите кнопку настроек рядом с Launch на приложении.",
+        uk: "Версія WebView обирається під час запуску. Натисніть кнопку налаштувань поруч із Launch на застосунку.",
       },
     },
     {

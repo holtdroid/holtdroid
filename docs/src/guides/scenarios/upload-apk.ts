@@ -6,9 +6,9 @@ export default {
       target: "upload",
       set: { dialog: "upload" },
       text: {
-        en: "Got an APK that isn't in the list yet, say a build from your own machine? Press Upload.",
-        ru: "Есть APK, которого ещё нет в списке, например сборка с вашего компьютера? Нажмите Upload.",
-        uk: "Є APK, якого ще немає в списку, наприклад збірка з вашого комп'ютера? Натисніть Upload.",
+        en: "Got an APK that isn't in the list yet, say a build from your own machine? Press the Upload APK tile, the first one among the apps.",
+        ru: "Есть APK, которого ещё нет в списке, например сборка с вашего компьютера? Нажмите плитку Upload APK, первую среди приложений.",
+        uk: "Є APK, якого ще немає в списку, наприклад збірка з вашого комп'ютера? Натисніть плитку Upload APK, першу серед застосунків.",
       },
     },
     {
@@ -61,9 +61,9 @@ export default {
       action: "look",
       set: { dialog: "none", uploadProgress: 0, uploaded: true, toast: "uploaded" },
       text: {
-        en: "Done: the build joins its app's card as the newest one. Holtdroid reads the package name and version from the APK itself.",
-        ru: "Готово: сборка появляется в карточке своего приложения как самая свежая. Название пакета и версию Holtdroid читает из самого APK.",
-        uk: "Готово: збірка з'являється в картці свого застосунку як найсвіжіша. Назву пакета й версію Holtdroid читає із самого APK.",
+        en: "Done: the build becomes the newest one on its app's tile. Holtdroid reads the package name and version from the APK itself.",
+        ru: "Готово: сборка становится самой свежей на плитке своего приложения. Название пакета и версию Holtdroid читает из самого APK.",
+        uk: "Готово: збірка стає найсвіжішою на плитці свого застосунку. Назву пакета й версію Holtdroid читає із самого APK.",
       },
     },
     {

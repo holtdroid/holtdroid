@@ -41,12 +41,12 @@ export default {
       },
     },
     {
-      target: "session-open",
+      target: "dock-device",
       set: { page: "session", deviceTab: "app" },
       text: {
-        en: "Open its session.",
-        ru: "Откройте его сессию.",
-        uk: "Відкрийте його сесію.",
+        en: "Open its session from the dock.",
+        ru: "Откройте его сессию из дока.",
+        uk: "Відкрийте його сесію з дока.",
       },
     },
     {

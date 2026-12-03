@@ -4,12 +4,13 @@ export default {
   initial: { sessions: 1, idleMinutes: 3 },
   steps: [
     {
-      target: "sessions",
-      action: "look",
+      target: "devices",
+      action: "click",
+      set: { panel: "devices" },
       text: {
-        en: "The Devices card on the right lists every running device: yours first, then your colleagues'.",
-        ru: "Справа, в карточке Devices, видны все запущенные устройства: сначала ваши, потом коллег.",
-        uk: "Праворуч, у картці Devices, видно всі запущені пристрої: спершу ваші, потім колег.",
+        en: "The devices chip at the top right of the Apps page says how many devices are free. Click it to see every running device: yours first, then your colleagues'.",
+        ru: "Чип устройств справа вверху на странице Apps показывает, сколько устройств свободно. Кликните по нему, чтобы увидеть все запущенные устройства: сначала ваши, потом коллег.",
+        uk: "Чип пристроїв праворуч угорі на сторінці Apps показує, скільки пристроїв вільно. Клацніть по ньому, щоб побачити всі запущені пристрої: спершу ваші, потім колег.",
       },
     },
     {
@@ -41,7 +42,7 @@ export default {
     },
     {
       target: "session-open",
-      set: { page: "session" },
+      set: { page: "session", panel: "none" },
       text: {
         en: "Open takes you back to the device.",
         ru: "Open возвращает вас к устройству.",

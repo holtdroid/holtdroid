@@ -6,9 +6,9 @@ export default {
       target: "quick-launch",
       action: "look",
       text: {
-        en: "Next to Launch sits the lightning button. It starts a device right away, without the launch dialog.",
-        ru: "Рядом с Launch есть кнопка с молнией. Она сразу запускает устройство, без окна настроек.",
-        uk: "Поруч із Launch є кнопка з блискавкою. Вона одразу запускає пристрій, без вікна налаштувань.",
+        en: "Launch on every app tile is a quick launch: it starts a device right away, without the launch dialog.",
+        ru: "Кнопка Launch на каждой плитке — быстрый запуск: она сразу запускает устройство, без окна настроек.",
+        uk: "Кнопка Launch на кожній плитці — швидкий запуск: вона одразу запускає пристрій, без вікна налаштувань.",
       },
     },
     {
@@ -16,9 +16,9 @@ export default {
       action: "hover",
       set: { panel: "quick" },
       text: {
-        en: "Hover it to see how it will launch. The top line shows the device it uses: the provider and settings of your last launch.",
-        ru: "Наведите на неё курсор, чтобы увидеть, как она запустит. Вверху написано устройство: провайдер и настройки вашего прошлого запуска.",
-        uk: "Наведіть на неї курсор, щоб побачити, як вона запустить. Угорі написано пристрій: провайдер і налаштування вашого минулого запуску.",
+        en: "Hover it to see how it will launch. The line under the button and the top of the menu show the device it uses: the provider and settings of your last launch.",
+        ru: "Наведите на неё курсор, чтобы увидеть, как она запустит. Строка под кнопкой и верх меню показывают устройство: провайдер и настройки вашего прошлого запуска.",
+        uk: "Наведіть на неї курсор, щоб побачити, як вона запустить. Рядок під кнопкою і верх меню показують пристрій: провайдер і налаштування вашого минулого запуску.",
       },
     },
     {
@@ -52,9 +52,9 @@ export default {
       target: "quick-data",
       set: { panel: "none", page: "session", sessions: 1, appData: "saved", start: "restoring" },
       text: {
-        en: "Pick one and the device starts at once. Your choice is remembered, so next time a plain click on the button does the same.",
-        ru: "Выберите вариант, и устройство сразу запускается. Выбор запоминается: в следующий раз хватит простого клика по кнопке.",
-        uk: "Оберіть варіант, і пристрій одразу запускається. Вибір запам'ятовується: наступного разу вистачить простого кліку по кнопці.",
+        en: "Pick one and the device starts at once. Your choice is remembered, so next time a plain click on Launch does the same.",
+        ru: "Выберите вариант, и устройство сразу запускается. Выбор запоминается: в следующий раз хватит простого клика по Launch.",
+        uk: "Оберіть варіант, і пристрій одразу запускається. Вибір запам'ятовується: наступного разу вистачить простого кліку по Launch.",
       },
     },
     {

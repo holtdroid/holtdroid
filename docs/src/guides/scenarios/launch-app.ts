@@ -6,18 +6,18 @@ export default {
       target: "app-card",
       action: "look",
       text: {
-        en: "The Apps page lists every app Holtdroid knows about. One card is one app; the newest build is shown first.",
-        ru: "На странице Apps собраны все приложения, которые знает Holtdroid. Одна карточка — одно приложение, сверху его самая свежая сборка.",
-        uk: "На сторінці Apps зібрано всі застосунки, які знає Holtdroid. Одна картка — один застосунок, угорі його найсвіжіша збірка.",
+        en: "The Apps page lists every app Holtdroid knows about. One tile is one app with its newest build.",
+        ru: "На странице Apps собраны все приложения, которые знает Holtdroid. Одна плитка — одно приложение и его самая свежая сборка.",
+        uk: "На сторінці Apps зібрано всі застосунки, які знає Holtdroid. Одна плитка — один застосунок і його найсвіжіша збірка.",
       },
     },
     {
       target: "launch",
       set: { dialog: "launch" },
       text: {
-        en: "Press Launch on the app you want to test. A dialog opens where you put the device together.",
-        ru: "Нажмите Launch на нужном приложении. Откроется окно, где собирается устройство.",
-        uk: "Натисніть Launch на потрібному застосунку. Відкриється вікно, де збирається пристрій.",
+        en: "Press the settings button next to Launch on the app you want to test. A dialog opens where you put the device together.",
+        ru: "Нажмите кнопку настроек рядом с Launch на нужном приложении. Откроется окно, где собирается устройство.",
+        uk: "Натисніть кнопку налаштувань поруч із Launch на потрібному застосунку. Відкриється вікно, де збирається пристрій.",
       },
     },
     {
