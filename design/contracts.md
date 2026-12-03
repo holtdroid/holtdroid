@@ -245,8 +245,10 @@ volumes is the list of snapshots. A short-lived helper container of the
 session image (`image`, root, no network) copies with `cp -a` from the
 device volume mounted read-only into the new volume and then writes the
 marker `.holtdroid-snapshot`; a restore refuses a snapshot without the
-marker, empties the device volume and copies back. Docker snapshots
-report no size.
+marker, empties the device volume and copies back. The helper is labelled
+`holtdroid.snapshot-of={device}`; while one still runs after a provider
+restart, start, snapshot, restore and deletes of that device answer 423.
+Docker snapshots report no size.
 
 ```go
 type Capabilities struct {

@@ -146,6 +146,35 @@ func TestDockerDevicesRoundTrip(t *testing.T) {
 	}
 
 	fd.mu.Lock()
+	fd.containers["leftover"] = &fakeContainer{id: "leftover", state: "running", spec: docker.ContainerCreate{Labels: map[string]string{
+		"holtdroid.managed-by": "holtdroid-provider-docker", "holtdroid.role": "snapshot-helper", "holtdroid.snapshot-of": "pixel",
+	}}}
+	fd.mu.Unlock()
+	for name, call := range map[string]func() error{
+		"start":           func() error { _, err := c.StartDevice(ctx, "pixel"); return err },
+		"snapshot":        func() error { _, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{}); return err },
+		"restore":         func() error { _, err := c.RestoreSnapshot(ctx, "pixel", snap.ID); return err },
+		"delete snapshot": func() error { return c.DeleteSnapshot(ctx, "pixel", snap.ID) },
+		"delete device":   func() error { return c.DeleteDevice(ctx, "pixel") },
+	} {
+		if err := call(); !errors.Is(err, contract.ErrBusy) {
+			t.Fatalf("%s during a copy left by a previous provider = %v, want ErrBusy", name, err)
+		}
+	}
+	fd.mu.Lock()
+	fd.containers["leftover"].state = "exited"
+	fd.mu.Unlock()
+	if _, err := c.RestoreSnapshot(ctx, "pixel", snap.ID); err != nil {
+		t.Fatalf("restore after the leftover copy finished = %v", err)
+	}
+	fd.mu.Lock()
+	_, leftover := fd.containers["leftover"]
+	fd.mu.Unlock()
+	if leftover {
+		t.Fatal("a finished leftover helper must be removed")
+	}
+
+	fd.mu.Lock()
 	fd.helperExit = 1
 	fd.mu.Unlock()
 	if _, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{}); err == nil {

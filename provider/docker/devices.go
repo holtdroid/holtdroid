@@ -274,6 +274,9 @@ func (p *Provider) StartDevice(ctx context.Context, id string) (contract.Device,
 	if err != nil {
 		return contract.Device{}, err
 	}
+	if err := p.copyInFlight(ctx, id); err != nil {
+		return contract.Device{}, err
+	}
 	run, err := p.launchOf(r.spec)
 	if err != nil {
 		return contract.Device{}, err
@@ -336,6 +339,9 @@ func (p *Provider) stopDevice(ctx context.Context, id string) (contract.Device, 
 func (p *Provider) DeleteDevice(ctx context.Context, id string) error {
 	p.devMu.Lock()
 	defer p.devMu.Unlock()
+	if err := p.copyInFlight(ctx, id); err != nil {
+		return err
+	}
 	if _, err := p.stopDevice(ctx, id); err != nil {
 		return err
 	}
@@ -373,7 +379,25 @@ func (p *Provider) stoppedDevice(ctx context.Context, id string) (deviceRecord, 
 	if runs[id] != "" {
 		return r, fmt.Errorf("%w: device %s has a run; stop it first", contract.ErrBusy, id)
 	}
-	return r, nil
+	return r, p.copyInFlight(ctx, id)
+}
+
+// copyInFlight refuses a device whose helper outlived a provider restart and
+// removes helpers that have finished; p.devMu is held.
+func (p *Provider) copyInFlight(ctx context.Context, id string) error {
+	helpers, err := p.engine.ListContainers(ctx, map[string]string{labelManagedBy: managedByValue, labelRole: roleSnapshotHelper, labelSnapshotOf: id})
+	if err != nil {
+		return fmt.Errorf("list snapshot helpers: %w", err)
+	}
+	for _, h := range helpers {
+		if h.State == "running" {
+			return fmt.Errorf("%w: device %s has a snapshot copy in progress", contract.ErrBusy, id)
+		}
+		if err := p.engine.RemoveContainer(ctx, h.ID, true, false); err != nil {
+			return fmt.Errorf("remove snapshot helper: %w", err)
+		}
+	}
+	return nil
 }
 
 func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.CreateSnapshot) (contract.Snapshot, error) {
@@ -395,7 +419,7 @@ func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.C
 		return contract.Snapshot{}, fmt.Errorf("create snapshot volume: %w", err)
 	}
 	script := "cp -a /from/. /to/ && sync && touch /to/" + snapshotMarker
-	if err := p.runHelper(ctx, script, deviceVolume(id), vol); err != nil {
+	if err := p.runHelper(ctx, id, script, deviceVolume(id), vol); err != nil {
 		if rmErr := p.engine.RemoveVolume(context.WithoutCancel(ctx), vol, true); rmErr != nil {
 			p.log.Warn("remove failed snapshot volume", "volume", vol, "err", rmErr)
 		}
@@ -415,7 +439,7 @@ func (p *Provider) RestoreSnapshot(ctx context.Context, id, snapshot string) (co
 		return contract.Device{}, fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, snapshot, id)
 	}
 	script := "test -f /from/" + snapshotMarker + " && find /to -mindepth 1 -delete && cp -a /from/. /to/ && rm -f /to/" + snapshotMarker + " && sync"
-	if err := p.runHelper(ctx, script, snapshotVolume(id, snapshot), deviceVolume(id)); err != nil {
+	if err := p.runHelper(ctx, id, script, snapshotVolume(id, snapshot), deviceVolume(id)); err != nil {
 		return contract.Device{}, fmt.Errorf("restore device %s from snapshot %s: %w", id, snapshot, err)
 	}
 	return p.device(ctx, r, ""), nil
@@ -431,6 +455,9 @@ func (p *Provider) DeleteSnapshot(ctx context.Context, id, snapshot string) erro
 	if !slices.ContainsFunc(r.snapshots, func(s contract.Snapshot) bool { return s.ID == snapshot }) {
 		return fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, snapshot, id)
 	}
+	if err := p.copyInFlight(ctx, id); err != nil {
+		return err
+	}
 	if err := p.engine.RemoveVolume(ctx, snapshotVolume(id, snapshot), true); err != nil {
 		return fmt.Errorf("remove snapshot volume: %w", err)
 	}
@@ -440,7 +467,7 @@ func (p *Provider) DeleteSnapshot(ctx context.Context, id, snapshot string) erro
 // runHelper runs script in a throwaway container of the session image with
 // volume from mounted read-only at /from and volume to at /to. It runs to the
 // end even if the caller goes away, so a restore never stops halfway.
-func (p *Provider) runHelper(ctx context.Context, script, from, to string) error {
+func (p *Provider) runHelper(ctx context.Context, device, script, from, to string) error {
 	ctx = context.WithoutCancel(ctx)
 	if p.cfg.ImagePullPolicy != pullNever {
 		ok, err := p.engine.ImageExists(ctx, p.cfg.Image)
@@ -458,7 +485,7 @@ func (p *Provider) runHelper(ctx context.Context, script, from, to string) error
 		User:       "0",
 		Entrypoint: []string{"/bin/sh", "-c"},
 		Cmd:        []string{script},
-		Labels:     map[string]string{labelManagedBy: managedByValue, labelRole: roleSnapshotHelper},
+		Labels:     map[string]string{labelManagedBy: managedByValue, labelRole: roleSnapshotHelper, labelSnapshotOf: device},
 		HostConfig: HostConfig{
 			NetworkMode: "none",
 			Mounts: []Mount{

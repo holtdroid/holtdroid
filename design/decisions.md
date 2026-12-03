@@ -7263,7 +7263,11 @@ provider stateless.
   so a copy cut short (provider crash) can't wipe a device; then it empties
   the device volume, copies back and removes the marker. The helper runs to
   the end even if the caller disconnects, so a restore never stops halfway
-  on its own. A failed snapshot removes its volume.
+  on its own. A failed snapshot removes its volume. The helper carries
+  `holtdroid.snapshot-of`, and while one is still running (it outlives a
+  provider restart) start, snapshot, restore and both deletes of that
+  device answer 423; a finished leftover helper is removed on the next of
+  those calls.
 - `DELETE /v1/devices/{id}/snapshots/{snapshot}` joins the contract;
   deleting a device deletes its snapshots. Docker snapshots report no size:
   volume labels are fixed at creation, and `system df` walks every volume.
