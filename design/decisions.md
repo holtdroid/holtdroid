@@ -6845,3 +6845,40 @@ UHID keyboard id. The server keeps its UHID devices until it stops, so when
 a viewer leaves, the agent sends an all-zero `UHID_INPUT` report for every
 UHID id that viewer used, releasing the keys it held; it doesn't destroy the
 devices, which the other viewers still use.
+
+### #222 — Hardware video encoding waits for a spike
+
+**Context.** redroid encodes the screen with the software Codec2 H.264
+encoder (`media.swcodec`): about 0.7 cores per stream at 1280 px and 30 fps
+and 1.9 at 1080×1920 and 60 fps on k3s-1 (decision #220). On k3s-1's UHD 630,
+ffmpeg with VA-API (iHD) encodes 936×1664 at 30 fps for about 0.23 cores,
+most of it the RGBA upload. The holtdroid-redroid images for 15 and 16 ship
+no libva or VA drivers, and scrcpy 3.3.3 never falls back from an encoder
+named with `video_encoder=` to another one.
+
+**Decision.** No hardware encoder yet. The candidate is
+[redroid-hwenc](https://github.com/fogelmanjg/redroid-hwenc) (Apache-2.0):
+a Codec2 HAL in Android that passes each gralloc buffer's dma-buf to a
+daemon outside Android, which encodes with VA-API. If adopted, the
+component ranks below `c2.android.avc.encoder`, so apps and unchecked hosts
+keep the software encoder. The agent names it to scrcpy only after it has
+checked the render node, the VA-API driver (an allowlist, iHD first) and a
+test encode. On any failure it pins the session to software. AMD, arm64,
+the docker provider, physical phones and hosts without `/dev/dri` never
+take that path. Before any of this ships, a spike on Android 15 in a
+scratch namespace has to show four things: the component reads cros
+minigbm handles correctly (upstream reads the gbm layout, and wrong
+offsets corrupt silently); iHD with the ffmpeg backend produces valid P
+frames; a Codec2 service declared but gated off doesn't block Codec2
+clients; and the measured CPU saving.
+
+**Rejected.** redroid's OMX VA-API encoder (immature, 32-bit OMX, no libva
+on 15/16), Intel's archived MediaSDK_C2 (needs an AOSP vendor build), a
+Codec2 port without a license, and `screenrecord --output-format=raw-frames`
+into the agent (0.6–0.8 cores measured, no better than today).
+
+**Consequences.** Streams stay on the CPU. Decisions #220 and #221 cut that
+cost instead: a 936p, 30 fps default and one encoder per stream settings.
+The project is a month old with one author, and its prebuilt binaries
+would run in a privileged session (session root is node root), so adopting
+it needs the maintainer's OK.

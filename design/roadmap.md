@@ -395,6 +395,7 @@ Goal: several Android devices per node instead of one emulator per node.
 - [x] A replaced microphone on redroid (decision #146): `Mic.java` routes every recording to a remote submix through an AudioPolicy; the agent feeds it a line-up tone, beeps, pink noise, a file from the user's media library (`media.quota`, 5 GiB) or the browser's microphone; checked on Android 11 and 15
 - [x] A camera on redroid 13–15 (decision #155): holtdroid-redroid's own AIDL camera HAL (lazy on 15), fed by the agent over `@holtdroid-camera` with a test card, black, an image or a video from the media library, or the browser's camera; nothing renders while no app has the camera open
 - [ ] A camera on Android 11 and 12 (a HIDL camera provider)
+- [ ] Hardware H.264 encoding on redroid through VA-API, opt-in with the agent's fallback to the software encoder (decision #222); first a spike on Android 15 in a scratch namespace
 - [x] Session Pods start from pre-pulled `repo:tag@digest` images with `IfNotPresent`, published once the prepull DaemonSet has them on every node; the DaemonSet no longer re-pulls moving tags (decision "Session Pods use pre-pulled image digests")
 
 ## Phase 9 — Portal redesign (decision #184)
