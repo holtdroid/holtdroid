@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/holtdroid/holtdroid/internal/recording"
 )
 
 func videoHeader(codec string) []byte {
@@ -378,6 +380,80 @@ func TestVideoStreamsFeedRecordingOnce(t *testing.T) {
 	}
 }
 
+func TestVideoStreamsKeepTheRecordingsFeed(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(t *testing.T, p *pipeStreams, srv *pipeServer, a *videoViewer)
+		own  bool
+	}{
+		{
+			name: "viewers coming and going keep the feed",
+			run: func(t *testing.T, p *pipeStreams, srv *pipeServer, a *videoViewer) {
+				b := p.s.streams.join(h264Opts)
+				defer p.s.streams.leave(b)
+				waitFor(t, func() bool { return bytes.Equal(srv.controlBytes(), resetVideo) })
+				p.s.streams.leave(a)
+				srv.send(t, keyPacket(2, "K2"))
+				expect(t, b, videoHeader("h264"), configPacket("C"), keyPacket(2, "K2"))
+			},
+		},
+		{
+			name: "the last viewer leaving starts the recording's own stream",
+			run: func(t *testing.T, p *pipeStreams, srv *pipeServer, a *videoViewer) {
+				p.s.streams.leave(a)
+			},
+			own: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newPipeStreams(t)
+			dev := newFakeScrcpy(t)
+			p.s.dev = dev
+			_, target := newUploads(t)
+			rec := recording.Start(target, recording.DefaultConfig(), slog.New(slog.DiscardHandler))
+			defer rec.Stop(context.Background())
+			h := p.s.video
+			h.attach(t.Context(), rec)
+			defer h.detach(rec)
+			runs := func() int {
+				dev.mu.Lock()
+				defer dev.mu.Unlock()
+				return len(dev.cmds)
+			}
+			waitFor(t, func() bool { return runs() == 1 })
+			if !strings.Contains(dev.lastCmd(), "control=false") {
+				t.Fatalf("the recording's own stream: %q", dev.lastCmd())
+			}
+
+			a := p.s.streams.join(h264Opts)
+			srv := p.server(t)
+			srv.send(t, videoHeader("h264"), configPacket("C"), keyPacket(1, "K"))
+			expect(t, a, videoHeader("h264"), configPacket("C"), keyPacket(1, "K"))
+			var feed *videoFeed
+			waitFor(t, func() bool {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				feed = h.active
+				return len(h.feeds) == 1 && h.active == h.feeds[0] && h.own == nil
+			})
+
+			tt.run(t, p, srv, a)
+			waitFor(t, func() bool {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				if tt.own {
+					return len(h.feeds) == 0 && h.own != nil
+				}
+				return h.active == feed && h.own == nil
+			})
+			if tt.own {
+				waitFor(t, func() bool { return runs() == 2 })
+			}
+		})
+	}
+}
+
 func TestScrcpyViewersShareServer(t *testing.T) {
 	dev := newFakeScrcpy(t)
 	base := scrcpyServer(t, dev)
@@ -392,23 +468,32 @@ func TestScrcpyViewersShareServer(t *testing.T) {
 	if _, msg, err := ro.Read(ctx); err != nil || !bytes.Equal(msg, videoHeader("h264")) {
 		t.Fatalf("readonly viewer %x, %v", msg, err)
 	}
-	if err := ro.Write(ctx, websocket.MessageBinary, []byte{2, 9, 9}); err != nil {
+	controlIs := func(want ...byte) func() bool {
+		return func() bool {
+			dev.mu.Lock()
+			defer dev.mu.Unlock()
+			return bytes.Equal(dev.control.Bytes(), want)
+		}
+	}
+	waitFor(t, controlIs(17))
+	for _, m := range [][]byte{{2, 9, 9}, resetVideo} {
+		if err := ro.Write(ctx, websocket.MessageBinary, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, controlIs(17, 17))
+
+	keyDown := []byte{13, 0, 1, 0, 8, 0, 0, 4, 0, 0, 0, 0, 0}
+	if err := rw.Write(ctx, websocket.MessageBinary, keyDown); err != nil {
 		t.Fatal(err)
 	}
-	if err := rw.Write(ctx, websocket.MessageBinary, []byte{4, 1}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool {
-		dev.mu.Lock()
-		defer dev.mu.Unlock()
-		return bytes.HasSuffix(dev.control.Bytes(), []byte{4, 1})
-	})
-	time.Sleep(100 * time.Millisecond)
+	waitFor(t, controlIs(append([]byte{17, 17}, keyDown...)...))
+	_ = rw.Close(websocket.StatusNormalClosure, "")
+	keyUp := []byte{13, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0}
+	waitFor(t, controlIs(append(append([]byte{17, 17}, keyDown...), keyUp...)...))
+
 	dev.mu.Lock()
 	defer dev.mu.Unlock()
-	if got := dev.control.Bytes(); !bytes.Equal(got, append(bytes.Clone(resetVideo), 4, 1)) {
-		t.Errorf("control got %x, want the late joiner's reset and the writable viewer's message", got)
-	}
 	if len(dev.pushes) != 1 {
 		t.Errorf("%d servers started for two viewers", len(dev.pushes))
 	}

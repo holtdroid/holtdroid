@@ -379,8 +379,10 @@ A viewer whose queue (128 packets) fills loses what it has queued and
 resumes at the next key frame, so a slow connection never holds up the
 others or the recording. Browser → device messages are control messages,
 written whole to the shared control socket, one at a time; a `readonly=1`
-viewer's are dropped, and device messages on it are dropped too. When the
-last viewer leaves, the agent ends the `adb shell`, which hangs the server
+viewer's are dropped except `reset video`, and device messages on it are
+dropped too. When a viewer leaves, the agent sends an empty `UHID_INPUT`
+report for each UHID id it used, so keys it held don't stay pressed for the
+others. When the last viewer leaves, the agent ends the `adb shell`, which hangs the server
 up. When the server's stream ends, every viewer of it is closed with
 "stream ended" and reconnects.
 

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -167,12 +168,19 @@ func (s *Scrcpy) serveVideo(w http.ResponseWriter, r *http.Request) {
 	defer s.streams.leave(v)
 	go func() {
 		defer cancel()
+		defer v.releaseKeys()
 		for {
 			typ, data, err := ws.Read(ctx)
 			if err != nil {
 				return
 			}
-			if typ != websocket.MessageBinary || ro {
+			if typ != websocket.MessageBinary {
+				continue
+			}
+			if ro {
+				if bytes.Equal(data, resetVideo) {
+					_ = v.control(data)
+				}
 				continue
 			}
 			if v.control(data) == nil {

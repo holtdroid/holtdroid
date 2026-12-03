@@ -577,6 +577,8 @@ everyone works on.
 
 ## 34. The screen is a scrcpy stream, not noVNC
 
+_The one-server-per-WebSocket part is superseded by #221._
+
 **Context.** The screen went Xvfb → emulator window → x11vnc → noVNC in an
 iframe. Browser touch became X11 mouse clicks on the emulator window: one
 pointer, no pinch, VNC tiles instead of video, and a rotated device showed a
@@ -6818,8 +6820,8 @@ measured that encoder as the resource that caps a node.
 and `bitRate`; viewers with the same key share it and other keys get their
 own. A shared server always runs with `control=true`: the agent owns its
 control socket, writes writable viewers' messages to it whole, one at a
-time, and drops `readonly` viewers' ones. It reads the stream once and
-queues whole packets per viewer. A late joiner gets the 76-byte header, the
+time, and drops `readonly` viewers' ones except `reset video`. It reads
+the stream once and queues whole packets per viewer. A late joiner gets the 76-byte header, the
 latest config packet and packets from the next key frame, and the agent
 sends `reset video` (control message 17 in scrcpy 3.3.3) on its join so it
 doesn't wait up to the 2-second key frame interval; everyone else gets that
@@ -6839,4 +6841,7 @@ viewer. Viewers of a stream see each other's touches as they always did,
 and now also get a key frame whenever someone joins. A viewer on a slow
 link drops frames instead of slowing the device's encoder down for
 everyone. Two viewers that send UHID keyboard messages share the device's
-UHID keyboard id.
+UHID keyboard id. The server keeps its UHID devices until it stops, so when
+a viewer leaves, the agent sends an all-zero `UHID_INPUT` report for every
+UHID id that viewer used, releasing the keys it held; it doesn't destroy the
+devices, which the other viewers still use.

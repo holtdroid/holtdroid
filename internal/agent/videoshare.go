@@ -56,6 +56,7 @@ type videoViewer struct {
 	waitKey bool
 	code    websocket.StatusCode
 	reason  string
+	uhid    map[uint16]uint16
 }
 
 func newVideoStreams(s *Scrcpy) *videoStreams {
@@ -122,9 +123,31 @@ func (vs *videoStreams) leave(v *videoViewer) {
 	}
 }
 
+const uhidInput = 13
+
 // control passes a viewer's control message to the device.
 func (v *videoViewer) control(msg []byte) error {
+	if len(msg) >= 5 && msg[0] == uhidInput {
+		if v.uhid == nil {
+			v.uhid = map[uint16]uint16{}
+		}
+		v.uhid[binary.BigEndian.Uint16(msg[1:])] = binary.BigEndian.Uint16(msg[3:])
+	}
 	return v.stream.write(msg)
+}
+
+// releaseKeys sends an empty report for every UHID device the viewer used:
+// the server, shared with other viewers, keeps its devices until it stops,
+// and a key the viewer held would stay pressed (decision #221).
+func (v *videoViewer) releaseKeys() {
+	for id, size := range v.uhid {
+		msg := make([]byte, 5+int(size))
+		msg[0] = uhidInput
+		binary.BigEndian.PutUint16(msg[1:], id)
+		binary.BigEndian.PutUint16(msg[3:], size)
+		_ = v.stream.write(msg)
+	}
+	v.uhid = nil
 }
 
 func (st *videoStream) write(msg []byte) error {
