@@ -9,7 +9,7 @@ const current = Astro.locals.starlightSidebarTopics?.topics ?? []
 const active = current.findIndex((t) => t.isCurrent)
 const topic = active >= 0 ? topics[active] : undefined
 
-const strings = { tabs: ["Docs", "Guides"], filter: "Filter pages", home: "Home", theme: "Switch theme", topics: "Sections" }
+const strings = { tabs: ["Docs", "Guides"], filter: "Filter pages", home: "Home", topics: "Sections" }
 const tabIcons = ["book", "guide"] as const
 ---
 
@@ -44,14 +44,6 @@ const tabIcons = ["book", "guide"] as const
 <SidebarPersister>
   <SidebarList entries={sidebar} icons={topic?.groupIcons} />
 </SidebarPersister>
-
-<div class="hd-sheet-foot md:sl-hidden">
-  <button class="hd-btn" type="button" data-hd-theme>
-    <DockIcon name="sun" class="hd-theme-dark" />
-    <DockIcon name="moon" class="hd-theme-light" />
-    <span class="hd-truncate">{strings.theme}</span>
-  </button>
-</div>
 
 <script>
   const input = document.querySelector<HTMLInputElement>("[data-hd-filter]")
