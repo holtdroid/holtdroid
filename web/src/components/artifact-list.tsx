@@ -451,7 +451,7 @@ function Tag({ tag, onFilter }: { tag: TileTag; onFilter: (f: TagFilter) => void
   const Icon = tag.icon
   const className = cn(
     "inline-flex h-5 max-w-[130px] shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] [&_svg]:size-3 [&_svg]:shrink-0",
-    tag.warning ? "bg-warning-soft text-warning-foreground" : "bg-muted text-foreground/80",
+    tag.warning ? "bg-warning-soft text-warning" : "bg-muted text-foreground/80",
   )
   const body = (
     <>
@@ -495,7 +495,8 @@ function AppTile({
   const title = info?.name || appTitle(latest)
   const sources = [...new Set(items.map((a) => a.source))]
   const tags = tileTags(latest, sources)
-  const extra = tags.slice(TAGS_SHOWN)
+  const shown = running > 0 ? TAGS_SHOWN - 1 : TAGS_SHOWN
+  const extra = tags.slice(shown)
   const pinned = !!info?.pinned
   return (
     <li className="group bg-card flex h-[176px] min-w-0 flex-col gap-2.5 rounded-[14px] border p-3.5">
@@ -521,15 +522,15 @@ function AppTile({
             <span title={new Date(latest.uploadedAt).toLocaleString()}>{formatRelative(latest.uploadedAt, now)}</span>
           </span>
         </div>
-        {running > 0 && (
-          <Badge variant="success" dot>
-            {running} running
-          </Badge>
-        )}
         {pkg && <PinButton pkg={appInfoKey(pkg, label, multiLabel)} title={title} pinned={pinned} />}
       </div>
       <div className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden">
-        {tags.slice(0, TAGS_SHOWN).map((t) => (
+        {running > 0 && (
+          <Badge variant="success" dot className="h-5 shrink-0 px-1.5 text-[11px]">
+            {running} running
+          </Badge>
+        )}
+        {tags.slice(0, shown).map((t) => (
           <Tag key={t.key} tag={t} onFilter={onFilter} />
         ))}
         {extra.length > 0 && (

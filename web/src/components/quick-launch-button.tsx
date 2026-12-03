@@ -152,7 +152,7 @@ export function QuickLaunchButton({
         </span>
       </PopoverAnchor>
       <PopoverContent
-        align="end"
+        align="center"
         className="w-72 p-1"
         onOpenAutoFocus={(e) => e.preventDefault()}
         onMouseEnter={show}
