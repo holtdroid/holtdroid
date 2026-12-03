@@ -6669,3 +6669,18 @@ data back without noticing.
 **Decision.** Until a mode is picked in the quick launch menu, a plain click
 installs the app fresh, like the launch dialog's default. Supersedes the
 quick launch default in #49.
+
+## 217. The maintainer's deployment runs on one node with local storage
+
+The homelab deployment moved off the S3 gateway: the api, the providers, the
+SSH gateway, the sync jobs and every emulator session run on `k3s-1`, and all
+storage (sources, app data, recordings, mockups, WebView builds, DevTools
+frontends, caches, scripts and the SQLite database) is folders on one
+`local-path` volume there that the sync jobs mount too. The maintainer chose
+locality and fewer moving parts over spreading sessions across the cluster
+and over replicated storage; losing that disk loses accounts, so the volume
+is the thing to back up. It needed one chart key,
+`providers.emulator.provider.nodeSelector`, because
+`providers.emulator.nodeSelector` places sessions, not the provider's own Pod.
+Nothing in Holtdroid itself assumes either layout.
+

@@ -258,7 +258,7 @@ Every push to `main` builds `ghcr.io/holtdroid/holtdroid:<full commit sha>`
 (`.github/workflows/release.yml`) plus the session image, and then moves
 the `deploy` branch to that commit. The maintainer's cluster runs an Argo CD Application that tracks
 `deploy` and uses the synced commit as the image tag, so **every commit to
-`main` is deployed** to https://holtdroid.homelab.example once its image is built (users mode with passkeys, S3 sources, emulator provider). Keep `main`
+`main` is deployed** to https://holtdroid.homelab.example once its image is built (users mode with passkeys, folder sources on one node's local disk, emulator provider). Keep `main`
 green: run `make check` before pushing. Tags `vX.Y.Z` also publish the chart
 to `oci://ghcr.io/holtdroid/charts/holtdroid`.
 
