@@ -100,10 +100,7 @@ RUN set -eux; \
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY cmd cmd
-COPY internal internal
-COPY skills skills
-COPY web/embed.go web/
+COPY . .
 RUN set -eux; \
     mkdir -p web/dist && touch web/dist/.keep; \
     host=$(dpkg --print-architecture); \
@@ -131,10 +128,7 @@ RUN set -eux; \
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY cmd cmd
-COPY internal internal
-COPY skills skills
-COPY web/embed.go web/
+COPY . .
 RUN mkdir -p web/dist && touch web/dist/.keep && \
     CGO_ENABLED=1 CGO_CFLAGS=-I/opt/frida CGO_LDFLAGS=-L/opt/frida go build -tags frida -o /usr/local/bin/holtdroid ./cmd/holtdroid
 COPY --from=script /opt/holtdroid/script /script
