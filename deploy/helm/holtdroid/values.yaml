@@ -195,6 +195,10 @@ providers:
     # and a GPU with a Mesa driver (/dev/dri/renderD128).
     nodeSelector: {}
     tolerations: []
+    # Where the provider's own Pod runs; nodeSelector above is for sessions.
+    provider:
+      nodeSelector: {}
+      tolerations: []
     session:
       # The agent's image; Android runs from redroid.image.
       image:

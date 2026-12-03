@@ -400,6 +400,7 @@ providers:
     slotsPerNode: 1
     nodeSelector: { holtdroid/sessions: "true" } # a map here; the chart turns it into a selector
     tolerations: []
+    provider: { nodeSelector: {}, tolerations: [] } # where the provider's own Pod runs
     session: # the agent
       image: { repository: ghcr.io/holtdroid/holtdroid-session, tag: "" } # tag defaults to image.tag
       resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }

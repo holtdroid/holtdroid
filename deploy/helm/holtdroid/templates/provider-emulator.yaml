@@ -187,6 +187,14 @@ spec:
         - name: config
           configMap:
             name: {{ $name }}-{{ $component }}
+      {{- with $e.provider.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $e.provider.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
