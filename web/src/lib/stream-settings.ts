@@ -3,9 +3,10 @@ import type { ScreenPrefs, VideoCodec } from "@/lib/screen-prefs"
 export const codecCost: VideoCodec[] = ["h264", "h265", "av1"]
 export const qualityCap = 1080
 export const fpsCap = 60
-export const defaultFps = 45
+export const defaultFps = 30
+export const defaultQuality = 936
 
-const qualitySteps = [1080, 720, 480, 360]
+const qualitySteps = [1080, 936, 720, 480, 360]
 const fpsSteps = [45, 30, 15]
 
 export type Option = { value: number; label: string }
@@ -22,7 +23,8 @@ export function streamSettings(prefs: ScreenPrefs, session: string, screen?: Scr
   const short = screen ? Math.min(screen.screenWidth, screen.screenHeight) : 0
   const long = screen ? Math.max(screen.screenWidth, screen.screenHeight) : 0
   const topQuality = short > 0 ? Math.min(short, qualityCap) : qualityCap
-  const quality = Math.min(own && prefs.quality > 0 ? prefs.quality : topQuality, topQuality)
+  const startQuality = Math.min(defaultQuality, topQuality)
+  const quality = Math.min(own && prefs.quality > 0 ? prefs.quality : startQuality, topQuality)
   const maxSize = short > 0 && quality < short ? Math.round((quality * long) / short) : 0
 
   const refresh = screen?.refreshRate ?? 0
@@ -43,13 +45,14 @@ export function streamSettings(prefs: ScreenPrefs, session: string, screen?: Scr
   return {
     quality,
     topQuality,
+    startQuality,
     qualityLabel: qualities.find((q) => q.value === quality)?.label ?? `${quality}p`,
     maxSize,
     maxFps,
     startFps,
     qualities,
     rates,
-    changed: quality !== topQuality || maxFps !== startFps,
+    changed: quality !== startQuality || maxFps !== startFps,
     setQuality: (q: number): Partial<ScreenPrefs> => ({ quality: q, maxFps, streamFor: session }),
     setFps: (fps: number): Partial<ScreenPrefs> => ({
       maxFps: fps,
@@ -57,6 +60,6 @@ export function streamSettings(prefs: ScreenPrefs, session: string, screen?: Scr
       streamFor: session,
       lowFps: fps < startFps ? fps : 0,
     }),
-    reset: (): Partial<ScreenPrefs> => ({ quality: topQuality, maxFps: startFps, lowFps: 0, streamFor: session }),
+    reset: (): Partial<ScreenPrefs> => ({ quality: startQuality, maxFps: startFps, lowFps: 0, streamFor: session }),
   }
 }

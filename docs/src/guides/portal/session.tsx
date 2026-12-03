@@ -198,7 +198,7 @@ function rows(s: PortalState): Record<DeviceTab, Row[]> {
         id: "w-stream",
         icon: MonitorPlayIcon,
         title: "Stream",
-        summary: "H.264 · 1080p · 60 fps · 58 fps · 4.1 Mbit/s",
+        summary: "H.264 · 936p · 30 fps · 30 fps · 2.6 Mbit/s",
       },
       { id: "w-microphone", icon: MicIcon, title: "Microphone", summary: "Off" },
       { id: "w-camera", icon: CameraIcon, title: "Camera", summary: "Test card" },

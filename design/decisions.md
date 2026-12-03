@@ -6789,3 +6789,20 @@ DaemonSet's pods hold the pinned images, so image GC keeps them; the old
 digest goes once the rollout replaces the pods. Switching an existing
 deployment to the new chart rolls the DaemonSet once, since the annotation
 format changed.
+
+### #220 — The stream starts at 936p and 30 fps
+
+**Context.** Measured on k3s-1 (6 cores) with three sessions running WebGL:
+redroid's software H.264 encoder took 1.9 cores per session for a
+1080×1920 stream at 60 fps, 0.7 at 1280 px and 30 fps, and CPU, not memory,
+capped the node at three sessions.
+
+**Decision.** The portal starts a session's stream at 936p (or the screen's
+own size when it is narrower) and 30 fps instead of the screen's own size
+up to 1080p and 45 fps. 936p is in the quality list, the original size and
+faster frame rates stay a click away, and Reset goes back to 936p and
+30 fps. A frame rate below 30 fps is remembered in the browser, as before.
+
+**Consequences.** A default stream costs well under half the encoder time it
+did. Text on a 1080p screen is slightly softer until the viewer picks the
+original size.

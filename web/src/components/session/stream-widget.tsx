@@ -144,9 +144,9 @@ export function StreamWidget({ provider, id, live }: { provider: string; id: str
           onChange={(v) => setScreenPrefs({ bitRate: v })}
         />
         <Note>
-          The stream is never sharper than 1080p or faster than 60 fps. The codec and bitrate are remembered in this
-          browser, and so is a frame rate below {st.startFps} fps; quality and faster frame rates last for this session
-          only. Lower values help on a slow connection.
+          The stream starts at 936p and 30 fps and is never sharper than 1080p or faster than 60 fps. The codec and
+          bitrate are remembered in this browser, and so is a frame rate below {st.startFps} fps; quality and faster
+          frame rates last for this session only. Lower values help on a slow connection.
         </Note>
 
         <section className="grid gap-1.5">

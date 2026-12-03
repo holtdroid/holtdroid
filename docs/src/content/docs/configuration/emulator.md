@@ -261,7 +261,7 @@ presets, used when `redroid.screens` is empty:
 | `tablet`      | 1200×1920 (11″)                         | 240     | none   | Galaxy Tab A9+                    |
 
 Streaming a bigger screen costs more CPU in the session (about one core for
-a changing 1080p screen) and bandwidth in the browser; the default is
+a changing 1080p screen; the portal streams 936p at 30 fps by default) and bandwidth in the browser; the default screen is
 Classic 16:9, the 360×640 CSS px viewport most mobile layouts are drawn for. Density can still be changed in a session's display card.
 
 Android versions are the keys of `redroid.images` (the chart: `versions`,
