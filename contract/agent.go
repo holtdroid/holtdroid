@@ -182,13 +182,18 @@ func RegisterAgent(api huma.API, a Agent) {
 
 	huma.Register(api, huma.Operation{OperationID: "getStatus", Method: http.MethodGet, Path: "/v1/state", Tags: tags},
 		func(ctx context.Context, _ *struct{}) (*body[StatusEvent], error) {
-			return &body[StatusEvent]{a.Status(ctx)}, nil
+			ev := a.Status(ctx)
+			ev.ContractVersion = Version
+			return &body[StatusEvent]{ev}, nil
 		})
 
 	sse.Register(api, huma.Operation{OperationID: "watchStatus", Method: http.MethodGet, Path: "/v1/status", Tags: tags},
 		map[string]any{"state": StatusEvent{}},
 		func(ctx context.Context, _ *struct{}, send sse.Sender) {
-			_ = a.WatchStatus(ctx, func(ev StatusEvent) error { return send.Data(ev) })
+			_ = a.WatchStatus(ctx, func(ev StatusEvent) error {
+				ev.ContractVersion = Version
+				return send.Data(ev)
+			})
 		})
 
 	huma.Register(api, huma.Operation{OperationID: "listTargets", Method: http.MethodGet, Path: "/v1/devtools/targets", Tags: tags},

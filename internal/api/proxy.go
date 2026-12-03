@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"path"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/holtdroid/holtdroid/agentproxy"
 	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
@@ -130,23 +130,19 @@ func (s *Server) reverseProxyAgent(
 	defer proxyConnections.WithLabelValues(providerName).Dec()
 
 	var opened time.Time
-	rp := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(target)
-			pr.Out.URL.Path = singleJoin(target.Path, strings.TrimPrefix(pr.In.URL.Path, prefix))
-			pr.Out.URL.RawPath = ""
-			pr.Out.Header.Set("X-Forwarded-Prefix", prefix)
-			pr.Out.Header.Del(sshgw.TunnelUserHeader)
+	rp := &agentproxy.Proxy{
+		Target:    target,
+		Prefix:    prefix,
+		Transport: s.agentTransport,
+		Strip:     []string{sshgw.TunnelUserHeader},
+		Rewrite: func(out *http.Request) {
 			if adb {
-				pr.Out.Header.Set(sshgw.TunnelUserHeader, tunnelUser)
+				out.Header.Set(sshgw.TunnelUserHeader, tunnelUser)
 			}
 			if mutateOut != nil {
-				mutateOut(pr.Out)
+				mutateOut(out)
 			}
-			pr.SetXForwarded()
 		},
-		FlushInterval: -1,
-		Transport:     s.agentTransport,
 		ModifyResponse: func(resp *http.Response) error {
 			if adb && resp.StatusCode == http.StatusSwitchingProtocols {
 				opened = s.now()
@@ -204,8 +200,4 @@ func statusError(resp *http.Response) error {
 		return huma.NewError(resp.StatusCode, resp.Status)
 	}
 	return errors.New(resp.Status)
-}
-
-func singleJoin(a, b string) string {
-	return strings.TrimRight(a, "/") + "/" + strings.TrimLeft(b, "/")
 }

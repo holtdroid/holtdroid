@@ -423,7 +423,11 @@ Goal: several Android devices per node instead of one emulator per node.
 - [x] Wave 1: `contract`, `session`, `provider/docker`, `provider/fake`, `vpn`, `hostinfo`, `secrets`, `storage`, `telemetry`, `audit`, `mcpfmt`, `apk` moved out of `internal/` without behaviour changes; ssh-gateway APIs and the tunnel protocol in `internal/contract/sshgw`; `contract.ShellPolicy`, `session.ValidDexopt`; `internal/publicapi` test; `CHANGELOG.md`
 - [ ] `apidiff` against the last tag in `make check`, failing on a breaking change without a CHANGELOG entry
 - [ ] `doc.go` in every public package
-- [ ] `contract.Version`, `agentproxy`, `doctor`
+- [x] `contract.Version` (provider capabilities and agent status) and the public `agentproxy` the api's session proxy now uses (decision #229)
+- [x] Devices in the Provider contract (decision #229): optional `contract.DeviceProvider` with `/v1/devices` (put, list, get, delete, start, stop; snapshots answer 501), implemented in `provider/docker` (named data volume kept across runs) and `provider/fake` (in memory); runs are device-mode sessions
+- [x] Agent device mode (decision #229): a session without `artifactUrl`, `artifactRef` and `package` installs and launches nothing, leaves the home screen alone and always resumes
+- [ ] Device snapshots, export/import and image updates with a health gate; reconcile of device runs after a Docker host reboot
+- [ ] `doctor`
 - [ ] `contract/conformance` (also listed in Phase 1)
 
 ## Later

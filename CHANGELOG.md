@@ -25,6 +25,7 @@ Public packages of `github.com/holtdroid/holtdroid`:
 | `audit`           | audit events (schema v1): stdout JSON lines, OTLP logs, webhook                       |
 | `mcpfmt`          | UI/DOM tree formatter, diff and Appium/Selenide selector ranking                      |
 | `apk`             | APK metadata and icons                                                                |
+| `agentproxy`      | reverse proxy to a session's agent with header hygiene and an allowlist hook          |
 
 Everything under `internal/` may change at any time.
 
@@ -41,3 +42,14 @@ Everything under `internal/` may change at any time.
   (`internal/contract/sshgw`).
 - `contract.HumaError`, `contract.RegisterHealth` and `contract.Client` are
   new.
+- Persistent devices (decision #229): `contract.DeviceProvider`, `Device`,
+  `DeviceSpec`, `DeviceResources`, `DeviceMode`, `DeviceRunState`,
+  `Snapshot`, `CreateSnapshot`, `DeviceList`, `RunState`, `ValidDeviceID`
+  and the `ProviderClient` methods for `/v1/devices`; `provider/docker` and
+  `provider/fake` implement them. `Capabilities.Devices`.
+- `contract.Version`, `Capabilities.ContractVersion` and
+  `StatusEvent.ContractVersion`; `contract.ErrUnsupported` maps to 501.
+- `CreateSession.ArtifactURL`, `ArtifactRef` and `Package` are optional:
+  all three empty is a device-mode session; `CreateSession.DeviceMode` and
+  `CreateSession.Validate`.
+- New package `agentproxy`, the api's proxy to the agent.

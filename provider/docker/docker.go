@@ -1,8 +1,9 @@
 // Package docker is the device provider that runs every session as Docker
 // containers (redroid, the device agent and an optional sing-box VPN sidecar)
 // on one Docker host. Session state lives in container labels; mutable fields
-// (last activity, swapped artifact ref and maintenance holds) are kept in an
-// optional state file.
+// (last activity, swapped artifact ref, changed device specs and maintenance
+// holds) are kept in an optional state file. Persistent devices keep their
+// /data in a named volume that outlives their runs.
 package docker
 
 import (
@@ -172,7 +173,16 @@ func (r Resources) parse() (memBytes, nanoCPUs int64, err error) {
 
 type pendingSession struct {
 	session contract.Session
+	device  string
 	cancel  context.CancelFunc
+}
+
+// launch is what a run of a persistent device changes about a session.
+type launch struct {
+	device    string
+	volume    string
+	mem, cpu  int64
+	dataLimit int64
 }
 
 type Provider struct {
@@ -197,6 +207,7 @@ type Provider struct {
 	mu      sync.Mutex
 	state   persistedState
 	pending map[string]*pendingSession
+	devMu   sync.Mutex
 }
 
 type Option func(*Provider)
@@ -308,7 +319,9 @@ func (p *Provider) detectNetwork(ctx context.Context) string {
 }
 
 func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) {
-	return session.CapabilitiesForArch(p.cfg.VPN, p.cfg.Redroid, p.arch), nil
+	c := session.CapabilitiesForArch(p.cfg.VPN, p.cfg.Redroid, p.arch)
+	c.Devices = true
+	return c, nil
 }
 
 func (p *Provider) slotID(i int) string { return p.hostName + "-" + strconv.Itoa(i) }
@@ -621,6 +634,10 @@ func (p *Provider) enrich(ctx context.Context, s contract.Session) contract.Sess
 }
 
 func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (contract.Session, error) {
+	return p.create(ctx, req, launch{})
+}
+
+func (p *Provider) create(ctx context.Context, req contract.CreateSession, run launch) (contract.Session, error) {
 	var location string
 	var vpnConfig []byte
 	switch {
@@ -698,19 +715,19 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 	if len(toPull) > 0 {
 		pullCtx, cancel := context.WithCancel(context.Background())
 		base.Detail = "Pulling image " + toPull[0]
-		p.pending[id] = &pendingSession{session: base, cancel: cancel}
+		p.pending[id] = &pendingSession{session: base, device: run.device, cancel: cancel}
 		p.mu.Unlock()
 
-		go p.provisionAsync(pullCtx, id, slot.ID, req, dev, vpnConfig, binderMajor, now, toPull)
+		go p.provisionAsync(pullCtx, id, slot.ID, req, run, dev, vpnConfig, binderMajor, now, toPull)
 		return base, nil
 	}
 
 	// Reserve the slot while creating containers so concurrent Creates cannot
 	// claim it.
-	p.pending[id] = &pendingSession{session: base}
+	p.pending[id] = &pendingSession{session: base, device: run.device}
 	p.mu.Unlock()
 
-	if err := p.startContainers(ctx, id, slot.ID, req, dev, vpnConfig, binderMajor, now); err != nil {
+	if err := p.startContainers(ctx, id, slot.ID, req, run, dev, vpnConfig, binderMajor, now); err != nil {
 		p.mu.Lock()
 		delete(p.pending, id)
 		p.mu.Unlock()
@@ -760,7 +777,7 @@ func (p *Provider) imagesToPull(ctx context.Context, androidImage string) ([]str
 	return missing, nil
 }
 
-func (p *Provider) provisionAsync(ctx context.Context, id, slot string, req contract.CreateSession, dev session.Device, vpnConfig []byte, binderMajor int64, now time.Time, toPull []string) {
+func (p *Provider) provisionAsync(ctx context.Context, id, slot string, req contract.CreateSession, run launch, dev session.Device, vpnConfig []byte, binderMajor int64, now time.Time, toPull []string) {
 	for _, ref := range toPull {
 		p.mu.Lock()
 		ps, ok := p.pending[id]
@@ -786,7 +803,7 @@ func (p *Provider) provisionAsync(ctx context.Context, id, slot string, req cont
 	ps.session.Detail = "Starting the device containers"
 	p.mu.Unlock()
 
-	if err := p.startContainers(ctx, id, slot, req, dev, vpnConfig, binderMajor, now); err != nil {
+	if err := p.startContainers(ctx, id, slot, req, run, dev, vpnConfig, binderMajor, now); err != nil {
 		p.removeSessionResources(context.WithoutCancel(ctx), id)
 		p.failPending(id, ctx, err)
 		return
@@ -815,7 +832,7 @@ func (p *Provider) failPending(id string, ctx context.Context, err error) {
 	}
 }
 
-func (p *Provider) sessionLabels(id, slot, role string, req contract.CreateSession, dev session.Device, now time.Time) map[string]string {
+func (p *Provider) sessionLabels(id, slot, role string, req contract.CreateSession, run launch, dev session.Device, now time.Time) map[string]string {
 	l := map[string]string{
 		labelManagedBy:   managedByValue,
 		labelSession:     id,
@@ -841,15 +858,26 @@ func (p *Provider) sessionLabels(id, slot, role string, req contract.CreateSessi
 	if req.SaveAppData {
 		l[labelSaveAppData] = "true"
 	}
+	if run.device != "" {
+		l[labelDevice] = run.device
+	}
 	return l
 }
 
-func (p *Provider) startContainers(ctx context.Context, id, slot string, req contract.CreateSession, dev session.Device, vpnConfig []byte, binderMajor int64, now time.Time) error {
+func (p *Provider) startContainers(ctx context.Context, id, slot string, req contract.CreateSession, run launch, dev session.Device, vpnConfig []byte, binderMajor int64, now time.Time) error {
 	prefix := "holtdroid-session-" + id
-	dataVol := "holtdroid-data-" + id
-	volLabels := map[string]string{labelManagedBy: managedByValue, labelSession: id}
-	if err := p.engine.CreateVolume(ctx, dataVol, volLabels); err != nil {
-		return fmt.Errorf("create data volume: %w", err)
+	if run.volume == "" {
+		run.volume = "holtdroid-data-" + id
+		volLabels := map[string]string{labelManagedBy: managedByValue, labelSession: id}
+		if err := p.engine.CreateVolume(ctx, run.volume, volLabels); err != nil {
+			return fmt.Errorf("create data volume: %w", err)
+		}
+	}
+	if run.mem == 0 {
+		run.mem = p.memLimit
+	}
+	if run.cpu == 0 {
+		run.cpu = p.cpuLimit
 	}
 
 	netOwnerID := ""
@@ -857,7 +885,7 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 		vpnSpec := ContainerCreate{
 			Image:  p.cfg.VPN.Image,
 			Cmd:    []string{"run", "-c", "/etc/sing-box/" + session.VPNConfigKey},
-			Labels: p.sessionLabels(id, slot, session.ContainerVPN, req, dev, now),
+			Labels: p.sessionLabels(id, slot, session.ContainerVPN, req, run, dev, now),
 			HostConfig: HostConfig{
 				NetworkMode:   p.network,
 				CapAdd:        []string{"NET_ADMIN"},
@@ -883,7 +911,7 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 		netOwnerID = vpnID
 	}
 
-	androidID, err := p.createAndStartAndroid(ctx, prefix+"-android", dataVol, netOwnerID, binderMajor, id, slot, req, dev, now)
+	androidID, err := p.createAndStartAndroid(ctx, prefix+"-android", run, netOwnerID, binderMajor, id, slot, req, dev, now)
 	if err != nil {
 		return err
 	}
@@ -903,9 +931,15 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 		Telemetry:  p.cfg.SessionTelemetry,
 		HostCgroup: hostCgroupTarget,
 	}, id, slot, req, dev, now)
-	env := make([]string, 0, len(rawEnv)+1)
+	env := make([]string, 0, len(rawEnv)+2)
 	for _, e := range rawEnv {
+		if run.dataLimit > 0 && e.Name == "HOLTDROID_DATALIMIT" {
+			continue
+		}
 		env = append(env, e.Name+"="+e.Value)
+	}
+	if run.dataLimit > 0 {
+		env = append(env, "HOLTDROID_DATALIMIT="+strconv.FormatInt(run.dataLimit, 10))
 	}
 	if hostCgroupTarget != "" {
 		env = append(env, "HOLTDROID_CONTAINERID="+androidID)
@@ -929,7 +963,7 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 	agentSpec := ContainerCreate{
 		Image:      p.cfg.Image,
 		Env:        env,
-		Labels:     p.sessionLabels(id, slot, session.ContainerAgent, req, dev, now),
+		Labels:     p.sessionLabels(id, slot, session.ContainerAgent, req, run, dev, now),
 		HostConfig: agentHost,
 	}
 	agentID, err := p.engine.CreateContainer(ctx, prefix+"-agent", agentSpec)
@@ -942,17 +976,17 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 	return nil
 }
 
-func (p *Provider) createAndStartAndroid(ctx context.Context, name, dataVol, netOwnerID string, binderMajor int64, id, slot string, req contract.CreateSession, dev session.Device, now time.Time) (string, error) {
+func (p *Provider) createAndStartAndroid(ctx context.Context, name string, run launch, netOwnerID string, binderMajor int64, id, slot string, req contract.CreateSession, dev session.Device, now time.Time) (string, error) {
 	redroid := p.cfg.Redroid
 	start := func(r session.Redroid) (string, error) {
-		androidHost, err := p.androidHostConfig(r, dataVol, netOwnerID, binderMajor)
+		androidHost, err := p.androidHostConfig(r, run, netOwnerID, binderMajor)
 		if err != nil {
 			return "", err
 		}
 		androidSpec := ContainerCreate{
 			Image:      dev.Image,
 			Cmd:        r.BootArgs(dev.Screen, dev.RefreshRate),
-			Labels:     p.sessionLabels(id, slot, session.ContainerAndroid, req, dev, now),
+			Labels:     p.sessionLabels(id, slot, session.ContainerAndroid, req, run, dev, now),
 			HostConfig: androidHost,
 		}
 		if netOwnerID == "" {
@@ -982,13 +1016,13 @@ func isMissingDevice(err error, dev string) bool {
 	return strings.Contains(msg, dev) && strings.Contains(strings.ToLower(msg), "no such file or directory")
 }
 
-func (p *Provider) androidHostConfig(r session.Redroid, dataVol, netOwnerID string, binderMajor int64) (HostConfig, error) {
+func (p *Provider) androidHostConfig(r session.Redroid, run launch, netOwnerID string, binderMajor int64) (HostConfig, error) {
 	hc := HostConfig{
 		CgroupnsMode:  "private",
-		Mounts:        []Mount{{Type: "volume", Source: dataVol, Target: "/data"}},
-		Memory:        p.memLimit,
-		MemorySwap:    p.memLimit,
-		NanoCPUs:      p.cpuLimit,
+		Mounts:        []Mount{{Type: "volume", Source: run.volume, Target: "/data"}},
+		Memory:        run.mem,
+		MemorySwap:    run.mem,
+		NanoCPUs:      run.cpu,
 		RestartPolicy: RestartPolicy{Name: "no"},
 	}
 	if netOwnerID != "" {

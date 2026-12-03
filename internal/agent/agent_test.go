@@ -335,6 +335,33 @@ func TestAgentResume(t *testing.T) {
 	}
 }
 
+func TestAgentDeviceMode(t *testing.T) {
+	h := newHarnessWith(t, nil, func(c *Config) {
+		c.ArtifactURL, c.Package = "", ""
+		c.DarkMode = new(true)
+	})
+	h.waitState(contract.StateReady)
+	for _, path := range []string{"/v1/app/restart", "/v1/app/clear-data"} {
+		if code, body := h.do(http.MethodPost, path, ""); code != http.StatusNotImplemented {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+	}
+	code, body := h.do(http.MethodGet, "/v1/state", "")
+	var st contract.StatusEvent
+	if err := json.Unmarshal([]byte(body), &st); code != http.StatusOK || err != nil || st.ContractVersion != contract.Version || st.AppRunning {
+		t.Fatalf("state %d %s", code, body)
+	}
+	h.dev.mu.Lock()
+	installs, shells := h.dev.installs, strings.Join(h.dev.shells, ";")
+	h.dev.mu.Unlock()
+	h.inst.mu.Lock()
+	spawns, walls := h.inst.spawns, len(h.inst.walls)
+	h.inst.mu.Unlock()
+	if installs != 0 || spawns != 0 || walls != 0 || strings.Contains(shells, "launcher") || strings.Contains(shells, "uimode night yes") {
+		t.Fatalf("installs %d, spawns %d, wallpapers %d, shells %q", installs, spawns, walls, shells)
+	}
+}
+
 func TestAgentWebView(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

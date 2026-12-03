@@ -52,9 +52,9 @@ or cluster layout. The maintainer's homelab is just the first deployment.
 ```
 cmd/holtdroid/            main + cobra subcommands (api, provider-fake, provider-emulator, provider-docker, provider-physical, node-info, agent, ssh-gateway, dev)
 cmd/holtdroid-connect/    `holtdroid`, the client users run on their computers (served by the api via /tunnel.sh)
-contract/                 public: shared request/response types + huma operations + Go clients for the Provider/Agent/Node APIs, ShellPolicy
+contract/                 public: shared request/response types + huma operations + Go clients for the Provider/Agent/Node APIs, ShellPolicy, Version, the optional Devices extension
 session/                  public: runtime-neutral redroid session spec (screens, boot args, env, capabilities, seccomp) shared by provider-emulator and provider-docker
-provider/docker/          public: Provider on the Docker Engine API
+provider/docker/          public: Provider on the Docker Engine API, with persistent devices (named data volumes)
 provider/fake/            public: simulated devices for dev and tests
 vpn/                      public: sing-box sidecar config: locations as sing-box outbounds, no vendor code
 hostinfo/                 public: a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)
@@ -64,6 +64,7 @@ telemetry/                public: Prometheus metrics, OpenTelemetry tracing, hum
 audit/                    public: audit events (schema v1): stdout JSON lines, OTLP logs, webhook
 mcpfmt/                   public: UI/DOM tree formatter, diff and Appium/Selenide selector ranking for MCP
 apk/                      public: APK metadata (package, version, label, icon)
+agentproxy/               public: reverse proxy to a session's agent (prefix, header hygiene, allowlist hook, SSE, WebSockets); the api's /s/{provider}/{id}/* proxy
 internal/
   contract/control/       dependency-free types shared with the client (enrollment, control channel)
   contract/sshgw/         the ssh-gateway's internal APIs (gateway, api side) and the agent tunnel protocol

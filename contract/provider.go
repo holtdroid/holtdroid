@@ -55,6 +55,10 @@ func RegisterProvider(api huma.API, p Provider) {
 			if c.ABIs == nil {
 				c.ABIs = []string{}
 			}
+			if _, ok := p.(DeviceProvider); !ok {
+				c.Devices = false
+			}
+			c.ContractVersion = Version
 			return &body[Capabilities]{c}, nil
 		})
 
@@ -85,6 +89,9 @@ func RegisterProvider(api huma.API, p Provider) {
 	huma.Register(api, huma.Operation{
 		OperationID: "createSession", Method: http.MethodPost, Path: "/v1/sessions", Tags: tags, DefaultStatus: http.StatusCreated,
 	}, func(ctx context.Context, in *createSessionInput) (*body[Session], error) {
+		if err := in.Body.Validate(); err != nil {
+			return nil, toHuma(err)
+		}
 		s, err := p.Create(ctx, in.Body)
 		if err != nil {
 			return nil, toHuma(err)
@@ -145,6 +152,7 @@ func RegisterProvider(api huma.API, p Provider) {
 		return nil, toHuma(p.SetMaintenance(ctx, in.Body))
 	})
 
+	registerDevices(api, p)
 	registerHealth(api, "provider")
 }
 

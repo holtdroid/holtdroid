@@ -129,7 +129,12 @@ func (d *device) SetLocation(_ context.Context, location string) (contract.Netwo
 	return network(location), nil
 }
 
+var errNoApp = fmt.Errorf("%w: a device-mode session has no app under test", contract.ErrUnsupported)
+
 func (d *device) App(_ context.Context, action contract.AppAction) error {
+	if d.deviceMode {
+		return errNoApp
+	}
 	d.update(func() {
 		d.targetGen++
 		d.appClosed = false
@@ -147,6 +152,9 @@ func (d *device) App(_ context.Context, action contract.AppAction) error {
 }
 
 func (d *device) Install(_ context.Context, req contract.Install) error {
+	if d.deviceMode {
+		return errNoApp
+	}
 	if d.session().State != contract.StateReady {
 		return fmt.Errorf("%w: the device is busy or not ready", contract.ErrInvalid)
 	}

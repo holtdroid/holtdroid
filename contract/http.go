@@ -31,6 +31,8 @@ func toHuma(err error) error {
 		return huma.Error423Locked(err.Error())
 	case errors.Is(err, ErrTooLarge):
 		return huma.Error413RequestEntityTooLarge(err.Error())
+	case errors.Is(err, ErrUnsupported):
+		return huma.Error501NotImplemented(err.Error())
 	default:
 		return huma.Error500InternalServerError(err.Error())
 	}
@@ -124,6 +126,8 @@ func (e *StatusError) Unwrap() error {
 		return ErrBusy
 	case http.StatusRequestEntityTooLarge:
 		return ErrTooLarge
+	case http.StatusNotImplemented:
+		return ErrUnsupported
 	}
 	return nil
 }

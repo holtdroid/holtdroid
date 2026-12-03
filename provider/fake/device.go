@@ -65,6 +65,9 @@ type device struct {
 	uiEmail   string
 	webURL    string
 	webInput  string
+	// persistent is the persistent device this session is a run of.
+	persistent string
+	deviceMode bool
 }
 
 func newDevice(s contract.Session, step time.Duration, offers func(string) bool, req contract.CreateSession) *device {
@@ -76,6 +79,7 @@ func newDevice(s contract.Session, step time.Duration, offers func(string) bool,
 		d.settings.DarkMode = *req.DarkMode
 	}
 	d.mitm.inspect, d.mitm.installed = req.InspectHTTPS, req.InspectHTTPS
+	d.deviceMode, d.appClosed = req.DeviceMode(), req.DeviceMode()
 	if c := s.Capabilities; c != nil && c.Screen != nil {
 		d.settings.ScreenWidth, d.settings.ScreenHeight = c.Screen.Width, c.Screen.Height
 		d.settings.Density, d.settings.DefaultDensity = c.Screen.DPI, c.Screen.DPI
@@ -99,6 +103,9 @@ func newDevice(s contract.Session, step time.Duration, offers func(string) bool,
 func (d *device) run(step time.Duration) {
 	for _, state := range progression {
 		if state == contract.StateRestoring && d.appData == nil {
+			continue
+		}
+		if d.deviceMode && state != contract.StateBooting && state != contract.StateReady {
 			continue
 		}
 		select {

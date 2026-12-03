@@ -56,7 +56,9 @@ type Provider struct {
 
 	mu          sync.Mutex
 	sessions    map[string]*device
+	devices     map[string]*persistent
 	maintenance contract.MaintenanceState
+	devMu       sync.Mutex
 }
 
 type Option func(*Provider)
@@ -64,7 +66,7 @@ type Option func(*Provider)
 func WithClock(now func() time.Time) Option { return func(p *Provider) { p.now = now } }
 
 func New(cfg Config, opts ...Option) *Provider {
-	p := &Provider{cfg: cfg, now: time.Now, sessions: map[string]*device{}, locations: Locations}
+	p := &Provider{cfg: cfg, now: time.Now, sessions: map[string]*device{}, devices: map[string]*persistent{}, locations: Locations}
 	if cfg.NoDirect {
 		p.locations = Locations[1:]
 	}
@@ -94,6 +96,7 @@ func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) 
 		Versions:        slices.Clone(versions),
 		WebView:         true,
 		MITM:            true,
+		Devices:         true,
 	}, nil
 }
 
@@ -242,6 +245,9 @@ func (p *Provider) Delete(_ context.Context, id string) error {
 	p.mu.Lock()
 	d, ok := p.sessions[id]
 	delete(p.sessions, id)
+	if ok && d.persistent != "" {
+		p.keep(d)
+	}
 	p.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("%w: session %s", contract.ErrNotFound, id)

@@ -200,8 +200,8 @@ func agentCmd(c *common) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if cfg.ArtifactURL == "" || cfg.Package == "" {
-				return errors.New("artifactURL and package are required")
+			if (cfg.ArtifactURL == "") != (cfg.Package == "") {
+				return errors.New("artifactURL and package go together; leave both empty for device mode")
 			}
 			cfg.Version = version
 			log := slog.Default()

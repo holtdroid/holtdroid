@@ -104,6 +104,10 @@ type Config struct {
 	MITM        MITMConfig
 }
 
+// DeviceMode reports a session without an APK under test (decision #229):
+// nothing is installed or launched, and it always resumes /data as it is.
+func (c Config) DeviceMode() bool { return c.ArtifactURL == "" && c.Package == "" }
+
 // PlacesHome reports whether the agent puts the app on redroid's home screen
 // after installing it.
 func (c Config) PlacesHome() bool {
@@ -230,6 +234,9 @@ type Agent struct {
 }
 
 func New(cfg Config, dev Device, inst Instrumenter, boot BootFunc, log *slog.Logger) *Agent {
+	if cfg.DeviceMode() {
+		cfg.Resume = true
+	}
 	screen := NewScrcpy(cfg.Scrcpy, dev, log)
 	var host, cgroup fs.FS = noFS{}, noFS{}
 	if cfg.HostCgroup != "" {
@@ -372,7 +379,10 @@ func (a *Agent) Run(parent context.Context) {
 	if a.cfg.WebView.URL != "" && !a.cfg.Resume {
 		webview = a.prefetch(ctx, a.cfg.WebView.URL, "holtdroid-webview-*.apk", "WebView")
 	}
-	apk := a.prefetch(ctx, a.cfg.ArtifactURL, "holtdroid-*.apk", "APK")
+	var apk *prefetch
+	if !a.cfg.DeviceMode() {
+		apk = a.prefetch(ctx, a.cfg.ArtifactURL, "holtdroid-*.apk", "APK")
+	}
 
 	a.setStatus(contract.StateBooting, "Booting Android")
 	booted := make(chan struct{})
@@ -453,6 +463,12 @@ func (a *Agent) run(ctx context.Context, download, webview *prefetch) error {
 			return fmt.Errorf("install WebView %s: %w", a.cfg.WebView.Version, err)
 		}
 	}
+	if a.cfg.DeviceMode() {
+		a.startLocation(ctx)
+		a.setStatus(contract.StateReady, "")
+		<-ctx.Done()
+		return nil
+	}
 	a.setStatus(contract.StateInstalling, "Downloading the APK")
 	apk, err := download.wait(ctx)
 	if err != nil {
@@ -476,12 +492,7 @@ func (a *Agent) run(ctx context.Context, download, webview *prefetch) error {
 			}
 		}
 	}
-	if a.cfg.Location != "" && a.cfg.ClashAPI != "" {
-		if _, err := a.network.SetLocation(ctx, a.cfg.Location); err != nil {
-			a.log.Warn("initial location", "location", a.cfg.Location, "err", err)
-		}
-	}
-	a.followLocationGeo(ctx, a.cfg.Location)
+	a.startLocation(ctx)
 	if a.cfg.Scripts != "" {
 		a.loadScripts(ctx)
 	}
@@ -557,6 +568,15 @@ func (a *Agent) run(ctx context.Context, download, webview *prefetch) error {
 			}
 		}
 	}
+}
+
+func (a *Agent) startLocation(ctx context.Context) {
+	if a.cfg.Location != "" && a.cfg.ClashAPI != "" {
+		if _, err := a.network.SetLocation(ctx, a.cfg.Location); err != nil {
+			a.log.Warn("initial location", "location", a.cfg.Location, "err", err)
+		}
+	}
+	a.followLocationGeo(ctx, a.cfg.Location)
 }
 
 func (a *Agent) spawn(ctx context.Context) error {
@@ -1122,6 +1142,9 @@ func (a *Agent) ExportAppData(ctx context.Context, req contract.AppDataExport) (
 }
 
 func (a *Agent) request(req appRequest) error {
+	if a.cfg.DeviceMode() {
+		return fmt.Errorf("%w: a device-mode session has no app under test", contract.ErrUnsupported)
+	}
 	if a.Status(context.Background()).State != contract.StateReady {
 		return fmt.Errorf("%w: the device is busy or not ready", contract.ErrInvalid)
 	}

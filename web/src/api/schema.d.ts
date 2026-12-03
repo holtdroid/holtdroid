@@ -1933,7 +1933,14 @@ export interface components {
         Capabilities: {
             abis: string[];
             clipboard: boolean;
+            /**
+             * Format: int64
+             * @description the contract.Version the provider was built with
+             */
+            contractVersion?: number;
             defaultLocation?: string;
+            /** @description the provider keeps persistent devices under /v1/devices */
+            devices?: boolean;
             devtools: boolean;
             /** @enum {string} */
             display: "scrcpy";
@@ -4182,6 +4189,11 @@ export interface components {
         StatusEvent: {
             /** @description The app is running under instrumentation; once it is closed it stays closed until it is started again */
             appRunning: boolean;
+            /**
+             * Format: int64
+             * @description the contract.Version the agent was built with
+             */
+            contractVersion?: number;
             detail?: string;
             reason?: string;
             /**

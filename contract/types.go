@@ -13,6 +13,9 @@ var (
 	ErrInvalid    = errors.New("invalid request")
 	ErrBusy       = errors.New("busy")
 	ErrTooLarge   = errors.New("too large")
+	// ErrUnsupported answers an optional part of a contract that an
+	// implementation doesn't offer, such as Devices or snapshots.
+	ErrUnsupported = errors.New("not supported")
 )
 
 type Health struct {
@@ -45,6 +48,8 @@ type Capabilities struct {
 	Scripts         bool        `json:"scripts,omitempty" doc:"the agent loads users' Frida scripts into the app (decision #198)"`
 	MITM            bool        `json:"mitm,omitempty" doc:"sessions run behind the agent's traffic proxy, and inspectHttps can install its CA (decision #199)"`
 	WebViewPackages []string    `json:"webviewPackages,omitempty" doc:"the WebView packages the catalog builds must be, e.g. com.google.android.webview for phones, whose Android takes only Google-signed WebViews; empty means any"`
+	Devices         bool        `json:"devices,omitempty" doc:"the provider keeps persistent devices under /v1/devices"`
+	ContractVersion int         `json:"contractVersion,omitempty" doc:"the contract.Version the provider was built with"`
 }
 
 // Display is a virtual device's screen: size, density and the emulated
@@ -161,9 +166,9 @@ const (
 )
 
 type CreateSession struct {
-	ArtifactURL  string           `json:"artifactUrl" format:"uri"`
-	ArtifactRef  string           `json:"artifactRef" minLength:"1"`
-	Package      string           `json:"package" minLength:"1"`
+	ArtifactURL  string           `json:"artifactUrl,omitempty" format:"uri" doc:"the APK under test; empty together with artifactRef and package for a device-mode session, which installs nothing"`
+	ArtifactRef  string           `json:"artifactRef,omitempty"`
+	Package      string           `json:"package,omitempty"`
 	Label        string           `json:"label,omitempty" doc:"app label from the APK manifest, used with package to pick a per-flavor default location"`
 	Owner        string           `json:"owner" minLength:"1"`
 	Location     string           `json:"location,omitempty"`
@@ -180,6 +185,19 @@ type CreateSession struct {
 	Route        *NetworkRoute    `json:"route,omitempty" doc:"the route last measured through the session's location, which the agent starts from"`
 	DarkMode     *bool            `json:"darkMode,omitempty" doc:"turn the device's dark theme on or off before the app first starts; empty leaves it"`
 	InspectHTTPS bool             `json:"inspectHttps,omitempty" doc:"install the session's CA and decrypt HTTPS in the traffic proxy from the start; needs the mitm capability"`
+}
+
+// DeviceMode reports a session without an APK under test: the agent installs
+// nothing, leaves the home screen alone and keeps whatever /data holds.
+func (c CreateSession) DeviceMode() bool {
+	return c.ArtifactURL == "" && c.ArtifactRef == "" && c.Package == ""
+}
+
+func (c CreateSession) Validate() error {
+	if !c.DeviceMode() && (c.ArtifactURL == "" || c.ArtifactRef == "" || c.Package == "") {
+		return fmt.Errorf("%w: artifactUrl, artifactRef and package go together; leave all three empty for device mode", ErrInvalid)
+	}
+	return nil
 }
 
 // WebViewInstall is a WebView build that serves every app for the session:
@@ -266,6 +284,8 @@ type StatusEvent struct {
 	AppRunning bool         `json:"appRunning" doc:"The app is running under instrumentation; once it is closed it stays closed until it is started again"`
 	Recording  string       `json:"recording,omitempty" doc:"the recording in progress"`
 	RecordedAt time.Time    `json:"recordedAt,omitzero" doc:"when the recording in progress started"`
+	// ContractVersion is filled in by RegisterAgent.
+	ContractVersion int `json:"contractVersion,omitempty" doc:"the contract.Version the agent was built with"`
 }
 
 // Install replaces the app in a running session with another build of the

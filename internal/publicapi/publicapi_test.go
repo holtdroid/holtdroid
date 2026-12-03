@@ -13,6 +13,7 @@ import (
 const module = "github.com/holtdroid/holtdroid"
 
 var public = []string{
+	"agentproxy",
 	"apk",
 	"audit",
 	"contract",

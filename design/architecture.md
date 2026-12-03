@@ -96,6 +96,8 @@ provider/fake ──▶ contract, internal/agent, internal/recording, …
 vpn ──▶ contract, secrets        hostinfo ──▶ contract
 storage ──▶ secrets              mcpfmt ──▶ contract
 audit ──▶ secrets, telemetry
+agentproxy ──▶ (standard library only)
+internal/api ──▶ agentproxy (the /s/{provider}/{id}/* proxy), contract, …
 internal/contract/sshgw ──▶ contract, audit, internal/contract/control
 ```
 
@@ -1255,6 +1257,7 @@ one Linux x86_64 host (decision #207):
 | Devices & seccomp  | `session-devices` NRI plugin     | `CapAdd`, `SecurityOpt` (`seccomp=<json>`, `apparmor=unconfined`), `Devices` and `DeviceCgroupRules` directly |
 | Agent reachability | Pod IP                           | Container IP on the shared Docker bridge network (`network`, auto-detected when empty)                        |
 | Cleanup            | Owner references                 | Remove all containers and `/data` volume carrying the session label                                           |
+| Persistent devices | not offered (501)                | Volume `holtdroid-device-{id}` outlives runs; a run's containers carry `holtdroid.device={id}` and mount it    |
 
 Both providers share the runtime-neutral redroid spec (`session`:
 screens, boot args including `gpu: ""` software fallback, agent env,
@@ -1265,3 +1268,16 @@ simply several providers in the api's `providers` list. Ready-to-run Compose
 setup: `deploy/docker/compose.yaml`. Caveat: the provider needs the Docker
 socket, i.e. root on that host — documented next to the privileged-pod warning.
 Remaining macOS and arm64 questions: [docker-compose.md](docker-compose.md).
+
+### Persistent devices
+
+`provider-docker` and the fake provider implement the optional Devices
+extension of the Provider contract (decision #229,
+[contracts.md](contracts.md#devices-optional-extension)). A device is a
+named data volume with its spec in labels; starting it creates a run, an
+ordinary device-mode session whose Android container mounts that volume as
+`/data`. Stopping, deleting the run's session or reaping it removes the
+containers and keeps the volume; only `DELETE /v1/devices/{id}` removes it.
+The agent of a run is in device mode: no APK, no home screen edit, always a
+resume. The portal doesn't use devices yet; Molo drives them through
+`contract.ProviderClient` and its own power-mode scheduler.

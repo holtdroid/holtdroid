@@ -7096,3 +7096,57 @@ the contract, the redroid spec and the provider, and the forks would drift.
   the database stay best effort as in #211. Everything else stays internal:
   the api, the agent, the emulator and physical providers, the connect
   client and the ssh-gateway.
+
+### #229 — Persistent devices, device mode, `contract.Version` and `agentproxy`
+
+**Context.** Molo runs long-lived personal devices on Holtdroid's agent and
+Docker provider (#228). A session is disposable: the api reaps it, the
+Docker provider deletes its `/data` volume with it, and the agent always
+installs and launches one APK and edits the home screen around it. Molo
+needs a device whose data survives restarts, an agent that runs without an
+app under test, a way to tell an outdated provider or session image from a
+broken one, and the api's proxy to the agent without copying it.
+
+**Decision.**
+
+- **Devices are an optional extension of the Provider contract.**
+  `contract.DeviceProvider` (`PUT/GET/DELETE /v1/devices/{id}`,
+  `GET /v1/devices`, `POST …/start|stop`, `POST …/snapshots` and
+  `…/snapshots/{s}/restore`) sits next to `contract.Provider` instead of in
+  it, so the emulator and phone providers don't change: `RegisterProvider`
+  always registers the routes and answers 501 (`ErrUnsupported`) for a
+  provider without it, and reports `Capabilities.devices` only for one with
+  it. Each start is a **run**, an ordinary session (listed, touched, proxied
+  and deleted like any other), so nothing about sessions changes and the
+  api's reaper or a session delete just stops the device.
+- **The provider is the source of truth.** Docker keeps a device as the
+  named volume `holtdroid-device-{id}` with its spec as JSON in a label; a
+  run's containers carry `holtdroid.device` and mount that volume instead of
+  a per-session one, which is why removing them keeps the data. Labels are
+  immutable, so a `PUT` on an existing device goes into `stateFile`, like the
+  other mutable session fields; without one it lasts until a restart. The
+  fake provider keeps devices in memory and carries a run's device settings
+  over to the next run as its stand-in for `/data`. Snapshots, export,
+  import and image updates with a health gate are left for later and answer
+  501; Molo plans them for its P2.
+- **Device mode** is a `CreateSession` without `artifactUrl`, `artifactRef`
+  and `package` (all three, or none; `RegisterProvider` rejects a mix). Those
+  fields lose their `minLength` and become optional in the OpenAPI. The
+  agent then installs nothing, launches nothing, never edits the home screen
+  and always behaves as a resume (`Resume` is forced on), because the device's
+  `/data` already holds what the user left there; app actions answer 501.
+  `Mode` (always-on, on-demand, scheduled) is stored for the caller's power
+  scheduler; the provider only starts and stops. The Molo draft called the
+  image `imageTag`; it is `android` here, the same version key sessions use
+  to pick an image.
+- **`contract.Version`** (integer, 1) goes out as
+  `Capabilities.contractVersion` and `contractVersion` in the agent's
+  status, set by the registration functions so no implementation can forget
+  it. Adding a field keeps it; removing one or changing a meaning raises it
+  with a CHANGELOG entry.
+- **`agentproxy`** is the core of the api's `/s/{provider}/{id}/*` proxy as a
+  public package: prefix stripping and `X-Forwarded-Prefix`, header hygiene
+  (`Strip`), an `Allow` hook for route allowlists, `Rewrite`, SSE flushing and
+  WebSockets through `httputil.ReverseProxy`. The api keeps its own route
+  checks, audit and metrics around it and behaves as before; Molo adds its
+  allowlist through `Allow`.

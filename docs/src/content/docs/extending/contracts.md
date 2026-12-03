@@ -41,7 +41,22 @@ principles a sync job should follow.
 | `PUT`          | `/v1/maintenance`           | hold a slot, or the whole provider, for maintenance, or release it                        |
 
 The provider is the **source of truth** for its sessions; the api keeps no
-state of its own.
+state of its own. `capabilities.contractVersion` says which version of the
+contract it was built with.
+
+A session created without `artifactUrl`, `artifactRef` and `package` runs in
+**device mode**: the agent installs and launches nothing, leaves the home
+screen alone and keeps whatever `/data` holds.
+
+### Persistent devices (optional)
+
+A provider that reports `capabilities.devices` also keeps devices whose data
+outlives their runs: `PUT`/`GET`/`DELETE /v1/devices/{id}`,
+`GET /v1/devices`, `POST /v1/devices/{id}/start` and `…/stop`. Each start is
+a device-mode session listed under `/v1/sessions`; stopping it, or deleting
+that session, keeps the data, and only deleting the device removes it. The
+Docker and fake providers implement it; the others answer `501`. The portal
+itself doesn't use devices yet.
 
 ## Node info
 
@@ -67,4 +82,6 @@ data (see [App data](/concepts/app-data/)) and `/v1/recording`
 to start and stop a recording that the agent uploads to the api itself
 (see [Recordings](/concepts/recordings/)). A provider for a new
 kind of device ships its own agent that implements the same API; the UI
-adapts to what `capabilities` advertises (`display: scrcpy` today).
+adapts to what `capabilities` advertises (`display: scrcpy` today). Go
+programs that put their own portal in front of agents can reuse the api's
+proxy from the public `agentproxy` package.

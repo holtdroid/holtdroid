@@ -24,6 +24,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/holtdroid/holtdroid/agentproxy"
 	"github.com/holtdroid/holtdroid/audit"
 	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/auth"
@@ -757,7 +758,7 @@ func (s *Server) webDriverExtension(w http.ResponseWriter, r *http.Request, id w
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			pr.Out.URL.Path, pr.Out.URL.RawPath = singleJoin(target.Path, ext.path), ""
+			pr.Out.URL.Path, pr.Out.URL.RawPath = agentproxy.Join(target.Path, ext.path), ""
 			pr.Out.Header.Del("Authorization")
 		},
 		Transport: s.agentTransport,
@@ -864,7 +865,7 @@ func (s *Server) webDriverCommand(w http.ResponseWriter, r *http.Request) {
 			if rest != "" {
 				out += "/" + rest
 			}
-			pr.Out.URL.Path, pr.Out.URL.RawPath = singleJoin(target.Path, out), ""
+			pr.Out.URL.Path, pr.Out.URL.RawPath = agentproxy.Join(target.Path, out), ""
 			pr.Out.Header.Del("Authorization")
 		},
 		Transport: s.agentTransport,
@@ -1050,7 +1051,7 @@ func (s *Server) serveWebDriverCDP(w http.ResponseWriter, r *http.Request) {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			pr.Out.URL.Path, pr.Out.URL.RawPath = singleJoin(target.Path, contract.AgentWebDriverPath+"/cdp/"+g.Driver), ""
+			pr.Out.URL.Path, pr.Out.URL.RawPath = agentproxy.Join(target.Path, contract.AgentWebDriverPath+"/cdp/"+g.Driver), ""
 			pr.Out.URL.RawQuery = ""
 		},
 		FlushInterval: -1,

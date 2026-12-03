@@ -21,10 +21,12 @@ type sessionMeta struct {
 type persistedState struct {
 	Maintenance contract.MaintenanceState `json:"maintenance"`
 	Sessions    map[string]sessionMeta    `json:"sessions,omitempty"`
+	// Devices holds specs changed after a device's volume was created.
+	Devices map[string]contract.DeviceSpec `json:"devices,omitempty"`
 }
 
 func loadState(path string) (persistedState, error) {
-	st := persistedState{Sessions: map[string]sessionMeta{}}
+	st := persistedState{Sessions: map[string]sessionMeta{}, Devices: map[string]contract.DeviceSpec{}}
 	if path == "" {
 		return st, nil
 	}
@@ -40,6 +42,9 @@ func loadState(path string) (persistedState, error) {
 	}
 	if st.Sessions == nil {
 		st.Sessions = map[string]sessionMeta{}
+	}
+	if st.Devices == nil {
+		st.Devices = map[string]contract.DeviceSpec{}
 	}
 	return st, nil
 }
