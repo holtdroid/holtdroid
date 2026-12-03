@@ -274,7 +274,9 @@ The agent (`internal/agent/redroid`):
    bar instead, and the agent leaves only the app on Launcher3's home screen
    by editing its workspace database, `launcher.db` or a per-grid
    `launcher_<grid>.db` (decisions #126, #213). Before the install the agent
-   sets the install compiler filter (`redroid.dexopt`, default `skip`).
+   sets the install compiler filter (`redroid.dexopt`, default `skip`),
+   and before starting the app it waits up to 15 s for Android's default
+   network, which the simulated Wi-Fi brings up a few seconds after boot.
 3. Spawns the package under `agent.js`, which the session image build
    bundles from `frida/agent.ts`:
    - forces `WebView.setWebContentsDebuggingEnabled(true)`: the setter is

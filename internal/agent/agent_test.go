@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/holtdroid/holtdroid/internal/agent/redroid"
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
@@ -243,6 +244,9 @@ func TestAgentLifecycle(t *testing.T) {
 	}
 	if !strings.Contains(shells, "databases/launcher*.db") || !strings.Contains(shells, "-a android.intent.action.MAIN com.example.shop |") {
 		t.Fatalf("the app is not put on the home screen: %s", shells)
+	}
+	if !strings.Contains(shells, redroid.WaitNetwork) {
+		t.Fatalf("redroid must wait for the network before the app starts: %s", shells)
 	}
 
 	app, _ := h.inst.current()

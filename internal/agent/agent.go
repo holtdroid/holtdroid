@@ -485,6 +485,11 @@ func (a *Agent) run(ctx context.Context) error {
 			a.log.Warn("unlock the screen", "err", err)
 		}
 	}
+	if a.controls.redroid {
+		if _, err := a.dev.Shell(ctx, redroid.WaitNetwork); err != nil {
+			a.log.Warn("no network before the app starts", "err", err)
+		}
+	}
 	if err := a.spawn(ctx); err != nil {
 		return err
 	}

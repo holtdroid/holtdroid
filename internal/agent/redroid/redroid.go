@@ -125,6 +125,11 @@ case $c in */*) sqlite3 $db "insert into favorites (_id,title,intent,container,s
 am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null`
 }
 
+// WaitNetwork waits up to 15 s for Android's default network: the simulated
+// Wi-Fi joins and gets its lease several seconds after boot, and an app
+// started before that sees no network at all.
+const WaitNetwork = `for i in $(seq 60); do dumpsys connectivity 2>/dev/null | grep -q 'Active default network: [0-9]' && exit 0; sleep 0.25; done; exit 1`
+
 // WiFiProp is set by holtdroid-redroid once the image's simulated Wi-Fi is
 // up: two mac80211_hwsim radios, the access point and the mobile uplink in a
 // router namespace of their own (decision #105).

@@ -6578,6 +6578,12 @@ the home screen kept the stock icons. The boot animation
 - The home screen edit takes the first `launcher*.db` under Launcher3's
   `databases` that has a `favorites` table.
 - The agent polls `sys.boot_completed` every 500 ms instead of 2 s.
+- Before it starts the app the agent waits up to 15 s for Android's
+  default network (`dumpsys connectivity`: `Active default network`). The
+  simulated Wi-Fi (#105) joins about 4 s and gets its lease about 7 s after
+  boot; without the 10 s wait the app started first, saw no network and
+  hit Frida's synthetic-network fallback, which ART rejected ("expected
+  return value compatible with android.net.Network").
 - `redroid.dexopt` (default `skip`) sets `pm.dexopt.install`,
   `install-fast`, `install-bulk` and `install-bulk-secondary` before the
   first install, so the app and a picked WebView install without dex2oat
