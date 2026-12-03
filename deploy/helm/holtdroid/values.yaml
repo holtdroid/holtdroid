@@ -83,6 +83,7 @@ config:
   #   storage: { type: s3, s3: { endpoint: …, bucket: …, prefix: webview, … } }
   #   catalogs: [] # more catalogs, e.g. Google WebView builds in a prefix of their own
   #   defaultPackage: com.android.webview # the kind a launch starts on; com.google.android.webview for Google WebView
+  #   builtIn: true # false hides Built-in, the device's own WebView, from the launch dialog
   # Where parsed APK metadata and icons are kept, the api's storage when unset.
   # Set it when that storage is a cache volume, or every restart parses all APKs again.
   # cache:

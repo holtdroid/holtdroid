@@ -31,10 +31,12 @@ type WebViewConfig struct {
 	// DefaultPackage is the kind of WebView a launch starts on, when the
 	// catalog has builds of it.
 	DefaultPackage string
+	BuiltIn        bool
 }
 
 type WebViewCatalogView struct {
 	DefaultPackage string        `json:"defaultPackage" doc:"the kind of WebView a launch starts on, when the catalog has builds of it"`
+	BuiltIn        bool          `json:"builtIn" doc:"a launch may keep the device's built-in WebView; when false, a device that takes catalog builds starts on one"`
 	Items          []WebViewView `json:"items"`
 }
 
@@ -218,6 +220,12 @@ var apiLevels = map[string]int{"11": 30, "12": 31, "13": 33, "14": 34, "15": 35,
 // that can install it.
 func (s *Server) webviewFor(ctx context.Context, id, android string, candidates []string) (*contract.WebViewInstall, []string, error) {
 	if id == "" {
+		if s.cfg.WebView.BuiltIn || s.webviews == nil {
+			return nil, candidates, nil
+		}
+		if w, able, err := s.webviewFor(ctx, "stable", android, candidates); err == nil {
+			return w, able, nil
+		}
 		return nil, candidates, nil
 	}
 	_, _, b, err := s.webviews.get(ctx, id)

@@ -35,3 +35,9 @@ export function defaultWebView<T extends Build>(builds: T[], preferred?: string)
   const ofKind = builds.filter((b) => b.package === preferred)
   return newestStable(ofKind.length > 0 ? ofKind : builds)
 }
+
+export function onlyWebView<T extends Build>(builds: T[], builtIn: boolean) {
+  const packages = new Set(builds.map((b) => b.package))
+  if (builtIn || packages.size !== 1) return undefined
+  return kindLabel([...packages][0]!)
+}

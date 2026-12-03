@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { kindBlurb, newestStable, visibleBuilds, webviewKinds } from "@/lib/webview-kinds"
+import { kindBlurb, newestStable, onlyWebView, visibleBuilds, webviewKinds } from "@/lib/webview-kinds"
 
 const COLLAPSED = 4
 
@@ -29,16 +29,19 @@ export function WebViewChoice({
   selected,
   preferred,
   android,
+  builtIn = true,
   onSelect,
 }: {
   webviews: WebViewView[]
   selected: string
   preferred?: string
   android?: string
+  builtIn?: boolean
   onSelect: (id: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const kinds = webviewKinds(all, preferred)
+  const only = onlyWebView(all, builtIn)
   const kind = kinds.find((k) => k.package === all.find((w) => w.id === selected)?.package)
   const builds = kind?.builds ?? []
   const shown = expanded ? builds : visibleBuilds(builds, selected, COLLAPSED)
@@ -51,42 +54,46 @@ export function WebViewChoice({
   }
 
   return (
-    <Section title="WebView" hint="Installed over the system one before the app starts">
-      <ChoiceGroup label="Kind of WebView" className="grid-cols-2 sm:grid-cols-3">
-        <ChoiceCard selected={selected === ""} onSelect={() => onSelect("")}>
-          <span className="flex items-center gap-2">
-            <span className="bg-muted text-muted-foreground grid size-[26px] shrink-0 place-items-center rounded-lg border">
-              <PackageIcon className="size-3.5" />
-            </span>
-            <span className="font-medium">Built-in</span>
-          </span>
-          <span className="text-muted-foreground text-xs">
-            {android ? `As shipped with Android ${android}` : "As shipped with the device"}
-          </span>
-        </ChoiceCard>
-        {kinds.map((k) => (
-          <ChoiceCard key={k.package} selected={k.package === kind?.package} onSelect={() => pickKind(k.package)}>
-            <span className="flex min-w-0 items-center gap-2 pr-5">
-              <span
-                className={cn(
-                  "grid size-[26px] shrink-0 place-items-center rounded-lg",
-                  k.package === "com.google.android.webview"
-                    ? "bg-success-soft text-success"
-                    : "bg-info-soft text-info",
-                )}
-              >
-                <GlobeIcon className="size-3.5" />
+    <Section title={only ?? "WebView"} hint="Installed over the system one before the app starts">
+      {!only && (
+        <ChoiceGroup label="Kind of WebView" className="grid-cols-2 sm:grid-cols-3">
+          {builtIn && (
+            <ChoiceCard selected={selected === ""} onSelect={() => onSelect("")}>
+              <span className="flex items-center gap-2">
+                <span className="bg-muted text-muted-foreground grid size-[26px] shrink-0 place-items-center rounded-lg border">
+                  <PackageIcon className="size-3.5" />
+                </span>
+                <span className="font-medium">Built-in</span>
               </span>
-              <span className="truncate font-medium">{k.label}</span>
-            </span>
-            <span className="text-muted-foreground text-xs">
-              {[kindBlurb(k.package), `${k.builds.length} ${k.builds.length === 1 ? "version" : "versions"}`]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </ChoiceCard>
-        ))}
-      </ChoiceGroup>
+              <span className="text-muted-foreground text-xs">
+                {android ? `As shipped with Android ${android}` : "As shipped with the device"}
+              </span>
+            </ChoiceCard>
+          )}
+          {kinds.map((k) => (
+            <ChoiceCard key={k.package} selected={k.package === kind?.package} onSelect={() => pickKind(k.package)}>
+              <span className="flex min-w-0 items-center gap-2 pr-5">
+                <span
+                  className={cn(
+                    "grid size-[26px] shrink-0 place-items-center rounded-lg",
+                    k.package === "com.google.android.webview"
+                      ? "bg-success-soft text-success"
+                      : "bg-info-soft text-info",
+                  )}
+                >
+                  <GlobeIcon className="size-3.5" />
+                </span>
+                <span className="truncate font-medium">{k.label}</span>
+              </span>
+              <span className="text-muted-foreground text-xs">
+                {[kindBlurb(k.package), `${k.builds.length} ${k.builds.length === 1 ? "version" : "versions"}`]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </ChoiceCard>
+          ))}
+        </ChoiceGroup>
+      )}
       {kind && (
         <div className="bg-muted flex flex-col rounded-xl border p-1">
           <div role="radiogroup" aria-label={`${kind.label} version`} className="flex flex-col">

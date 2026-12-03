@@ -65,7 +65,7 @@ import {
 import { locationFlag, locationLabel } from "@/lib/location"
 import { cutoutName, screenName, shortlist } from "@/lib/screens"
 import { cn } from "@/lib/utils"
-import { kindLabel } from "@/lib/webview-kinds"
+import { kindLabel, onlyWebView } from "@/lib/webview-kinds"
 
 type Slot = ProviderView["capacity"]["slots"][number]
 
@@ -178,6 +178,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
     webviews,
     webview,
     webviewPackage,
+    builtIn,
     free,
     total,
   } = useLaunchTarget(
@@ -295,12 +296,14 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   if (provider && usable.length > 1) rows.push(["Runs on", kind?.title ?? provider.name])
   if (androidShown)
     rows.push(["Android", androidName(androidShown) ? `${androidShown} · ${androidName(androidShown)}` : androidShown])
+  const onlyKind = onlyWebView(webviews, builtIn)
   if (webviews.length > 0)
     rows.push([
-      "WebView",
+      onlyKind ?? "WebView",
       chosenWebViewView ? (
         <span key="webview" className="font-mono text-[12.5px]">
-          {kindLabel(chosenWebViewView.package).replace(" WebView", "")} {chosenWebViewView.version}
+          {onlyKind ? "" : `${kindLabel(chosenWebViewView.package).replace(" WebView", "")} `}
+          {chosenWebViewView.version}
         </span>
       ) : (
         "Built-in"
@@ -480,111 +483,103 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                   selected={webview}
                   preferred={webviewPackage}
                   android={androidShown}
+                  builtIn={builtIn}
                   onSelect={setChosenWebView}
                 />
               )}
 
-              {(locations.length > 0 || appData.data?.enabled) && (
-                <div
-                  className={cn(
-                    "grid gap-6",
-                    locations.length > 0 && appData.data?.enabled && "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]",
-                  )}
-                >
-                  {locations.length > 0 && (
-                    <Section title="VPN location" hint="Switchable during the session">
-                      <div role="radiogroup" aria-label="VPN location" className="flex flex-wrap gap-1.5">
-                        {locations.map((l) => (
-                          <Chip
-                            key={l.id}
-                            role="radio"
-                            aria-checked={l.id === location}
-                            selected={l.id === location}
-                            onSelect={() => setChosenLocation(l.id)}
-                          >
-                            <LocationCode location={l} selected={l.id === location} />
-                            {l.label}
-                            {l.id === defaultLocation && <span className="text-xs opacity-60">default</span>}
-                          </Chip>
-                        ))}
-                      </div>
-                    </Section>
-                  )}
+              {locations.length > 0 && (
+                <Section title="VPN location" hint="Switchable during the session">
+                  <div role="radiogroup" aria-label="VPN location" className="flex flex-wrap gap-1.5">
+                    {locations.map((l) => (
+                      <Chip
+                        key={l.id}
+                        role="radio"
+                        aria-checked={l.id === location}
+                        selected={l.id === location}
+                        onSelect={() => setChosenLocation(l.id)}
+                      >
+                        <LocationCode location={l} selected={l.id === location} />
+                        {l.label}
+                        {l.id === defaultLocation && <span className="text-xs opacity-60">default</span>}
+                      </Chip>
+                    ))}
+                  </div>
+                </Section>
+              )}
 
-                  {appData.data?.enabled && (
-                    <Section title="App data">
-                      <ChoiceGroup label="App data" className="grid-cols-2">
-                        <ChoiceCard selected={!snapshot} onSelect={() => setChosenData(FRESH)} className="px-3 py-2.5">
-                          <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
-                            <SparklesIcon className="size-3.5 shrink-0" />
-                            Fresh install
-                          </span>
-                          <span className="text-muted-foreground text-xs">Nothing saved</span>
-                        </ChoiceCard>
-                        {appData.items.map((d) => (
-                          <ChoiceCard
-                            key={d.id}
-                            selected={d.id === snapshot?.id}
-                            onSelect={() => setChosenData(d.id)}
-                            className="px-3 py-2.5"
-                          >
-                            <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
-                              <DatabaseIcon className="size-3.5 shrink-0" />
-                              <span className="truncate">Saved {formatRelative(d.createdAt)}</span>
-                            </span>
-                            <span className="text-muted-foreground truncate text-xs">
-                              {d.versionName || "unknown build"} · {formatBytes(d.size)}
-                            </span>
-                          </ChoiceCard>
-                        ))}
-                      </ChoiceGroup>
-                      {appData.items.length === 0 && (
-                        <p className="text-muted-foreground text-xs">
-                          Nothing saved for this app yet. Save it from a session, or when one ends.
-                        </p>
-                      )}
-                      {snapshot && appData.data.cache && (
-                        <div className="flex items-center gap-2">
-                          <Checkbox
-                            id="launch-cache"
-                            checked={withCache && snapshot.cache}
-                            disabled={!snapshot.cache}
-                            onCheckedChange={(v) => setWithCache(v === true)}
-                          />
-                          <Label htmlFor="launch-cache" className="font-normal">
-                            {snapshot.cache ? "Also restore the cache" : "This save has no cache"}
-                          </Label>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          id="launch-save-data"
-                          checked={saveData}
-                          onCheckedChange={(v) => {
-                            setSaveData(v === true)
-                            rememberSaveAppData(v === true)
-                          }}
-                        />
-                        <Label htmlFor="launch-save-data" className="font-normal">
-                          Save app data when the session ends
-                        </Label>
-                      </div>
-                    </Section>
+              {appData.data?.enabled && (
+                <Section title="App data">
+                  <ChoiceGroup label="App data" className="grid-cols-2">
+                    <ChoiceCard selected={!snapshot} onSelect={() => setChosenData(FRESH)} className="px-3 py-2.5">
+                      <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
+                        <SparklesIcon className="size-3.5 shrink-0" />
+                        Fresh install
+                      </span>
+                      <span className="text-muted-foreground text-xs">Nothing saved</span>
+                    </ChoiceCard>
+                    {appData.items.map((d) => (
+                      <ChoiceCard
+                        key={d.id}
+                        selected={d.id === snapshot?.id}
+                        onSelect={() => setChosenData(d.id)}
+                        className="px-3 py-2.5"
+                      >
+                        <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
+                          <DatabaseIcon className="size-3.5 shrink-0" />
+                          <span className="truncate">Saved {formatRelative(d.createdAt)}</span>
+                        </span>
+                        <span className="text-muted-foreground truncate text-xs">
+                          {d.versionName || "unknown build"} · {formatBytes(d.size)}
+                        </span>
+                      </ChoiceCard>
+                    ))}
+                  </ChoiceGroup>
+                  {appData.items.length === 0 && (
+                    <p className="text-muted-foreground text-xs">
+                      Nothing saved for this app yet. Save it from a session, or when one ends.
+                    </p>
                   )}
-
-                  {scriptsShown && (
-                    <Section title="Scripts" hint="Automation hooks, Frida, traffic & DNS rules applied for this app">
-                      <ScriptsChoice
-                        scripts={allScripts}
-                        picks={scriptPicks}
-                        onChange={(picks) => {
-                          setScriptPicks(picks)
-                          saveScriptPicks(artifact.app?.package, picks)
-                        }}
+                  {snapshot && appData.data.cache && (
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id="launch-cache"
+                        checked={withCache && snapshot.cache}
+                        disabled={!snapshot.cache}
+                        onCheckedChange={(v) => setWithCache(v === true)}
                       />
-                    </Section>
+                      <Label htmlFor="launch-cache" className="font-normal">
+                        {snapshot.cache ? "Also restore the cache" : "This save has no cache"}
+                      </Label>
+                    </div>
                   )}
-                </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="launch-save-data"
+                      checked={saveData}
+                      onCheckedChange={(v) => {
+                        setSaveData(v === true)
+                        rememberSaveAppData(v === true)
+                      }}
+                    />
+                    <Label htmlFor="launch-save-data" className="font-normal">
+                      Save app data when the session ends
+                    </Label>
+                  </div>
+                </Section>
+              )}
+
+              {scriptsShown && (
+                <Section title="Scripts" hint="Automation hooks, Frida, traffic & DNS rules applied for this app">
+                  <ScriptsChoice
+                    scripts={allScripts}
+                    picks={scriptPicks}
+                    onChange={(picks) => {
+                      setScriptPicks(picks)
+                      saveScriptPicks(artifact.app?.package, picks)
+                    }}
+                  />
+                </Section>
               )}
 
               {newerData && (

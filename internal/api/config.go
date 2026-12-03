@@ -217,6 +217,7 @@ func DefaultConfig() Config {
 		Routing:   RoutingConfig{URL: "https://valhalla1.openstreetmap.de"},
 		WebDriver: defaultWebDriverConfig(),
 		Scripts:   ScriptsConfig{Enabled: true},
+		WebView:   WebViewConfig{BuiltIn: true},
 		MCP:       MCPConfig{Enabled: true, AllowEval: true, AllowFrida: true, AllowADB: true, MaxOutputBytes: 24 << 10},
 		GeoIP: geoip.Config{
 			Country: "/usr/share/holtdroid/geoip/dbip-country-lite.mmdb",

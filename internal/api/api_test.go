@@ -885,8 +885,8 @@ func TestWebViewCatalog(t *testing.T) {
 	rec := h.do(http.MethodGet, "/api/v1/webviews", "otter", "", nil)
 	catalog := decode[WebViewCatalogView](t, rec)
 	list := catalog.Items
-	if catalog.DefaultPackage != chromiumWebView {
-		t.Fatalf("defaultPackage %q", catalog.DefaultPackage)
+	if catalog.DefaultPackage != chromiumWebView || !catalog.BuiltIn {
+		t.Fatalf("defaultPackage %q builtIn %v", catalog.DefaultPackage, catalog.BuiltIn)
 	}
 	if rec.Code != http.StatusOK || len(list) != 5 || len(list[0].ABIs) != 0 || list[0].Milestone != 158 || list[0].Version != "158.0.8123.0" ||
 		!slices.Equal(list[0].Channels, []string{"dev", "canary"}) || list[0].MinSDK != 34 || list[1].MinSDK != 29 || list[1].Title != "Chromium 157" ||
@@ -971,6 +971,30 @@ func TestWebViewCatalog(t *testing.T) {
 	rec = plain.do(http.MethodPost, "/api/v1/sessions", "otter", "", map[string]string{"source": "local", "artifactId": encodeID("hello.apk"), "webview": id})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("no catalog, a build asked for: %d %s", rec.Code, rec.Body.String())
+	}
+	if !decode[WebViewCatalogView](t, plain.do(http.MethodGet, "/api/v1/webviews", "otter", "", nil)).BuiltIn {
+		t.Fatal("no catalog leaves only the built-in WebView")
+	}
+
+	strict := newHarnessWith(t, 2, func(c *Config) {
+		c.WebView.Storage = storage.Config{Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: dir}}
+		c.WebView.Catalogs = []storage.Config{{Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: google}}}
+		c.WebView.BuiltIn = false
+	})
+	strict.srv.providers["phones"] = noWebView{fake.New(fake.Config{Slots: 1, StepDelay: time.Hour, PublicURL: "http://agents"})}
+	strict.srv.provOrder = append([]string{"phones"}, strict.srv.provOrder...)
+	if decode[WebViewCatalogView](t, strict.do(http.MethodGet, "/api/v1/webviews", "otter", "", nil)).BuiltIn {
+		t.Fatal("builtIn: false is not reported")
+	}
+	strictLaunch := func(body map[string]string) *httptest.ResponseRecorder {
+		body["source"], body["artifactId"] = "local", encodeID("hello.apk")
+		return strict.do(http.MethodPost, "/api/v1/sessions", "otter", "", body)
+	}
+	if rec := strictLaunch(map[string]string{"provider": "fake", "android": "15"}); rec.Code != http.StatusCreated || decode[SessionView](t, rec).WebView == "" {
+		t.Fatalf("no built-in: a launch without a build gets one: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := strictLaunch(map[string]string{"provider": "phones"}); rec.Code != http.StatusCreated || decode[SessionView](t, rec).WebView != "" {
+		t.Fatalf("no built-in: a provider that takes no builds keeps its own: %d %s", rec.Code, rec.Body.String())
 	}
 }
 

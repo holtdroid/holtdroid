@@ -34,6 +34,13 @@ nothing. When that kind has no build for the chosen Android version, it takes
 the other kinds. Quick launch uses the version you last launched with, or the
 same default. Built-in is never remembered: picking it applies to that launch only.
 
+`webview.builtIn: false` takes **Built-in** out of the dialog, so every
+virtual device starts on a catalog build: the default one, unless you pick
+another. A launch through the API or MCP without `webview` gets the newest
+Stable build that installs there; a provider that takes no builds, like
+physical phones, keeps its own. When a single kind of WebView is left, the
+dialog shows no cards, only that kind's name over its versions.
+
 Only builds that work on the chosen Android version are shown. Chromium 149
 and later need Android 14 or 15. On Android 11, 12 and 13 they abort as
 soon as an app creates a WebView, so there the newest choice is Chromium

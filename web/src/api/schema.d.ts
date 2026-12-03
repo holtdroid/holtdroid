@@ -4308,6 +4308,8 @@ export interface components {
             webview?: string;
         };
         WebViewCatalogView: {
+            /** @description a launch may keep the device's built-in WebView; when false, a device that takes catalog builds starts on one */
+            builtIn: boolean;
             /** @description the kind of WebView a launch starts on, when the catalog has builds of it */
             defaultPackage: string;
             items: components["schemas"]["WebViewView"][];

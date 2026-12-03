@@ -6401,6 +6401,7 @@ kernel.
 **Context.** Users want to run Holtdroid with Docker Compose on ARM64 Linux
 servers (Graviton, Ampere, Raspberry Pi 5) and Apple Silicon Macs without
 x86 emulation. Live checks on Apple Silicon showed three constraints:
+
 1. OrbStack (`7.2.12-orbstack` aarch64) and Docker Desktop ship Linux kernels
    without `CONFIG_ANDROID_BINDERFS`, whereas a Lima Ubuntu VM with
    `linux-modules-extra` provides both `binder_linux` and `mac80211_hwsim`.
@@ -6415,6 +6416,7 @@ x86 emulation. Live checks on Apple Silicon showed three constraints:
    `/dev/loop0`.
 
 **Decision.**
+
 - Publish multi-arch `linux/amd64,linux/arm64` images for `holtdroid`,
   `holtdroid-session` (native `linux-arm64` Frida devkit + `android-arm64`
   `frida-server` + distro `adb` package on arm64 since Google platform-tools
@@ -6448,6 +6450,7 @@ separate sites under `holtdroid.github.io` split search-engine authority and
 left the portal's embedded docs links pointing at `github.io`.
 
 **Decision.**
+
 - Move the canonical documentation domain from `https://holtdroid.github.io/`
   to `https://holtdroid.dev/` (Cloudflare DNS pointing at GitHub Pages on
   `holtdroid/holtdroid.github.io` with `CNAME: holtdroid.dev`, which keeps
@@ -6486,6 +6489,7 @@ requiring Frida, plus full MCP tools so AI agents can author and debug scripts
 inside live sessions.
 
 **Decision.**
+
 - Add unique `slug` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`, auto-derived from `name` if
   omitted, enforced unique with `409 Conflict`) and optional `apps: string[]`
   package bindings (empty = available to all apps) across the script library,
@@ -6641,3 +6645,17 @@ page). Running sessions are one click away on the Apps page, as they
 already are in the dock. The guides' home scene, the limits, quick launch,
 upload and launch scenarios and the docs that described rows and the
 Devices card changed with it.
+
+## 215. `webview.builtIn: false` picks a catalog build on the server too
+
+**Context.** A deployment may want every session on a WebView it controls,
+without the image's own one in the launch dialog.
+
+**Decision.** `webview.builtIn` (default `true`) is reported as `builtIn` by
+`GET /api/v1/webviews`; the launch dialog then hides the Built-in card and
+never preselects it. Since API and MCP launches may omit `webview`, the api
+resolves an empty choice to the `stable` alias (the default kind first) when
+the option is off. When nothing installs there (a provider without the
+webview capability, no matching build), the launch keeps the built-in WebView
+instead of failing, and an empty catalog reports `builtIn: true`. When one
+kind is left, the dialog drops the cards and titles the section with its name.

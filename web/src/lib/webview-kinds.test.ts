@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { defaultWebView, kindBlurb, kindLabel, newestStable, visibleBuilds, webviewKinds } from "@/lib/webview-kinds"
+import {
+  defaultWebView,
+  kindBlurb,
+  kindLabel,
+  newestStable,
+  onlyWebView,
+  visibleBuilds,
+  webviewKinds,
+} from "@/lib/webview-kinds"
 
 const chrome = "com.google.android.webview"
 const chromium = "com.android.webview"
@@ -59,5 +67,27 @@ describe("visibleBuilds", () => {
   test("describes the kinds", () => {
     expect(kindBlurb(chrome)).toBe("With H.264 and AAC")
     expect(kindBlurb("x")).toBe("")
+  })
+})
+
+describe("onlyWebView", () => {
+  test("names the one kind left when the built-in WebView is off", () => {
+    expect(
+      onlyWebView(
+        builds.filter((b) => b.package === chromium),
+        false,
+      ),
+    ).toBe("Chromium WebView")
+  })
+
+  test("offers a choice with the built-in WebView or more than one kind", () => {
+    expect(
+      onlyWebView(
+        builds.filter((b) => b.package === chromium),
+        true,
+      ),
+    ).toBeUndefined()
+    expect(onlyWebView(builds, false)).toBeUndefined()
+    expect(onlyWebView([], false)).toBeUndefined()
   })
 })

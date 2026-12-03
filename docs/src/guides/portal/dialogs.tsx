@@ -246,55 +246,50 @@ function LaunchOptions({ s }: { s: PortalState }) {
       <div data-g="webview">
         <WebViewChoice webviews={webviews} selected={webview} android={s.android} onSelect={noop} />
       </div>
-      <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-5">
-        <Section title="VPN location" hint="Switchable during the session">
-          <div data-g="launch-locations" className="flex flex-wrap gap-1.5">
-            {locations.map((l) => (
-              <span key={l.id} data-g={`launch-location-${l.id}`}>
-                <Chip selected={l.id === s.location} onSelect={noop}>
-                  <span
-                    className={cn(
-                      "font-mono text-[11px]",
-                      l.id === s.location ? "opacity-70" : "text-muted-foreground",
-                    )}
-                  >
-                    {l.id.toUpperCase()}
-                  </span>
-                  {l.label}
-                </Chip>
+      <Section title="VPN location" hint="Switchable during the session">
+        <div data-g="launch-locations" className="flex flex-wrap gap-1.5">
+          {locations.map((l) => (
+            <span key={l.id} data-g={`launch-location-${l.id}`}>
+              <Chip selected={l.id === s.location} onSelect={noop}>
+                <span
+                  className={cn("font-mono text-[11px]", l.id === s.location ? "opacity-70" : "text-muted-foreground")}
+                >
+                  {l.id.toUpperCase()}
+                </span>
+                {l.label}
+              </Chip>
+            </span>
+          ))}
+        </div>
+      </Section>
+      <Section title="App data">
+        <ChoiceGroup label="App data" className="grid-cols-2">
+          <div data-g="data-fresh" className="grid">
+            <ChoiceCard selected={s.appData === "fresh"} onSelect={noop} className="px-3 py-2.5">
+              <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
+                <SparklesIcon className="size-3.5" />
+                Fresh install
               </span>
-            ))}
+              <span className="text-muted-foreground text-xs">Nothing saved</span>
+            </ChoiceCard>
           </div>
-        </Section>
-        <Section title="App data">
-          <ChoiceGroup label="App data" className="grid-cols-2">
-            <div data-g="data-fresh" className="grid">
-              <ChoiceCard selected={s.appData === "fresh"} onSelect={noop} className="px-3 py-2.5">
-                <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
-                  <SparklesIcon className="size-3.5" />
-                  Fresh install
-                </span>
-                <span className="text-muted-foreground text-xs">Nothing saved</span>
-              </ChoiceCard>
-            </div>
-            <div data-g="data-saved" className="grid">
-              <ChoiceCard selected={s.appData === "saved"} onSelect={noop} className="px-3 py-2.5">
-                <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
-                  <DatabaseIcon className="size-3.5" />
-                  Saved 2 hours ago
-                </span>
-                <span className="text-muted-foreground truncate text-xs">2.4.0 · 18.2 MB</span>
-              </ChoiceCard>
-            </div>
-          </ChoiceGroup>
-          {s.appData === "saved" && (
-            <div data-g="data-cache" className="flex items-center gap-2">
-              <Checkbox checked={s.cache} />
-              <Label className="font-normal">Also restore the cache</Label>
-            </div>
-          )}
-        </Section>
-      </div>
+          <div data-g="data-saved" className="grid">
+            <ChoiceCard selected={s.appData === "saved"} onSelect={noop} className="px-3 py-2.5">
+              <span className="flex items-center gap-1.5 pr-5 text-[13px] font-medium">
+                <DatabaseIcon className="size-3.5" />
+                Saved 2 hours ago
+              </span>
+              <span className="text-muted-foreground truncate text-xs">2.4.0 · 18.2 MB</span>
+            </ChoiceCard>
+          </div>
+        </ChoiceGroup>
+        {s.appData === "saved" && (
+          <div data-g="data-cache" className="flex items-center gap-2">
+            <Checkbox checked={s.cache} />
+            <Label className="font-normal">Also restore the cache</Label>
+          </div>
+        )}
+      </Section>
     </>
   )
 }

@@ -86,8 +86,11 @@ export function useLaunchTarget(
     pool.some((p) => p.capabilities.kind !== "physical" && takes(p, w, slot?.capabilities?.abis)),
   )
   const webviewPackage = catalog.data?.defaultPackage
-  const initialWebView = defaultWebView(defaults, webviewPackage)
-  const known = (id: string | null): id is string => id === "" || (id !== null && webviews.some((w) => w.id === id))
+  const builtIn = catalog.data?.builtIn !== false || webviews.length === 0
+  const initialWebView =
+    defaultWebView(defaults, webviewPackage) ?? (builtIn ? undefined : defaultWebView(webviews, webviewPackage))
+  const known = (id: string | null): id is string =>
+    (id === "" && builtIn) || (id !== null && webviews.some((w) => w.id === id))
   const remembered = restore ? lastWebView(provider?.name ?? "") : null
   const webview = known(chosenWebView) ? chosenWebView : known(remembered) ? remembered : (initialWebView?.id ?? "")
 
@@ -109,6 +112,7 @@ export function useLaunchTarget(
     webviews,
     webview,
     webviewPackage,
+    builtIn,
     free: slot ? Number(slot.state === "free") : candidates.reduce((n, p) => n + freeSlots(p), 0),
     total: slot ? 1 : candidates.reduce((n, p) => n + p.capacity.slots.length, 0),
   }
