@@ -4,7 +4,8 @@ import { useRecordings } from "@/api/queries"
 import { RecordingState } from "@/components/recording/recording-state"
 import { recordingName } from "@/components/recording/rename-button"
 import { useNow } from "@/hooks/use-now"
-import { formatDuration, formatRelative } from "@/lib/format"
+import { formatRelative } from "@/lib/format"
+import { clock } from "@/lib/recording/timeline"
 
 const SHOWN = 10
 
@@ -41,8 +42,8 @@ export function RecentRecordings() {
                   <img src={r.thumbnailUrl} alt="" className="absolute inset-0 size-full object-cover" loading="lazy" />
                 )}
                 {r.duration > 0 && (
-                  <span className="absolute right-0.5 bottom-0.5 rounded-[3px] bg-black/60 px-[3px] font-mono text-[9px] leading-[13px] text-white">
-                    {formatDuration(r.duration)}
+                  <span className="absolute right-0.5 bottom-0.5 rounded-[3px] bg-black/60 px-[3px] font-mono text-[9px] leading-[13px] whitespace-nowrap text-white tabular-nums">
+                    {clock(r.duration)}
                   </span>
                 )}
               </span>

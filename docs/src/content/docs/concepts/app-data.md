@@ -42,8 +42,7 @@ Quick launch (**Launch** on an app tile, the ⚡ button next to a build) shows a
 - **With app data and cache**: the same, with its cache.
 
 A plain click launches the way you picked last time, remembered in your
-browser. Until you pick, it uses your newest save, or a fresh install when
-there is none.
+browser. Until you pick, it installs the app fresh.
 
 ## Managing saves
 

@@ -86,7 +86,7 @@ const quickModeKey = "holtdroid:quick-launch"
 
 export function quickLaunchMode(): QuickLaunchMode {
   const v = read(quickModeKey)
-  return v === "fresh" || v === "cache" ? v : "data"
+  return v === "data" || v === "cache" ? v : "fresh"
 }
 
 export const rememberQuickLaunchMode = (mode: QuickLaunchMode) => write(quickModeKey, mode)

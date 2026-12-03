@@ -1110,8 +1110,7 @@ modified.
   install" (the default) or one of the app's saves, and a cache checkbox
   when the server keeps caches and the save has one. The quick launch
   button opens a menu on hover (fresh, data, data and cache); a plain click
-  uses the last choice from `localStorage` (default: data, the newest save,
-  fresh when there is none).
+  uses the last choice from `localStorage` (default: fresh, see #216).
 - Off by default (`appData.enabled: false`).
 
 **Consequences.** Data the app encrypted with Android Keystore keys doesn't
@@ -6659,3 +6658,14 @@ the option is off. When nothing installs there (a provider without the
 webview capability, no matching build), the launch keeps the built-in WebView
 instead of failing, and an empty catalog reports `builtIn: true`. When one
 kind is left, the dialog drops the cards and titles the section with its name.
+
+## 216. Quick launch starts a fresh install until you pick otherwise
+
+**Context.** Decision #49 made a plain quick launch default to the newest
+save. The choice lives in `localStorage`, so it is lost with a new browser or
+a new hostname, and people who had picked a fresh install got their saved
+data back without noticing.
+
+**Decision.** Until a mode is picked in the quick launch menu, a plain click
+installs the app fresh, like the launch dialog's default. Supersedes the
+quick launch default in #49.
