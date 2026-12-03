@@ -1,22 +1,20 @@
-/** @param {string} label @param {string} ru @param {string} uk @param {string} directory */
-const guides = (label, ru, uk, directory) => ({
+/** @param {string} label @param {string} directory */
+const guides = (label, directory) => ({
   label,
-  translations: { ru, uk },
   collapsed: true,
   items: [{ autogenerate: { directory: `guides/${directory}` } }],
 })
 
-/** @param {string} label @param {string} directory @param {Record<string, string>} [translations] */
-const section = (label, directory, translations) => ({
+/** @param {string} label @param {string} directory */
+const section = (label, directory) => ({
   label,
-  translations,
   collapsed: true,
   items: [{ autogenerate: { directory } }],
 })
 
 export const topics = [
   {
-    label: { en: "Documentation", ru: "Документация", uk: "Документація" },
+    label: "Documentation",
     link: "/start/introduction/",
     icon: "open-book",
     groupIcons: [
@@ -32,9 +30,9 @@ export const topics = [
     ],
     items: [
       section("Start here", "start"),
-      section("Compare", "compare", { ru: "Сравнение", uk: "Порівняння" }),
+      section("Compare", "compare"),
       section("Concepts", "concepts"),
-      section("Session tools", "session-tools", { ru: "Инструменты сессии", uk: "Інструменти сесії" }),
+      section("Session tools", "session-tools"),
       section("Configuration", "configuration"),
       section("APK sources", "sources"),
       section("Tools", "tools"),
@@ -43,25 +41,24 @@ export const topics = [
     ],
   },
   {
-    label: { en: "Guides", ru: "Гайды", uk: "Посібники" },
+    label: "Guides",
     link: "/guides/first-steps/launch-app/",
     icon: "approve-check-circle",
     groupIcons: ["rocket", "chrome", "signal", "mobile-android", "pencil", "notes", "code-branch"],
     items: [
-      guides("First steps", "Первые шаги", "Перші кроки", "first-steps"),
-      guides("Debugging web content", "Отладка веба", "Налагодження вебу", "web"),
-      guides("Real-world conditions", "Условия реального мира", "Реальні умови", "conditions"),
-      guides("Working with the app", "Работа с приложением", "Робота із застосунком", "app"),
-      guides("Design", "Дизайн", "Дизайн", "design"),
-      guides("Recordings and bug reports", "Записи и баг-репорты", "Записи та баг-репорти", "recordings"),
-      guides("For developers", "Для разработчиков", "Для розробників", "developers"),
+      guides("First steps", "first-steps"),
+      guides("Debugging web content", "web"),
+      guides("Real-world conditions", "conditions"),
+      guides("Working with the app", "app"),
+      guides("Design", "design"),
+      guides("Recordings and bug reports", "recordings"),
+      guides("For developers", "developers"),
     ],
   },
 ]
 
-/** @param {string} link @param {string} [locale] */
-export const localized = (link, locale) =>
-  `${import.meta.env.BASE_URL.replace(/\/$/, "")}${locale ? `/${locale}` : ""}${link}`
+/** @param {string} link */
+export const localized = (link) => `${import.meta.env.BASE_URL.replace(/\/$/, "")}${link}`
 
 /** @type {{ label: string, href: string, icon: "github" | "puzzle" }[]} */
 export const externalLinks = [

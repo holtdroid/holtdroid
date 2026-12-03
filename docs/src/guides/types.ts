@@ -1,7 +1,3 @@
-export type Lang = "en" | "ru" | "uk"
-
-export type Text = Record<Lang, string>
-
 export type Page = "home" | "session" | "recordings" | "recording" | "computers" | "mcp" | "tests"
 
 export type Dialog = "none" | "launch" | "upload" | "network"
@@ -142,7 +138,7 @@ export type PortalState = {
 export type TextKey = { [K in keyof PortalState]: string extends PortalState[K] ? K : never }[keyof PortalState]
 
 export type Step = {
-  text: Text
+  text: string
   target?: string
   action?: "click" | "hover" | "type" | "look"
   set?: Partial<PortalState>

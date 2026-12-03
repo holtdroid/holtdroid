@@ -5,17 +5,16 @@ interface Props {
   id: string
 }
 
-let lang: string | undefined
+let inPage = false
 try {
-  const locale = Astro.locals.starlightRoute.locale
-  lang = locale === "ru" || locale === "uk" ? locale : "en"
+  inPage = !!Astro.locals.starlightRoute
 } catch {}
 ---
 
 {
-  lang && (
+  inPage && (
     <div class="hd-guide">
-      <GuidePlayer client:only="react" guide={Astro.props.id} lang={lang} />
+      <GuidePlayer client:only="react" guide={Astro.props.id} />
     </div>
   )
 }

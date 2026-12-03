@@ -2,7 +2,6 @@
 import logo from "../../assets/logo.svg"
 import { localized as url } from "../../topics.mjs"
 
-const guide = "/guides/first-steps/launch-app/"
 const links = [
   ["Compare", url("/start/alternatives/")],
   ["Chromium APKs", url("/chromium-builds/")],
@@ -18,10 +17,5 @@ const links = [
   <span class="l-grow"></span>
   <nav class="l-footer-links" aria-label="Project">
     {links.map(([label, href]) => <a href={href}>{label}</a>)}
-  </nav>
-  <nav class="l-footer-links" aria-label="Guides in your language">
-    <a href={url(guide)} hreflang="en">English</a>
-    <a href={url(guide, "ru")} hreflang="ru">Русский</a>
-    <a href={url(guide, "uk")} hreflang="uk">Українська</a>
   </nav>
 </footer>

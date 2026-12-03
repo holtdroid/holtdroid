@@ -1,5 +1,4 @@
 ---
-import LanguageSelect from "@astrojs/starlight/components/LanguageSelect.astro"
 import logo from "../../assets/logo.svg"
 import { localized } from "../../topics.mjs"
 import ThemeSync from "../ThemeSync.astro"
@@ -7,49 +6,22 @@ import DockIcon from "./DockIcon.astro"
 
 interface Props {
   active?: "home" | "docs" | "guides" | undefined
-  locale?: string | undefined
   sheet?: boolean
-  languages?: boolean
 }
 
-const { active, locale, sheet = false, languages = false } = Astro.props
-const lang = locale === "ru" || locale === "uk" ? locale : "en"
+const { active, sheet = false } = Astro.props
 
 const strings = {
-  en: {
-    nav: "Documentation",
-    home: "Home",
-    docs: "Docs",
-    guides: "Guides",
-    repos: "Repos",
-    search: "Search docs",
-    pages: "Pages",
-    theme: "Switch theme",
-    portal: "Open the portal",
-  },
-  ru: {
-    nav: "Документация",
-    home: "Главная",
-    docs: "Документация",
-    guides: "Гайды",
-    repos: "Репозитории",
-    search: "Поиск",
-    pages: "Страницы",
-    theme: "Сменить тему",
-    portal: "Открыть портал",
-  },
-  uk: {
-    nav: "Документація",
-    home: "Головна",
-    docs: "Документація",
-    guides: "Посібники",
-    repos: "Репозиторії",
-    search: "Пошук",
-    pages: "Сторінки",
-    theme: "Змінити тему",
-    portal: "Відкрити портал",
-  },
-}[lang]
+  nav: "Documentation",
+  home: "Home",
+  docs: "Docs",
+  guides: "Guides",
+  repos: "Repos",
+  search: "Search docs",
+  pages: "Pages",
+  theme: "Switch theme",
+  portal: "Open the portal",
+}
 
 const items = [
   { id: "home", label: strings.home, icon: "home", href: localized("/") },
@@ -58,7 +30,7 @@ const items = [
     id: "guides",
     label: strings.guides,
     icon: "guide",
-    href: localized("/guides/first-steps/launch-app/", lang === "en" ? undefined : lang),
+    href: localized("/guides/first-steps/launch-app/"),
   },
   { id: "repos", label: strings.repos, icon: "puzzle", href: localized("/#repositories"), wide: true },
 ] as const
@@ -104,13 +76,6 @@ const items = [
       )
     }
     <span class="hd-dsep hd-dock-tools"></span>
-    {
-      languages && (
-        <div class="hd-dock-lang hd-dock-tools">
-          <LanguageSelect />
-        </div>
-      )
-    }
     <button class="hd-dk hd-dk-icon hd-dock-tools hd-theme" type="button" data-hd-theme aria-label={strings.theme}>
       <DockIcon name="sun" class="hd-theme-dark" />
       <DockIcon name="moon" class="hd-theme-light" />

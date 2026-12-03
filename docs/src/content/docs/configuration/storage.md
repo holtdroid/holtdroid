@@ -84,7 +84,7 @@ parser version match, otherwise the APK is parsed again.
 One prefix per artifact revision, named after a hash of source, file and
 revision — a replaced file gets a fresh entry:
 
-```
+```text
 <hash>/app.apk      # may be missing after eviction; downloaded again on launch
 <hash>/icon.png     # when the launcher icon could be rendered
 <hash>/meta.json    # written last; marks the entry complete

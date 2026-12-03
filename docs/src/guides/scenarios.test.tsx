@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 
@@ -19,29 +19,22 @@ const { guideIds, loadScenario } = await import("./scenarios")
 const { apply, stateAt } = await import("./state")
 
 const docs = join(import.meta.dir, "../content/docs")
-const langs = ["en", "ru", "uk"] as const
 
 function pages(id: string) {
-  const found: string[] = []
-  for (const prefix of ["", "ru/", "uk/"]) {
-    const dir = join(docs, `${prefix}guides`)
-    for (const section of ["first-steps", "web", "conditions", "app", "design", "recordings", "developers"]) {
-      const file = join(dir, section, `${id}.mdx`)
-      if (existsSync(file)) found.push(file)
-    }
-  }
-  return found
+  const dir = join(docs, "guides")
+  return readdirSync(dir)
+    .map((section) => join(dir, section, `${id}.mdx`))
+    .filter((file) => existsSync(file))
 }
 
 describe.each(guideIds)("%s", (id) => {
-  test("every step is written in every language", async () => {
+  test("every step has text", async () => {
     const sc = await loadScenario(id)
     expect(sc.steps.length).toBeGreaterThan(0)
-    for (const step of sc.steps)
-      for (const lang of langs) {
-        expect(step.text[lang].trim()).not.toBe("")
-        expect(step.text[lang]).not.toContain("TODO")
-      }
+    for (const step of sc.steps) {
+      expect(step.text.trim()).not.toBe("")
+      expect(step.text).not.toContain("TODO")
+    }
   })
 
   test("every step points at something on the screen", async () => {
@@ -56,9 +49,9 @@ describe.each(guideIds)("%s", (id) => {
     }
   })
 
-  test("has a page in English, Russian and Ukrainian", () => {
+  test("has one page", () => {
     const files = pages(id)
-    expect(files.length).toBe(3)
+    expect(files.length).toBe(1)
     for (const file of files) expect(readFileSync(file, "utf8")).toContain(`<Guide id="${id}" />`)
   })
 })

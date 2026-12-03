@@ -5,12 +5,11 @@ import DockIcon from "../dock/DockIcon.astro"
 
 type IconName = Parameters<typeof Icon>[0]["name"]
 
-const { entry, sidebar, locale } = Astro.locals.starlightRoute
+const { entry, sidebar } = Astro.locals.starlightRoute
 const { title, description } = entry.data
 const current = Astro.locals.starlightSidebarTopics?.topics ?? []
 const active = current.findIndex((t) => t.isCurrent)
-const lang = locale === "ru" || locale === "uk" ? locale : "en"
-const root = active === 1 ? { en: "Guides", ru: "Гайды", uk: "Посібники" }[lang] : active === 0 ? "Docs" : undefined
+const root = active === 1 ? "Guides" : active === 0 ? "Docs" : undefined
 
 type SidebarEntry = (typeof sidebar)[number]
 

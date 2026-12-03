@@ -20,8 +20,7 @@ apply to humans and coding agents alike.
   [`good first issue`](https://github.com/holtdroid/holtdroid/labels/good%20first%20issue)
   and [`help wanted`](https://github.com/holtdroid/holtdroid/labels/help%20wanted)
   are ready to pick up. The docs at [holtdroid.dev](https://holtdroid.dev/)
-  live in `docs/` in English, Russian and Ukrainian; fixes to any of them
-  are welcome.
+  live in `docs/`; fixes are welcome.
 - **Security issues** never go into a public issue: see
   [`SECURITY.md`](SECURITY.md).
 

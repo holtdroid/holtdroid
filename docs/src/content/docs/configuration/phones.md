@@ -222,7 +222,7 @@ With `vpn.locations` set, a phone reaches the internet only through the
 provider's host, over the same USB cable as ADB, and leaves where the
 session's location says, as an emulator does:
 
-```
+```text
 app ─▶ Holtdroid Tunnel (VpnService) ─▶ 127.0.0.1:29180 on the phone
         ─ adb reverse ─▶ sing-box of the session on the host ─▶ location
 ```

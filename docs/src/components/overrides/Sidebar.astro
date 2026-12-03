@@ -1,34 +1,15 @@
 ---
-import LanguageSelect from "@astrojs/starlight/components/LanguageSelect.astro"
 import SidebarPersister from "@astrojs/starlight/components/SidebarPersister.astro"
 import { localized, topics } from "../../topics.mjs"
 import DockIcon from "../dock/DockIcon.astro"
 import SidebarList from "./SidebarList.astro"
 
-const { id, locale, sidebar } = Astro.locals.starlightRoute
+const { sidebar } = Astro.locals.starlightRoute
 const current = Astro.locals.starlightSidebarTopics?.topics ?? []
 const active = current.findIndex((t) => t.isCurrent)
 const topic = active >= 0 ? topics[active] : undefined
-const lang = locale === "ru" || locale === "uk" ? locale : "en"
-const translated = /^(?:(?:uk|ru)\/)?guides\//.test(id)
 
-const strings = {
-  en: { tabs: ["Docs", "Guides"], filter: "Filter pages", home: "Home", theme: "Switch theme", topics: "Sections" },
-  ru: {
-    tabs: ["Документация", "Гайды"],
-    filter: "Фильтр страниц",
-    home: "Главная",
-    theme: "Сменить тему",
-    topics: "Разделы",
-  },
-  uk: {
-    tabs: ["Документація", "Посібники"],
-    filter: "Фільтр сторінок",
-    home: "Головна",
-    theme: "Змінити тему",
-    topics: "Розділи",
-  },
-}[lang]
+const strings = { tabs: ["Docs", "Guides"], filter: "Filter pages", home: "Home", theme: "Switch theme", topics: "Sections" }
 const tabIcons = ["book", "guide"] as const
 ---
 
@@ -41,11 +22,11 @@ const tabIcons = ["book", "guide"] as const
     {
       topics.map((t, i) => (
         <a
-          href={localized(t.link, t.link.startsWith("/guides/") ? locale : undefined)}
+          href={localized(t.link)}
           aria-current={current[i]?.isCurrent ? "page" : undefined}
         >
           <DockIcon name={tabIcons[i] ?? "book"} />
-          {strings.tabs[i] ?? current[i]?.label ?? t.label.en}
+          {strings.tabs[i] ?? current[i]?.label ?? t.label}
         </a>
       ))
     }
@@ -65,7 +46,6 @@ const tabIcons = ["book", "guide"] as const
 </SidebarPersister>
 
 <div class="hd-sheet-foot md:sl-hidden">
-  {translated && <LanguageSelect />}
   <button class="hd-btn" type="button" data-hd-theme>
     <DockIcon name="sun" class="hd-theme-dark" />
     <DockIcon name="moon" class="hd-theme-light" />

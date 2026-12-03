@@ -6,7 +6,7 @@ import { Portal } from "./portal"
 import { loadScenario } from "./scenarios"
 import { clip, reveal, type Rect } from "./scroll"
 import { stateAt, type Phase } from "./state"
-import type { Lang, Scenario, Step } from "./types"
+import type { Scenario, Step } from "./types"
 
 const WIDTH = 1180
 const HEIGHT = 720
@@ -15,42 +15,16 @@ const VEIL = "0 0 0 9999px rgb(0 0 0 / 0.3)"
 const CLEAR = "0 0 0 9999px rgb(0 0 0 / 0)"
 
 const ui = {
-  en: {
-    play: "Play",
-    pause: "Pause",
-    back: "Previous step",
-    next: "Next step",
-    restart: "Start over",
-    step: "Step",
-    of: "of",
-    tap: "Click the picture for the next step",
-    steps: "Steps",
-    speed: "Playback speed",
-  },
-  ru: {
-    play: "Воспроизвести",
-    pause: "Пауза",
-    back: "Предыдущий шаг",
-    next: "Следующий шаг",
-    restart: "Сначала",
-    step: "Шаг",
-    of: "из",
-    tap: "Нажмите на картинку, чтобы перейти дальше",
-    steps: "Шаги",
-    speed: "Скорость воспроизведения",
-  },
-  uk: {
-    play: "Відтворити",
-    pause: "Пауза",
-    back: "Попередній крок",
-    next: "Наступний крок",
-    restart: "Спочатку",
-    step: "Крок",
-    of: "з",
-    tap: "Натисніть на картинку, щоб перейти далі",
-    steps: "Кроки",
-    speed: "Швидкість відтворення",
-  },
+  play: "Play",
+  pause: "Pause",
+  back: "Previous step",
+  next: "Next step",
+  restart: "Start over",
+  step: "Step",
+  of: "of",
+  tap: "Click the picture for the next step",
+  steps: "Steps",
+  speed: "Playback speed",
 }
 
 type Play = { index: number; phase: Phase; typed: number; auto: boolean; started: boolean }
@@ -77,8 +51,8 @@ function reduce(p: Play, a: Action): Play {
   }
 }
 
-function readTime(step: Step, lang: Lang) {
-  return step.hold ?? Math.min(7000, Math.max(2600, step.text[lang].length * 45))
+function readTime(step: Step) {
+  return step.hold ?? Math.min(7000, Math.max(2600, step.text.length * 45))
 }
 
 function find(stage: HTMLElement, target: string | undefined) {
@@ -114,8 +88,8 @@ function locate(stage: HTMLElement, target: string | undefined, scale: number, p
   }
 }
 
-export function Player({ sc, lang }: { sc: Scenario; lang: Lang }) {
-  const t = ui[lang]
+export function Player({ sc }: { sc: Scenario }) {
+  const t = ui
   const [speed, setSpeed] = useState(1)
   const pace = 1 / speed
   const height = sc.height ?? HEIGHT
@@ -200,11 +174,11 @@ export function Player({ sc, lang }: { sc: Scenario; lang: Lang }) {
     } else if (play.auto) {
       timer =
         play.index < last
-          ? window.setTimeout(() => dispatch({ type: "goto", index: play.index + 1 }), readTime(step, lang) * pace)
+          ? window.setTimeout(() => dispatch({ type: "goto", index: play.index + 1 }), readTime(step) * pace)
           : window.setTimeout(() => dispatch({ type: "auto", auto: false }), 0)
     }
     return () => window.clearTimeout(timer)
-  }, [play, visible, step, last, lang, pace])
+  }, [play, visible, step, last, pace])
 
   useEffect(() => {
     const target = hint ?? step.target
@@ -359,7 +333,7 @@ export function Player({ sc, lang }: { sc: Scenario; lang: Lang }) {
         </div>
 
         <p aria-live="polite" className="sr-only">
-          {t.step} {play.index + 1} {t.of} {sc.steps.length}: {step.text[lang]}
+          {t.step} {play.index + 1} {t.of} {sc.steps.length}: {step.text}
         </p>
 
         <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
@@ -383,7 +357,7 @@ export function Player({ sc, lang }: { sc: Scenario; lang: Lang }) {
               <button
                 key={i}
                 type="button"
-                title={`${t.step} ${i + 1}: ${st.text[lang]}`}
+                title={`${t.step} ${i + 1}: ${st.text}`}
                 aria-label={`${t.step} ${i + 1}`}
                 aria-current={i === play.index ? "step" : undefined}
                 className={cn(
@@ -442,7 +416,7 @@ export function Player({ sc, lang }: { sc: Scenario; lang: Lang }) {
                     )}
                   />
                 )}
-                <span className={cn("line-clamp-2", i > play.index && "text-muted-foreground")}>{st.text[lang]}</span>
+                <span className={cn("line-clamp-2", i > play.index && "text-muted-foreground")}>{st.text}</span>
               </button>
             </li>
           ))}
@@ -488,15 +462,15 @@ function ControlButton({
   )
 }
 
-function Loaded({ guide, lang }: { guide: string; lang: Lang }) {
+function Loaded({ guide }: { guide: string }) {
   const sc = use(loadScenario(guide))
-  return <Player sc={sc} lang={lang} />
+  return <Player sc={sc} />
 }
 
-export default function Guide({ guide, lang }: { guide: string; lang: Lang }) {
+export default function Guide({ guide }: { guide: string }) {
   return (
     <Suspense fallback={<div className="hd-demo not-content bg-card my-6 aspect-[1180/800] rounded-2xl border" />}>
-      <Loaded guide={guide} lang={lang} />
+      <Loaded guide={guide} />
     </Suspense>
   )
 }

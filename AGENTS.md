@@ -281,9 +281,9 @@ UI elements you touched and fix every stale mention. Docs that disagree with
 the code are a bug.
 
 A UI change that a guide shows updates its scene in `docs/src/guides/portal`,
-and when the flow changes, the scenario and its pages in all three languages
-(`docs/src/content/docs/{,ru/,uk/}guides`). `make test` checks that every step
-still finds its element.
+and when the flow changes, the scenario and its page in
+`docs/src/content/docs/guides`. The docs are English only. `make test` checks
+that every step still finds its element.
 
 When you finish a roadmap item, tick it in `design/roadmap.md`. When you make
 a decision a future contributor would ask "why?" about, add it to

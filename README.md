@@ -14,7 +14,7 @@
   <a href="https://github.com/holtdroid/holtdroid/releases/latest"><img src="https://img.shields.io/github/v/release/holtdroid/holtdroid?color=3ddc84" alt="Latest release"></a>
   <a href="https://github.com/holtdroid/holtdroid/actions/workflows/ci.yml"><img src="https://github.com/holtdroid/holtdroid/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/holtdroid/holtdroid?color=3ddc84" alt="License: Apache-2.0"></a>
-  <a href="https://holtdroid.dev/"><img src="https://img.shields.io/badge/docs-EN%20%C2%B7%20RU%20%C2%B7%20UK-3ddc84" alt="Docs in English, Russian and Ukrainian"></a>
+  <a href="https://holtdroid.dev/"><img src="https://img.shields.io/badge/docs-holtdroid.dev-3ddc84" alt="Docs"></a>
 </p>
 
 **Holtdroid** is a self-hosted Android debugging and testing workstation in a browser tab — built for full native and hybrid app debugging with a sharp focus on **browsers and WebViews**.
@@ -100,7 +100,7 @@ Maybe I'm the only weirdo out there who rewrites SVG filters by hand and loses s
 
 One Go binary (`holtdroid`) runs as small stateless services (`api`, `provider-emulator`, `provider-docker`, `provider-physical`, `agent`, `ssh-gateway`), with a React + shadcn/ui frontend embedded in `api`. Deploy on **Kubernetes** via the Helm chart (`deploy/helm/holtdroid`) or on a single host with **Docker Compose** (`deploy/docker/compose.yaml`).
 
-- Full docs & interactive guides (EN / RU / UK): **[holtdroid.dev](https://holtdroid.dev/)**
+- Full docs & interactive guides: **[holtdroid.dev](https://holtdroid.dev/)**
 - Architecture & HTTP contracts: [`design/architecture.md`](design/architecture.md), [`design/contracts.md`](design/contracts.md)
 - Companion repos: [holtdroid-redroid](https://github.com/holtdroid/holtdroid-redroid), [chromium-builds](https://github.com/holtdroid/chromium-builds), [holtdroid-webview](https://github.com/holtdroid/holtdroid-webview), [holtdroid-sync](https://github.com/holtdroid/holtdroid-sync), [holtdroid-tunnel](https://github.com/holtdroid/holtdroid-tunnel)
 

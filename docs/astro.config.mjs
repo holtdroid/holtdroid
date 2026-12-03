@@ -15,7 +15,12 @@ const socialImage = "https://github.com/holtdroid/.github/raw/main/profile/asset
 
 export default defineConfig({
 	site,
-	redirects: { "/uk": "/", "/ru": "/" },
+	redirects: {
+		"/uk": "/",
+		"/ru": "/",
+		"/uk/[...slug]": "/[...slug]",
+		"/ru/[...slug]": "/[...slug]",
+	},
 	vite: {
 		plugins: [tailwindcss()],
 		resolve: { alias: { "@": fileURLToPath(new URL("../web/src", import.meta.url)) } },
@@ -56,12 +61,6 @@ export default defineConfig({
 			social: [{ icon: "github", label: "GitHub", href: "https://github.com/holtdroid/holtdroid" }],
 			editLink: { baseUrl: "https://github.com/holtdroid/holtdroid/edit/main/docs/" },
 			lastUpdated: true,
-			defaultLocale: "root",
-			locales: {
-				root: { label: "English", lang: "en" },
-				uk: { label: "Українська", lang: "uk" },
-				ru: { label: "Русский", lang: "ru" },
-			},
 			routeMiddleware: "./src/routeData.ts",
 			customCss: [
 				"@fontsource-variable/inter",
@@ -78,36 +77,6 @@ export default defineConfig({
 				PageFrame: "./src/components/overrides/PageFrame.astro",
 				PageTitle: "./src/components/overrides/PageTitle.astro",
 				Sidebar: "./src/components/overrides/Sidebar.astro",
-			},
-			expressiveCode: {
-				themes: ["github-dark-default", "github-light-default"],
-				styleOverrides: {
-					borderRadius: "12px",
-					borderColor: "var(--hd-bd)",
-					codeBackground: "var(--hd-sf2)",
-					codeFontFamily: "var(--hd-mono)",
-					codeFontSize: "13px",
-					uiFontFamily: "var(--hd-font)",
-					frames: {
-						shadowColor: "transparent",
-						frameBoxShadowCssValue: "none",
-						editorTabBarBackground: "var(--hd-sf2)",
-						editorActiveTabBackground: "var(--hd-sf2)",
-						editorActiveTabForeground: "var(--hd-mu)",
-						editorActiveTabIndicatorTopColor: "transparent",
-						editorActiveTabIndicatorBottomColor: "var(--hd-tx)",
-						editorTabBarBorderBottomColor: "var(--hd-bd)",
-						terminalTitlebarBackground: "var(--hd-sf2)",
-						terminalTitlebarForeground: "var(--hd-mu)",
-						terminalTitlebarBorderBottomColor: "var(--hd-bd)",
-						terminalTitlebarDotsForeground: "var(--hd-bd)",
-						terminalBackground: "var(--hd-sf2)",
-						inlineButtonForeground: "var(--hd-mu)",
-						inlineButtonBorder: "var(--hd-bd)",
-						tooltipSuccessBackground: "var(--hd-inv)",
-						tooltipSuccessForeground: "var(--hd-invtx)",
-					},
-				},
 			},
 			plugins: [
 				starlightSidebarTopics(topics.map(({ groupIcons: _, ...topic }) => topic)),

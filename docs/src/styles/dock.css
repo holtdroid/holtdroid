@@ -187,38 +187,6 @@
   display: none;
 }
 
-.hd-dock-lang starlight-lang-select {
-  display: flex;
-}
-
-.hd-dock-lang label {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 40px;
-  border-radius: 12px;
-  color: var(--hd-mu);
-}
-
-.hd-dock-lang label:hover {
-  background: var(--hd-sf2);
-  color: var(--hd-tx);
-}
-
-.hd-dock-lang select {
-  height: 40px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: 500 13px var(--hd-font);
-  cursor: pointer;
-}
-
-.hd-dock-lang option {
-  background: var(--hd-sf);
-  color: var(--hd-tx);
-}
-
 @media (max-width: 72rem) {
   .hd-dk-wide,
   .hd-dock-search .hd-dk-label,

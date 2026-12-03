@@ -6985,3 +6985,19 @@ settings. The recording's own stream really is 2 Mbit/s now (it got 1), so
 those recordings are about twice as big. The CPU figures in #220 were taken
 at the old, halved bitrate.
 
+
+### #225 — The docs are English only
+
+**Context.** #162 put the interactive guides into three Starlight locales
+and #194 kept the rest of the docs English with Russian and Ukrainian guides.
+Every guide change had to be written three times, the translations covered a
+third of the site, and the maintainer wants the effort to go into more pages
+instead.
+
+**Decision.** The `ru` and `uk` locales are removed with their pages. Guide
+steps are plain English strings, the language switchers are gone, and
+`/ru/*` and `/uk/*` redirect to the English page. Supersedes the language
+parts of #162 and #194.
+
+**Consequences.** One page per guide, which `scenarios.test.tsx` checks.
+Shared links to translated pages keep working through the redirects.
