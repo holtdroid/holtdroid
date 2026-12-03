@@ -272,7 +272,9 @@ The agent (`internal/agent/redroid`):
    (`noWallpaper`): attaching to `system_server` there breaks frida-server.
    holtdroid-redroid's overlays show a static logo wallpaper and no search
    bar instead, and the agent leaves only the app on Launcher3's home screen
-   by editing `launcher.db` (decision #126).
+   by editing its workspace database, `launcher.db` or a per-grid
+   `launcher_<grid>.db` (decisions #126, #213). Before the install the agent
+   sets the install compiler filter (`redroid.dexopt`, default `skip`).
 3. Spawns the package under `agent.js`, which the session image build
    bundles from `frida/agent.ts`:
    - forces `WebView.setWebContentsDebuggingEnabled(true)`: the setter is

@@ -127,6 +127,7 @@ func AgentEnv(opts Options, id, slot string, req contract.CreateSession, dev Dev
 		{Name: "HOLTDROID_SESSION__SLOT", Value: slot},
 		{Name: "HOLTDROID_SESSION__CREATEDAT", Value: at},
 		{Name: "HOLTDROID_ADBSHELL", Value: string(opts.Redroid.Shell)},
+		{Name: "HOLTDROID_REDROID__DEXOPT", Value: opts.Redroid.Dexopt},
 		{Name: "ANDROID_ADB_SERVER_PORT", Value: "5038"},
 	}
 	if opts.HostCgroup != "" {

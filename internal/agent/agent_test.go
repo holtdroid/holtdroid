@@ -241,7 +241,7 @@ func TestAgentLifecycle(t *testing.T) {
 	if !strings.Contains(shells, `su 2000 sh -c "CLASSPATH=/data/local/tmp/holtdroid-tools.dex app_process / Clip /data/local/tmp/holtdroid-clip-`) {
 		t.Fatalf("redroid's clipboard must skip SystemUI's preview: %s", shells)
 	}
-	if !strings.Contains(shells, "databases/launcher.db") || !strings.Contains(shells, "-a android.intent.action.MAIN com.example.shop |") {
+	if !strings.Contains(shells, "databases/launcher*.db") || !strings.Contains(shells, "-a android.intent.action.MAIN com.example.shop |") {
 		t.Fatalf("the app is not put on the home screen: %s", shells)
 	}
 

@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/holtdroid/holtdroid/internal/agent"
+	"github.com/holtdroid/holtdroid/internal/agent/redroid"
 	"github.com/holtdroid/holtdroid/internal/contract"
 )
 
@@ -45,6 +46,7 @@ type Redroid struct {
 	GPU        string
 	DataSize   string
 	Args       []string
+	Dexopt     string
 	Shell      agent.ShellPolicy
 	Privileged bool
 }
@@ -55,6 +57,7 @@ func DefaultRedroid() Redroid {
 		FPS:      60,
 		GPU:      "/dev/dri/renderD128",
 		DataSize: "8Gi",
+		Dexopt:   "skip",
 		Shell:    agent.ShellAllowlist,
 	}
 }
@@ -74,6 +77,9 @@ func (r Redroid) Validate() error {
 	}
 	if r.FPS <= 0 {
 		errs = append(errs, errors.New("redroid.fps must be positive"))
+	}
+	if !redroid.ValidDexopt(r.Dexopt) {
+		errs = append(errs, fmt.Errorf("redroid.dexopt %q is not a compiler filter", r.Dexopt))
 	}
 	if r.DataSize != "" {
 		if _, err := resource.ParseQuantity(r.DataSize); err != nil {

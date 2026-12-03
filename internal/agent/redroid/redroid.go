@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ type Config struct {
 	// Cutout is the display cutout to emulate: one of Android's
 	// DisplayCutoutEmulation overlays (corner, double, hole, tall, waterfall).
 	Cutout string
+	// Dexopt is the compiler filter for installs (pm.dexopt.install and its
+	// bulk variants); empty keeps the image's.
+	Dexopt string
 }
 
 func DefaultConfig() Config {
@@ -37,6 +41,7 @@ func DefaultConfig() Config {
 		BootTimeout: 3 * time.Minute,
 		Poll:        10 * time.Second,
 		TunTimeout:  time.Minute,
+		Dexopt:      "skip",
 		Bypass:      []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
 	}
 }
@@ -103,11 +108,15 @@ am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/nul
 
 // Home leaves only pkg on Launcher3's home screen, below the row its first
 // screen keeps for the search bar that holtdroid-redroid's overlay blanks
-// (decision #126). Launcher3 doesn't add icons for adb installs.
+// (decision #126). Launcher3 doesn't add icons for adb installs. Its
+// workspace lives in launcher.db or a per-grid launcher_<grid>.db.
 func Home(pkg string) string {
-	return `l=com.android.launcher3; db=/data/data/$l/databases/launcher.db
+	return `l=com.android.launcher3
 [ -d /data/data/$l ] || exit 0
-for i in $(seq 40); do [ -f $db ] && sqlite3 $db 'select 1 from favorites limit 0' 2>/dev/null && break; [ $i = 40 ] && exit 0; sleep 0.25; done
+for i in $(seq 40); do
+  for db in /data/data/$l/databases/launcher*.db; do sqlite3 $db 'select 1 from favorites limit 0' 2>/dev/null && break 2; done
+  [ $i = 40 ] && exit 0; sleep 0.25
+done
 c=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER -a android.intent.action.MAIN ` + pkg + ` | tail -1)
 am force-stop $l
 sqlite3 $db 'delete from favorites where container in (select _id from favorites where itemType=2); delete from favorites where container in (-100,-101)'
@@ -156,6 +165,12 @@ func (r *Redroid) prepare(ctx context.Context) error {
 	if err := r.adb.Root(ctx); err != nil {
 		return fmt.Errorf("adb root: %w", err)
 	}
+	sdk := r.sdk(ctx)
+	if f := DexoptFilter(r.cfg.Dexopt, sdk); f != "" {
+		if _, err := r.adb.Shell(ctx, dexoptProps(f)); err != nil {
+			r.log.Warn("could not set the install compiler filter", "filter", f, "err", err)
+		}
+	}
 	if err := r.waitRoute(ctx); err != nil {
 		return fmt.Errorf("routes: %w", err)
 	}
@@ -163,7 +178,7 @@ func (r *Redroid) prepare(ctx context.Context) error {
 		r.log.Warn("could not join the simulated Wi-Fi", "err", err)
 	}
 	if c := r.cfg.Cutout; c != "" && c != "none" {
-		r.enableCutout(ctx, c)
+		r.enableCutout(ctx, c, sdk)
 	}
 	if _, err := r.adb.Shell(ctx, defaultNavigation); err != nil {
 		r.log.Warn("could not turn on gesture navigation", "err", err)
@@ -197,13 +212,42 @@ func (r *Redroid) prepare(ctx context.Context) error {
 	}
 }
 
+func (r *Redroid) sdk(ctx context.Context) int {
+	out, _ := r.adb.Shell(ctx, "getprop ro.build.version.sdk")
+	sdk, _ := strconv.Atoi(strings.TrimSpace(out))
+	return sdk
+}
+
+var dexoptFilter = regexp.MustCompile(`^[a-z][a-z-]*$`)
+
+// ValidDexopt reports whether filter can be redroid.dexopt: empty or an ART
+// compiler filter name such as skip, verify or speed-profile.
+func ValidDexopt(filter string) bool {
+	return filter == "" || dexoptFilter.MatchString(filter)
+}
+
+// DexoptFilter is the compiler filter installs get on Android sdk: skip
+// needs Android 12's PackageManager, Android 11's rejects it and restarts
+// system_server, so it gets verify there.
+func DexoptFilter(filter string, sdk int) string {
+	if !ValidDexopt(filter) {
+		return ""
+	}
+	if filter == "skip" && sdk > 0 && sdk < 31 {
+		return "verify"
+	}
+	return filter
+}
+
+func dexoptProps(filter string) string {
+	return "for r in install install-fast install-bulk install-bulk-secondary; do setprop pm.dexopt.$r " + filter + "; done"
+}
+
 // enableCutout skips the corner, hole and tall emulations on Android 12,
 // where they crash SystemUI's ScreenDecorations in a loop (a null bottomLeft
 // rounded corner) and leave the screen black. Android 15's SystemUI keeps the
 // status bar height it measured at boot, so it is restarted to fit the cutout.
-func (r *Redroid) enableCutout(ctx context.Context, cutout string) {
-	out, _ := r.adb.Shell(ctx, "getprop ro.build.version.sdk")
-	sdk, _ := strconv.Atoi(strings.TrimSpace(out))
+func (r *Redroid) enableCutout(ctx context.Context, cutout string, sdk int) {
 	if sdk == 31 && (cutout == "corner" || cutout == "hole" || cutout == "tall") {
 		r.log.Warn("display cutout not emulated on Android 12", "cutout", cutout)
 		return

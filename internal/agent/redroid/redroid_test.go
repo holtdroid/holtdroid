@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,13 +65,15 @@ func TestPrepare(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := DefaultConfig()
 			cfg.VPN = tt.vpn
-			adb := &fakeADB{}
+			adb := &fakeADB{sdk: "30"}
 			r := New(cfg, adb, slog.New(slog.DiscardHandler))
 			if err := r.prepare(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{
-				"wait-boot", "root", Routes(cfg, r.uid), joinWiFi,
+				"wait-boot", "root", "getprop ro.build.version.sdk",
+				"for r in install install-fast install-bulk install-bulk-secondary; do setprop pm.dexopt.$r verify; done",
+				Routes(cfg, r.uid), joinWiFi,
 				defaultNavigation,
 				LockScreenOverlay,
 				allowHomeRotation,
@@ -168,22 +171,45 @@ func TestEnableCutout(t *testing.T) {
 	const enable = "cmd overlay enable --user 0 com.android.internal.display.cutout.emulation."
 	const restart = "kill $(pidof com.android.systemui)"
 	tests := []struct {
-		sdk, cutout string
-		want        []string
+		sdk    int
+		cutout string
+		want   []string
 	}{
-		{"31", "hole", nil},
-		{"31", "double", []string{enable + "double"}},
-		{"34", "hole", []string{enable + "hole"}},
-		{"35", "hole", []string{enable + "hole", restart}},
-		{"35", "tall", []string{enable + "tall", restart}},
+		{31, "hole", nil},
+		{31, "double", []string{enable + "double"}},
+		{34, "hole", []string{enable + "hole"}},
+		{35, "hole", []string{enable + "hole", restart}},
+		{35, "tall", []string{enable + "tall", restart}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.sdk+"/"+tt.cutout, func(t *testing.T) {
-			adb := &fakeADB{sdk: tt.sdk}
-			New(DefaultConfig(), adb, slog.New(slog.DiscardHandler)).enableCutout(context.Background(), tt.cutout)
-			got := slices.DeleteFunc(adb.calls, func(c string) bool { return c == "getprop ro.build.version.sdk" })
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("calls = %q, want %q", got, tt.want)
+		t.Run(strconv.Itoa(tt.sdk)+"/"+tt.cutout, func(t *testing.T) {
+			adb := &fakeADB{}
+			New(DefaultConfig(), adb, slog.New(slog.DiscardHandler)).enableCutout(context.Background(), tt.cutout, tt.sdk)
+			if !slices.Equal(adb.calls, tt.want) {
+				t.Errorf("calls = %q, want %q", adb.calls, tt.want)
+			}
+		})
+	}
+}
+
+func TestDexoptFilter(t *testing.T) {
+	tests := []struct {
+		filter string
+		sdk    int
+		want   string
+	}{
+		{"skip", 30, "verify"},
+		{"skip", 31, "skip"},
+		{"skip", 35, "skip"},
+		{"skip", 0, "skip"},
+		{"speed-profile", 30, "speed-profile"},
+		{"", 35, ""},
+		{"skip; reboot", 35, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.filter+"/"+strconv.Itoa(tt.sdk), func(t *testing.T) {
+			if got := DexoptFilter(tt.filter, tt.sdk); got != tt.want {
+				t.Errorf("DexoptFilter(%q, %d) = %q, want %q", tt.filter, tt.sdk, got, tt.want)
 			}
 		})
 	}

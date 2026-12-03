@@ -221,6 +221,9 @@ providers:
       gpu: /dev/dri/renderD128
       # emptyDir for Android's /data.
       dataSize: 8Gi
+      # ART compiler filter for installs: skip (no dexopt, Android 11 gets
+      # verify), verify, speed-profile, …; empty keeps the image's.
+      dexopt: skip
       # false: the Android container runs with a fixed set of capabilities,
       # the runtime's default seccomp profile and only the devices Android
       # needs, added by the sessionDevices NRI plugin (containerd 2.0+ or

@@ -35,6 +35,7 @@
     "fps" $e.redroid.fps
     "gpu" $e.redroid.gpu
     "dataSize" $e.redroid.dataSize
+    "dexopt" $e.redroid.dexopt
     "shell" $e.redroid.shell
     "privileged" $e.redroid.privileged)
   "nodes" $e.nodes

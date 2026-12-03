@@ -3820,6 +3820,8 @@ other deployments need a job of their own.
 
 ## 126. Redroid's home screen holds only the app; the browser's clipboard skips SystemUI's preview
 
+_The database lookup is superseded by #213: Launcher3 keeps its workspace in a per-grid `launcher_<grid>.db`._
+
 **Context.** On redroid the first home screen showed QuickSearchBox's search
 bar, Gallery and a hotseat of system apps but not the app under test, since
 Launcher3 adds icons only for installs a user made through a store. Every
@@ -6558,3 +6560,36 @@ URLs).
 credentials and dropping the SDK where it uses one. iOS, desktop browsers
 and BrowserStack Local remain differences, documented on the compare page.
 
+### #213 — Faster redroid starts: install without dexopt, find Launcher3's per-grid database
+
+**Context.** A live Android 15 session took about 24 s from Pod creation to
+ready: 1 s to start the containers, 6 s of Android boot plus up to 2 s
+until the agent's `sys.boot_completed` poll noticed it, 1 s for `adb root`,
+frida-server and settings, 0.2 s to install, and then 10.5 s with nothing
+happening before the app started. The home screen edit (#126) waited for
+`launcher.db`, but Launcher3 on redroid 11 to 15 keeps its workspace in
+`launcher_4_by_4.db`, so every start spent the edit's full 10 s timeout and
+the home screen kept the stock icons. The boot animation
+(`debug.sf.nobootanimation=1`, set by redroid) and root adbd
+(`service.adb.root=1`, holtdroid-redroid) were already off the path.
+
+**Decision.**
+
+- The home screen edit takes the first `launcher*.db` under Launcher3's
+  `databases` that has a `favorites` table.
+- The agent polls `sys.boot_completed` every 500 ms instead of 2 s.
+- `redroid.dexopt` (default `skip`) sets `pm.dexopt.install`,
+  `install-fast`, `install-bulk` and `install-bulk-secondary` before the
+  first install, so the app and a picked WebView install without dex2oat
+  and run from the APK. Checked live: Android 12 to 15 accept `skip`
+  (`dumpsys package dexopt` shows `run-from-apk`); Android 11's
+  PackageManager throws `Value "skip" not valid` and restarts
+  system_server, so on SDK 30 the agent sets `verify`. Empty keeps the
+  image's filter (`speed-profile`, which ART turns into `verify` without a
+  profile).
+
+**Consequences.** Starts lose the 10 s wait and about a second of polling;
+big APKs also skip verification at install. Apps verify classes and JIT
+at run time instead, so the first launch of a large app can be slightly
+slower; `verify` or `speed-profile` bring the old behaviour back. A warm
+pool of booted devices remains the way to get under 10 s.
