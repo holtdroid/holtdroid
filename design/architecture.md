@@ -355,22 +355,34 @@ hooks are unaffected). Separate ARM executables don't run: that would need
 
 ### Screen
 
-scrcpy (decisions #34, #36). Every WebSocket on `/display/scrcpy` makes the
-agent push `scrcpy-server` (pinned, in the image at `/opt/scrcpy`) to a fresh
+scrcpy (decisions #34, #36). WebSockets on `/display/scrcpy` with the same
+stream options from the query (`codec` h264/h265/av1, `maxSize`, `maxFps`,
+`bitRate`) share one server (decision #221); the first one makes the agent
+push `scrcpy-server` (pinned, in the image at `/opt/scrcpy`) to a fresh
 path, `adb forward` a local port
 to `localabstract:scrcpy_<scid>`, start the server over `adb shell` with
 `tunnel_forward=true cleanup=false audio=false control=true clipboard_autosync=false` plus
-the stream options from the query (`codec` h264/h265/av1, `maxSize`,
-`maxFps`, `bitRate`), connect the video socket (retrying until the server's
+those options, connect the video socket (retrying until the server's
 dummy byte arrives; adb accepts connections before the server listens) and
 then the control socket. `cleanup=false` saves the `CleanUp` process every
 server would fork (about 41 MB private memory each), so the agent deletes the
 jar itself once the first socket connects or the start fails (decision #218).
 Device → browser messages carry the video socket's
 bytes after the dummy byte: 64-byte device name, codec meta, then packets
-with 12-byte frame headers. Browser → device messages are control messages,
-written to the control socket as is; device messages on it are dropped.
-Closing the WebSocket ends the `adb shell`, which hangs the server up.
+with 12-byte frame headers, one WebSocket message for the header and one per
+packet. The agent reads the stream once and queues whole packets for each
+viewer. A viewer that joins a running stream gets the header, the latest
+config packet and then packets from the next key frame, and the agent sends
+the server `reset video` (control message 17) so that key frame comes at
+once; the viewers already watching get the fresh config and key frame too.
+A viewer whose queue (128 packets) fills loses what it has queued and
+resumes at the next key frame, so a slow connection never holds up the
+others or the recording. Browser → device messages are control messages,
+written whole to the shared control socket, one at a time; a `readonly=1`
+viewer's are dropped, and device messages on it are dropped too. When the
+last viewer leaves, the agent ends the `adb shell`, which hangs the server
+up. When the server's stream ends, every viewer of it is closed with
+"stream ended" and reconnects.
 
 Every scrcpy server runs as the shell user (`su 2000` when adbd is root, as
 on redroid): the clipboard service refuses root calling as
@@ -900,7 +912,7 @@ Sessions are recorded by their agent and rendered by the browser
 (decision #96, `internal/recording`, `web/src/lib/recording`):
 
 ```
-device ─scrcpy H.264─▶ agent ──tee──▶ viewer's WebSocket
+device ─scrcpy H.264─▶ agent ──tee──▶ viewers' WebSockets
                          │ fMP4 segments, events.jsonl.gz, logcat.log.gz, devtools.jsonl.gz, thumb.jpg, manifest.json
                          ▼ PUT /internal/recordings/{user}/{id}/{secret}/{file}
                         api ──▶ storage: recordings/meta/…, recordings/files/…, recordings/shares/…
@@ -910,6 +922,10 @@ browser: mediabunny decodes one init+segment at a time; the player shows the
          console, WebSockets, cache) as HTML over a one-track timeline, and the MP4
          download (WebCodecs encode into OPFS) draws phone | panels on a canvas
 ```
+
+The recording taps the newest shared H.264 viewer stream (one tap per
+server however many viewers it has, decision #221) and, while nobody
+watches in H.264, runs a stream of its own (1280 px, 30 fps, 2 Mbit/s).
 
 The timeline's lanes are derived in the browser (`web/src/lib/recording/lanes.ts`)
 and drawn on one track as change icons and event ticks (decision #192):

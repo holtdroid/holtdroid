@@ -6806,3 +6806,37 @@ faster frame rates stay a click away, and Reset goes back to 936p and
 **Consequences.** A default stream costs well under half the encoder time it
 did. Text on a 1080p screen is slightly softer until the viewer picks the
 original size.
+
+### #221 — Viewers with the same stream settings share one scrcpy server
+
+**Context.** Every WebSocket on `/display/scrcpy` started its own scrcpy
+server, so a second browser tab, a watch link and an MCP watch panel each
+ran another encoder on the device. Redroid encodes in software, and #220
+measured that encoder as the resource that caps a node.
+
+**Decision.** The agent keys a shared server by codec, `maxSize`, `maxFps`
+and `bitRate`; viewers with the same key share it and other keys get their
+own. A shared server always runs with `control=true`: the agent owns its
+control socket, writes writable viewers' messages to it whole, one at a
+time, and drops `readonly` viewers' ones. It reads the stream once and
+queues whole packets per viewer. A late joiner gets the 76-byte header, the
+latest config packet and packets from the next key frame, and the agent
+sends `reset video` (control message 17 in scrcpy 3.3.3) on its join so it
+doesn't wait up to the 2-second key frame interval; everyone else gets that
+config and key frame too, which the browser already handles because it
+sends the same message when a tab comes back. A viewer whose queue of 128
+packets fills is resumed at the next key frame rather than closed. The
+server stops when its last viewer leaves; the recording taps a shared
+H.264 server through `videoHub` as before (one tap per server) and does not
+keep it alive, so it falls back to its own stream at that moment. The
+codec meta a late joiner gets carries the size the stream started with;
+after a rotation the config packet carries the new one, and the decoder
+configures from that. This supersedes "every viewer of a session runs its
+own encoder" in #34.
+
+**Consequences.** One encoder per distinct settings instead of one per
+viewer. Viewers of a stream see each other's touches as they always did,
+and now also get a key frame whenever someone joins. A viewer on a slow
+link drops frames instead of slowing the device's encoder down for
+everyone. Two viewers that send UHID keyboard messages share the device's
+UHID keyboard id.

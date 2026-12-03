@@ -58,12 +58,12 @@ type ScrcpyDevice interface {
 	Shell(ctx context.Context, cmd string) (string, error)
 }
 
-// Scrcpy runs scrcpy servers on the device. Every WebSocket on
-// /display/scrcpy gets its own server: device→browser messages carry the
-// video socket's bytes (device and codec meta, then packets with frame
-// meta); browser→device messages are control messages, written to the
-// control socket as is. /display/audio does the same with an audio-only
-// server.
+// Scrcpy runs scrcpy servers on the device. WebSockets on /display/scrcpy
+// with the same stream settings share one server: device→browser messages
+// carry the video socket's bytes (device and codec meta, then packets with
+// frame meta); browser→device messages are control messages, written to the
+// shared control socket as is. Every /display/audio WebSocket gets its own
+// audio-only server.
 type Scrcpy struct {
 	cfg ScrcpyConfig
 	dev ScrcpyDevice
@@ -71,6 +71,7 @@ type Scrcpy struct {
 
 	audio    *audioHub
 	video    *videoHub
+	streams  *videoStreams
 	sound    *soundHub
 	mu       sync.Mutex
 	encoders []string
@@ -81,6 +82,7 @@ type Scrcpy struct {
 func NewScrcpy(cfg ScrcpyConfig, dev ScrcpyDevice, log *slog.Logger) *Scrcpy {
 	s := &Scrcpy{cfg: cfg, dev: dev, log: log}
 	s.video = newVideoHub(s)
+	s.streams = newVideoStreams(s)
 	s.sound = newSoundHub(s, cfg.KeepAudio)
 	if cfg.KeepAudio {
 		s.audio = newAudioHub(s)
@@ -161,33 +163,37 @@ func (s *Scrcpy) serveVideo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ro := r.URL.Query().Get("readonly") == "1"
-	ctrl := "true"
-	sockets := 2
-	if ro {
-		ctrl = "false"
-		sockets = 1
+	v := s.streams.join(o)
+	defer s.streams.leave(v)
+	go func() {
+		defer cancel()
+		for {
+			typ, data, err := ws.Read(ctx)
+			if err != nil {
+				return
+			}
+			if typ != websocket.MessageBinary || ro {
+				continue
+			}
+			if v.control(data) == nil {
+				s.video.control(data)
+			}
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case c, ok := <-v.out:
+			if !ok {
+				_ = ws.Close(v.code, v.reason)
+				return
+			}
+			if err := ws.Write(ctx, websocket.MessageBinary, c.data); err != nil {
+				return
+			}
+		}
 	}
-	conns, err := s.start(ctx, videoOpts(o.codec, o.bitRate, o.maxFPS, o.maxSize, viewerKeyInterval)+" control="+ctrl+" clipboard_autosync=false", sockets)
-	if err != nil {
-		s.log.Warn("scrcpy start", "err", err)
-		_ = ws.Close(websocket.StatusTryAgainLater, "screen is not available yet")
-		return
-	}
-	var stream io.Reader = conns[0]
-	if o.codec == "h264" {
-		f := s.video.open()
-		defer s.video.close(f)
-		stream = io.TeeReader(conns[0], &f.tap)
-	}
-	var (
-		controlConn net.Conn
-		onControl   func([]byte)
-	)
-	if !ro {
-		controlConn = conns[1]
-		onControl = s.video.control
-	}
-	bridge(ctx, cancel, ws, stream, conns[0], controlConn, onControl)
 }
 
 // Key frames every few seconds keep recording segments short: software

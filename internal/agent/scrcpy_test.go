@@ -90,7 +90,7 @@ func (f *fakeScrcpy) serve(c net.Conn, role string) {
 	defer c.Close()
 	switch role {
 	case "video":
-		_, _ = c.Write([]byte("video-bytes"))
+		_, _ = c.Write(videoHeader("h264"))
 		_, _ = io.Copy(io.Discard, c)
 	case "audio":
 		f.mu.Lock()
@@ -282,7 +282,7 @@ func TestScrcpyBridge(t *testing.T) {
 
 	c := dialWS(ctx, t, base+"/display/scrcpy")
 	typ, msg, err := c.Read(ctx)
-	if err != nil || typ != websocket.MessageBinary || string(msg) != "video-bytes" {
+	if err != nil || typ != websocket.MessageBinary || !bytes.Equal(msg, videoHeader("h264")) {
 		t.Fatalf("video %v %q, %v", typ, msg, err)
 	}
 	if err := c.Write(ctx, websocket.MessageBinary, []byte{2, 0, 1}); err != nil {
@@ -402,7 +402,7 @@ func TestScrcpyCodecs(t *testing.T) {
 	}
 
 	c = dialWS(ctx, t, base+"/display/scrcpy?codec=h265&maxSize=1024&maxFps=30&bitRate=1000000")
-	if _, msg, err := c.Read(ctx); err != nil || string(msg) != "video-bytes" {
+	if _, msg, err := c.Read(ctx); err != nil || len(msg) != videoHeaderSize {
 		t.Fatalf("h265 %q, %v", msg, err)
 	}
 	cmd := dev.lastCmd()

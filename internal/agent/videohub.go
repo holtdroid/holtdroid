@@ -9,7 +9,7 @@ import (
 	"github.com/holtdroid/holtdroid/internal/recording"
 )
 
-// videoHub hands a recording the H.264 stream of the newest viewer, so the
+// videoHub hands a recording the newest shared H.264 viewer stream, so the
 // device encodes the screen once. Without such a viewer it runs a stream of
 // its own at the recording's settings.
 type videoHub struct {
