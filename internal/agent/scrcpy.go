@@ -333,16 +333,18 @@ func (s *Scrcpy) supports(ctx context.Context, codec string) (bool, error) {
 }
 
 // start runs a scrcpy server with opts until ctx ends and connects its
-// sockets, in scrcpy's order: video, audio, control.
-// The server deletes its jar when it exits, so every run pushes its own.
+// sockets, in scrcpy's order: video, audio, control. Every run pushes its own
+// jar and deletes it once the server has loaded it or failed (decision #NNN).
 func (s *Scrcpy) start(ctx context.Context, opts string, sockets int) ([]net.Conn, error) {
 	scid := fmt.Sprintf("%08x", rand.Int32())
 	jar := "/data/local/tmp/holtdroid-scrcpy-" + scid + ".jar"
 	if err := s.dev.Push(ctx, s.cfg.Server, jar); err != nil {
+		s.removeJar(ctx, jar)
 		return nil, fmt.Errorf("push scrcpy server: %w", err)
 	}
 	port, err := s.dev.ForwardTo(ctx, "localabstract:scrcpy_"+scid)
 	if err != nil {
+		s.removeJar(ctx, jar)
 		return nil, err
 	}
 	go func() {
@@ -351,7 +353,7 @@ func (s *Scrcpy) start(ctx context.Context, opts string, sockets int) ([]net.Con
 	}()
 
 	exited := make(chan error, 1)
-	cmd := s.command(jar, "scid="+scid+" log_level=warn tunnel_forward=true "+opts)
+	cmd := s.command(jar, "scid="+scid+" log_level=warn tunnel_forward=true cleanup=false "+opts)
 	go func() { exited <- s.dev.Run(ctx, cmd) }()
 
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
@@ -364,15 +366,19 @@ func (s *Scrcpy) start(ctx context.Context, opts string, sockets int) ([]net.Con
 		}
 		select {
 		case err := <-exited:
+			s.removeJar(ctx, jar)
 			return nil, fmt.Errorf("scrcpy server exited: %w", errors.Join(err, errors.New("no connection")))
 		case <-ctx.Done():
+			s.removeJar(ctx, jar)
 			return nil, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
+			s.removeJar(ctx, jar)
 			return nil, fmt.Errorf("scrcpy server did not accept a connection: %w", err)
 		}
 	}
+	go s.removeJar(ctx, jar)
 	conns := []net.Conn{first}
 	var d net.Dialer
 	for len(conns) < sockets {
@@ -389,6 +395,14 @@ func (s *Scrcpy) start(ctx context.Context, opts string, sockets int) ([]net.Con
 		go s.giveSubmixVolume(ctx)
 	}
 	return conns, nil
+}
+
+func (s *Scrcpy) removeJar(ctx context.Context, jar string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := s.dev.Shell(ctx, "rm -f "+jar); err != nil {
+		s.log.Debug("remove the scrcpy server", "jar", jar, "err", err)
+	}
 }
 
 // submixVolume runs while a capture routes the media stream to

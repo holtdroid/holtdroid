@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -72,16 +73,20 @@ func (f *fakeADB) Shell(_ context.Context, cmd string) (string, error) {
 
 func TestPrepare(t *testing.T) {
 	tests := []struct {
-		name string
-		vpn  bool
+		name      string
+		vpn       bool
+		home      bool
+		launchers []string
 	}{
-		{"direct", false},
-		{"vpn", true},
+		{"direct", false, false, []string{nexusLauncher, launcher3}},
+		{"vpn", true, false, []string{nexusLauncher, launcher3}},
+		{"home after install", false, true, []string{nexusLauncher}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := DefaultConfig()
 			cfg.VPN = tt.vpn
+			cfg.Home = tt.home
 			adb := &fakeADB{sdk: "30"}
 			r := New(cfg, adb, slog.New(slog.DiscardHandler))
 			if err := r.prepare(context.Background()); err != nil {
@@ -93,7 +98,7 @@ func TestPrepare(t *testing.T) {
 				Routes(cfg, r.uid), joinWiFi,
 				defaultNavigation,
 				LockScreenOverlay,
-				allowHomeRotation,
+				allowHomeRotation(tt.launchers...),
 				"dumpsys battery set level 65 && dumpsys battery unplug && dumpsys battery set status 3 && dumpsys battery set present 1",
 				"pkill -x frida-server; chmod 755 /data/local/tmp/frida-server && /data/local/tmp/frida-server -D </dev/null >/dev/null 2>&1",
 				"pidof frida-server",
@@ -106,6 +111,23 @@ func TestPrepare(t *testing.T) {
 				t.Fatalf("pushes %q, want %q", adb.pushes, want)
 			}
 		})
+	}
+}
+
+func TestHomeAllowsRotation(t *testing.T) {
+	script := Home("com.example.app")
+	for _, want := range []string{"p=" + launcher3, allowRotation, "am force-stop $p\n" + allowRotation, startHome} {
+		if !strings.Contains(script, want) {
+			t.Errorf("Home lacks %q", want)
+		}
+	}
+	if n := strings.Count(script, "am force-stop"); n != 1 {
+		t.Errorf("Home stops Launcher3 %d times, want once", n)
+	}
+	for _, s := range []string{script, allowHomeRotation(nexusLauncher, launcher3), WaitNetwork} {
+		if out, err := exec.Command("sh", "-n", "-c", s).CombinedOutput(); err != nil {
+			t.Errorf("%s: %v %s", s, err, out)
+		}
 	}
 }
 

@@ -261,7 +261,8 @@ The agent (`internal/agent/redroid`):
 1. Connects adb to `127.0.0.1:5555` (redroid's adbd), pushes
    `frida-server` (same pinned version as the agent's devkit, decision #23)
    as soon as `/data/local/tmp` exists while Android boots, waits for
-   `sys.boot_completed`, runs `adb root` unless adbd already runs as root
+   `sys.boot_completed` (one on-device loop polling it every 0.1 s, a new
+   `adb shell` only when one drops or runs 30 s), runs `adb root` unless adbd already runs as root
    (reconnecting, adbd drops the connection when it restarts), adds the VPN
    routes when a sidecar runs (see "VPN"), sets the battery and starts
    `frida-server`. The agent reaches it
@@ -276,10 +277,15 @@ The agent (`internal/agent/redroid`):
    holtdroid-redroid's overlays show a static logo wallpaper and no search
    bar instead, and the agent leaves only the app on Launcher3's home screen
    by editing its workspace database, `launcher.db` or a per-grid
-   `launcher_<grid>.db` (decisions #126, #213). Before the install the agent
+   `launcher_<grid>.db` (decisions #126, #213). The same step turns on the
+   launcher's home screen rotation while Launcher3 is stopped anyway; the
+   boot step does it only for launchers that edit won't touch (resumed
+   sessions, Nexus launcher), so Launcher3 restarts once (decision #NNN).
+   Before the install the agent
    sets the install compiler filter (`redroid.dexopt`, default `skip`),
    and before starting the app it waits up to 15 s for Android's default
-   network, which the simulated Wi-Fi brings up a few seconds after boot.
+   network, polled every 0.1 s, which the simulated Wi-Fi brings up a few
+   seconds after boot.
 3. Spawns the package under `agent.js`, which the session image build
    bundles from `frida/agent.ts`:
    - forces `WebView.setWebContentsDebuggingEnabled(true)`: the setter is
@@ -348,13 +354,16 @@ hooks are unaffected). Separate ARM executables don't run: that would need
 
 scrcpy (decisions #34, #36). Every WebSocket on `/display/scrcpy` makes the
 agent push `scrcpy-server` (pinned, in the image at `/opt/scrcpy`) to a fresh
-path — the server deletes its jar when it exits — `adb forward` a local port
+path, `adb forward` a local port
 to `localabstract:scrcpy_<scid>`, start the server over `adb shell` with
-`tunnel_forward=true audio=false control=true clipboard_autosync=false` plus
+`tunnel_forward=true cleanup=false audio=false control=true clipboard_autosync=false` plus
 the stream options from the query (`codec` h264/h265/av1, `maxSize`,
 `maxFps`, `bitRate`), connect the video socket (retrying until the server's
 dummy byte arrives; adb accepts connections before the server listens) and
-then the control socket. Device → browser messages carry the video socket's
+then the control socket. `cleanup=false` saves the `CleanUp` process every
+server would fork (about 41 MB private memory each), so the agent deletes the
+jar itself once the first socket connects or the start fails (decision #NNN).
+Device → browser messages carry the video socket's
 bytes after the dummy byte: 64-byte device name, codec meta, then packets
 with 12-byte frame headers. Browser → device messages are control messages,
 written to the control socket as is; device messages on it are dropped.

@@ -209,6 +209,7 @@ func agentCmd(c *common) *cobra.Command {
 				return err
 			}
 			adb := agent.ADB{Bin: cfg.ADB, Serial: cfg.Serial}
+			cfg.Redroid.Home = cfg.PlacesHome()
 			a := agent.New(cfg, adb, inst, redroid.New(cfg.Redroid, adb, log).Run, log)
 			return rt.serve(cmd.Context(), "agent", []listener{{cfg.Listen, a.Handler()}, {cfg.TunnelListen, a.TunnelHandler()}}, a.Run)
 		},

@@ -169,12 +169,22 @@ func (a ADB) waitDevice(ctx context.Context) error {
 	return err
 }
 
-// WaitBoot blocks until the device reports sys.boot_completed.
+// bootCompleted waits on the device for sys.boot_completed, up to 30 s per
+// adb shell.
+const bootCompleted = `for i in $(seq 300); do [ "$(getprop sys.boot_completed)" = 1 ] && echo 1 && exit; sleep 0.1; done`
+
+// WaitBoot blocks until the device reports sys.boot_completed. Each wait runs
+// as one adb shell; when it fails or runs out, the device is looked up (and
+// a network device connected) again.
 func (a ADB) WaitBoot(ctx context.Context) error {
 	for {
 		err := a.waitDevice(ctx)
 		if err == nil {
-			break
+			var out string
+			out, err = a.shellFor(ctx, 40*time.Second, bootCompleted)
+			if err == nil && strings.TrimSpace(out) == "1" {
+				return nil
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -182,17 +192,18 @@ func (a ADB) WaitBoot(ctx context.Context) error {
 		case <-time.After(time.Second):
 		}
 	}
-	for {
-		out, err := a.Shell(ctx, "getprop sys.boot_completed")
-		if err == nil && strings.TrimSpace(out) == "1" {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
-		}
+}
+
+func (a ADB) shellFor(ctx context.Context, timeout time.Duration, cmd string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, a.Bin, "-s", a.Serial, "shell", cmd)
+	c.WaitDelay = time.Second
+	out, err := c.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("adb shell: %w: %s", err, bytes.TrimSpace(out))
 	}
+	return string(out), nil
 }
 
 // Root restarts adbd as root and waits until it is back, unless it already

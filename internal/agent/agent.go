@@ -103,6 +103,12 @@ type Config struct {
 	MITM        MITMConfig
 }
 
+// PlacesHome reports whether the agent puts the app on redroid's home screen
+// after installing it.
+func (c Config) PlacesHome() bool {
+	return !c.Resume && c.Root && !c.RootShell && packageName.MatchString(c.Package)
+}
+
 func DefaultConfig() Config {
 	return Config{
 		Listen:          ":8080",
@@ -463,7 +469,7 @@ func (a *Agent) run(ctx context.Context, download, webview *prefetch) error {
 			}
 		}
 		a.setWallpaper(ctx, a.cfg.Session.ArtifactRef, apk)
-		if a.controls.redroid && packageName.MatchString(a.cfg.Package) {
+		if a.cfg.PlacesHome() {
 			if _, err := a.dev.Shell(ctx, redroid.Home(a.cfg.Package)); err != nil {
 				a.log.Warn("could not put the app on the home screen", "err", err)
 			}

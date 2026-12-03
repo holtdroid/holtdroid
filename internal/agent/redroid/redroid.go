@@ -35,6 +35,9 @@ type Config struct {
 	// Dexopt is the compiler filter for installs (pm.dexopt.install and its
 	// bulk variants); empty keeps the image's.
 	Dexopt string
+	// Home means the agent runs Home after the install, which allows
+	// Launcher3's rotation too.
+	Home bool
 }
 
 func DefaultConfig() Config {
@@ -93,11 +96,18 @@ func (r *Redroid) Run(ctx context.Context, booted func()) error {
 	}
 }
 
-const allowHomeRotation = `for p in com.google.android.apps.nexuslauncher com.android.launcher3; do
-  [ -d /data/data/$p ] || continue
-  d=/data/data/$p/shared_prefs; f=$d/com.android.launcher3.prefs.xml
-  grep -q pref_allowRotation $f 2>/dev/null && continue
-  am force-stop $p
+const (
+	launcher3      = "com.android.launcher3"
+	nexusLauncher  = "com.google.android.apps.nexuslauncher"
+	rotationPrefs  = "/data/data/$p/shared_prefs/com.android.launcher3.prefs.xml"
+	allowsRotation = "grep -q pref_allowRotation " + rotationPrefs + " 2>/dev/null"
+	startHome      = "am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"
+)
+
+// allowRotation turns on the home screen rotation of launcher $p, which is
+// stopped.
+const allowRotation = `if ! ` + allowsRotation + `; then
+  d=/data/data/$p/shared_prefs; f=` + rotationPrefs + `
   if [ -f $f ]; then
     sed -i -e 's|<map />|<map></map>|' -e 's|<map>|<map><boolean name="pref_allowRotation" value="true" />|' $f
   else
@@ -105,32 +115,46 @@ const allowHomeRotation = `for p in com.google.android.apps.nexuslauncher com.an
     echo '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="pref_allowRotation" value="true" /></map>' >$f
     u=$(stat -c %u /data/data/$p); chown -R $u:$u $d; restorecon -R $d
   fi
+fi`
+
+func allowHomeRotation(launchers ...string) string {
+	return `for p in ` + strings.Join(launchers, " ") + `; do
+  [ -d /data/data/$p ] || continue
+  ` + allowsRotation + ` && continue
+  am force-stop $p
+` + allowRotation + `
 done
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null`
+` + startHome
+}
 
 // Home leaves only pkg on Launcher3's home screen, below the row its first
 // screen keeps for the search bar that holtdroid-redroid's overlay blanks
-// (decision #126). Launcher3 doesn't add icons for adb installs. Its
-// workspace lives in launcher.db or a per-grid launcher_<grid>.db.
+// (decision #126), and allows its rotation while Launcher3 is stopped anyway.
+// Launcher3 doesn't add icons for adb installs. Its workspace lives in
+// launcher.db or a per-grid launcher_<grid>.db.
 func Home(pkg string) string {
-	return `l=com.android.launcher3
-[ -d /data/data/$l ] || exit 0
+	return `p=` + launcher3 + `
+[ -d /data/data/$p ] || exit 0
+db=
 for i in $(seq 40); do
-  for db in /data/data/$l/databases/launcher*.db; do sqlite3 $db 'select 1 from favorites limit 0' 2>/dev/null && break 2; done
-  [ $i = 40 ] && exit 0; sleep 0.25
+  for f in /data/data/$p/databases/launcher*.db; do sqlite3 $f 'select 1 from favorites limit 0' 2>/dev/null && db=$f && break 2; done
+  sleep 0.25
 done
 c=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER -a android.intent.action.MAIN ` + pkg + ` | tail -1)
-am force-stop $l
-sqlite3 $db 'delete from favorites where container in (select _id from favorites where itemType=2); delete from favorites where container in (-100,-101)'
-case $c in */*) sqlite3 $db "insert into favorites (_id,title,intent,container,screen,cellX,cellY,spanX,spanY,itemType,profileId,rank,restored,options,modified)
-  values ((select coalesce(max(_id),0)+1 from favorites),'','#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10200000;component=$c;end',-100,0,0,1,1,1,0,0,0,0,0,0)";; esac
-am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null`
+am force-stop $p
+` + allowRotation + `
+if [ -n "$db" ]; then
+  sqlite3 $db 'delete from favorites where container in (select _id from favorites where itemType=2); delete from favorites where container in (-100,-101)'
+  case $c in */*) sqlite3 $db "insert into favorites (_id,title,intent,container,screen,cellX,cellY,spanX,spanY,itemType,profileId,rank,restored,options,modified)
+    values ((select coalesce(max(_id),0)+1 from favorites),'','#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10200000;component=$c;end',-100,0,0,1,1,1,0,0,0,0,0,0)";; esac
+fi
+` + startHome
 }
 
 // WaitNetwork waits up to 15 s for Android's default network: the simulated
 // Wi-Fi joins and gets its lease several seconds after boot, and an app
 // started before that sees no network at all.
-const WaitNetwork = `for i in $(seq 60); do dumpsys connectivity 2>/dev/null | grep -q 'Active default network: [0-9]' && exit 0; sleep 0.25; done; exit 1`
+const WaitNetwork = `for i in $(seq 150); do dumpsys connectivity 2>/dev/null | grep -q 'Active default network: [0-9]' && exit 0; sleep 0.1; done; exit 1`
 
 // WiFiProp is set by holtdroid-redroid once the image's simulated Wi-Fi is
 // up: two mac80211_hwsim radios, the access point and the mobile uplink in a
@@ -197,7 +221,11 @@ func (r *Redroid) prepare(ctx context.Context) error {
 	if _, err := r.adb.Shell(ctx, LockScreenOverlay); err != nil {
 		r.log.Warn("could not allow the lock screen", "err", err)
 	}
-	if _, err := r.adb.Shell(ctx, allowHomeRotation); err != nil {
+	launchers := []string{nexusLauncher, launcher3}
+	if r.cfg.Home {
+		launchers = launchers[:1]
+	}
+	if _, err := r.adb.Shell(ctx, allowHomeRotation(launchers...)); err != nil {
 		r.log.Warn("could not allow home screen rotation", "err", err)
 	}
 	if _, err := r.adb.Shell(ctx, "dumpsys battery set level 65 && dumpsys battery unplug && dumpsys battery set status 3 && dumpsys battery set present 1"); err != nil {

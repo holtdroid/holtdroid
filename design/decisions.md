@@ -6684,3 +6684,44 @@ is the thing to back up. It needed one chart key,
 `providers.emulator.nodeSelector` places sessions, not the provider's own Pod.
 Nothing in Holtdroid itself assumes either layout.
 
+### #NNN — Lighter scrcpy servers and faster boot polls
+
+**Context.** A live redroid session showed three `com.genymobile.scrcpy.CleanUp`
+processes, one per scrcpy server (clipboard, recording video and audio),
+each about 45 MB PSS and 41 MB private memory for the life of the stream.
+CleanUp only restores display power, `show_touches`,
+`stay_on_while_plugged_in`, `screen_off_timeout` and the IME policy, none of
+which the agent sets, and deletes the server's jar. The same measurement
+showed the agent noticing `sys.boot_completed` about 0.2 s late (an
+`adb shell` every 500 ms), which delays the Wi-Fi join that gates readiness,
+`WaitNetwork` sleeping 0.25 s between `dumpsys connectivity` runs, and
+Launcher3 cold-starting twice after boot: once for the rotation pref (#56)
+and once for the home screen edit (#126).
+
+**Decision.**
+
+- Every scrcpy server runs with `cleanup=false`. The agent deletes the
+  pushed jar itself with `rm -f`: in the background once the first socket
+  connects (the server has loaded it by then, as CleanUp's early unlink
+  relied on), and before returning on every failure (push, forward, server
+  exit, timeout, the viewer leaving). Physical phones share the code, so jars
+  don't pile up there; their cleanup also wipes `/data/local/tmp/holtdroid-*`.
+- `ADB.WaitBoot` waits with one on-device loop (`getprop
+  sys.boot_completed` every 0.1 s, at most 30 s per `adb shell`, killed with
+  the context). A shell that fails or runs out goes back to `wait-for-device`
+  and, for a network device, `adb connect`.
+- `WaitNetwork` polls every 0.1 s, 150 times, about the same 15 s budget.
+- `Home()` writes `pref_allowRotation` between its `am force-stop` and
+  `am start HOME`. `agent.Config.PlacesHome` (not resumed, redroid root,
+  a valid package) tells the redroid boot step whether `Home()` will run;
+  if so the boot step only handles the Nexus launcher, otherwise both as
+  before. An install that fails before `Home()` leaves Launcher3 without
+  rotation on a session that has failed anyway.
+
+**Consequences.** About 123 MB less private memory per watched session and
+about 0.5 s less CPU at stream start; one Launcher3 cold start less; about
+0.3 s earlier readiness. If the agent ever sets `show_touches`,
+`stay_awake` or display power, nothing restores them when the stream stops.
+The agent forwards the browser's control messages to the control socket as
+is, so a client could send set-display-power; on redroid the device is thrown
+away, on a phone the provider's cleanup and parking reset the screen.

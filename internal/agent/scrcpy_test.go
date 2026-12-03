@@ -34,6 +34,7 @@ type fakeScrcpy struct {
 	conns    int
 	pushes   []string
 	cmds     []string
+	rms      []string
 	removed  []int
 	control  bytes.Buffer
 	forwards []string
@@ -43,6 +44,7 @@ type fakeScrcpy struct {
 	noSound  bool
 	submix   int
 	sdk      string
+	exit     error
 }
 
 func newFakeScrcpy(t *testing.T) *fakeScrcpy {
@@ -186,6 +188,10 @@ func (f *fakeScrcpy) Shell(_ context.Context, cmd string) (string, error) {
 	if cmd == "getprop ro.build.version.sdk" {
 		return cmp.Or(f.sdk, "34") + "\n", nil
 	}
+	if jar, ok := strings.CutPrefix(cmd, "rm -f "); ok {
+		f.rms = append(f.rms, jar)
+		return "", nil
+	}
 	f.cmds = append(f.cmds, cmd)
 	if strings.Contains(cmd, "list_encoders=true") {
 		return "[server] INFO: List of video encoders:\n" +
@@ -198,6 +204,9 @@ func (f *fakeScrcpy) Shell(_ context.Context, cmd string) (string, error) {
 }
 
 func (f *fakeScrcpy) Run(ctx context.Context, cmd string) error {
+	if f.exit != nil {
+		return f.exit
+	}
 	var roles []string
 	switch {
 	case strings.Contains(cmd, "audio=true"):
@@ -284,7 +293,7 @@ func TestScrcpyBridge(t *testing.T) {
 	waitFor(t, func() bool {
 		dev.mu.Lock()
 		defer dev.mu.Unlock()
-		return len(dev.removed) == 1
+		return len(dev.removed) == 1 && len(dev.rms) == 1
 	})
 	dev.mu.Lock()
 	defer dev.mu.Unlock()
@@ -299,7 +308,7 @@ func TestScrcpyBridge(t *testing.T) {
 	cmd := dev.cmds[0]
 	for _, want := range []string{
 		`u="su 2000"`, "export LD_PRELOAD=/system/lib64/libholtdroid_ashmem.so;", "CLASSPATH=" + jar + " ", "com.genymobile.scrcpy.Server 3.3.3", "scid=" + scid,
-		"tunnel_forward=true", "audio=false", "control=true", "video_codec=h264", "video_bit_rate=4000000", "max_fps=60", "max_size=0",
+		"tunnel_forward=true", "cleanup=false", "audio=false", "control=true", "video_codec=h264", "video_bit_rate=4000000", "max_fps=60", "max_size=0",
 	} {
 		if !strings.Contains(cmd, want) {
 			t.Errorf("command %q lacks %q", cmd, want)
@@ -307,6 +316,42 @@ func TestScrcpyBridge(t *testing.T) {
 	}
 	if strings.Contains(cmd, "send_device_meta=false") {
 		t.Errorf("the video stream needs the device meta: %q", cmd)
+	}
+	if len(dev.rms) != 1 || dev.rms[0] != jar {
+		t.Errorf("removed jars %v, want %s", dev.rms, jar)
+	}
+}
+
+func TestScrcpyRemovesJarOnFailure(t *testing.T) {
+	tests := []struct {
+		name   string
+		exit   error
+		cancel bool
+		want   string
+	}{
+		{"server exits", errors.New("killed"), false, "scrcpy server exited"},
+		{"viewer leaves", nil, true, "context canceled"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dev := newFakeScrcpy(t)
+			dev.exit = tt.exit
+			s := NewScrcpy(DefaultScrcpyConfig(), dev, slog.New(slog.DiscardHandler))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tt.cancel {
+				time.AfterFunc(150*time.Millisecond, cancel)
+			}
+			_, err := s.start(ctx, "video=false audio=true control=false", 1)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+			dev.mu.Lock()
+			defer dev.mu.Unlock()
+			if len(dev.pushes) != 1 || len(dev.rms) != 1 || dev.rms[0] != dev.pushes[0] {
+				t.Fatalf("pushed %v, removed %v", dev.pushes, dev.rms)
+			}
+		})
 	}
 }
 
