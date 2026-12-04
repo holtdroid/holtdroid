@@ -52,6 +52,7 @@ type DaemonInfo struct {
 	NCPU            int    `json:"NCPU"`
 	MemTotal        int64  `json:"MemTotal"`
 	ServerVersion   string `json:"ServerVersion"`
+	SwapLimit       bool   `json:"SwapLimit"`
 }
 
 type ContainerSummary struct {

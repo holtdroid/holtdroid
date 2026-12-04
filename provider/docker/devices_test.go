@@ -253,6 +253,9 @@ func TestDockerDeviceSpecValidation(t *testing.T) {
 		{"bad quota", "a6", contract.DeviceSpec{Owner: "o", Quota: "lots"}, false},
 		{"zero memory", "a7", contract.DeviceSpec{Owner: "o", Resources: &contract.DeviceResources{Memory: "0"}}, false},
 		{"location without vpn", "a8", contract.DeviceSpec{Owner: "o", Location: "pl"}, false},
+		{"zero swap", "a9", contract.DeviceSpec{Owner: "o", Resources: &contract.DeviceResources{Swap: "0"}}, true},
+		{"negative swap", "a10", contract.DeviceSpec{Owner: "o", Resources: &contract.DeviceResources{Swap: "-1Gi"}}, false},
+		{"bad swap", "a11", contract.DeviceSpec{Owner: "o", Resources: &contract.DeviceResources{Swap: "lots"}}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := p.PutDevice(t.Context(), tc.id, tc.spec)
@@ -260,6 +263,53 @@ func TestDockerDeviceSpecValidation(t *testing.T) {
 				t.Fatalf("err = %v, ok %v", err, tc.ok)
 			}
 		})
+	}
+}
+
+func TestDockerDeviceSwap(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		limits  map[string]string
+		res     *contract.DeviceResources
+		mem     int64
+		memSwap int64
+	}{
+		{"provider default", map[string]string{"memory": "3Gi", "swap": "1Gi"}, nil, 3 << 30, 4 << 30},
+		{"empty swap keeps the default", map[string]string{"memory": "3Gi", "swap": "1Gi"}, &contract.DeviceResources{Memory: "2Gi"}, 2 << 30, 3 << 30},
+		{"device swap overrides", map[string]string{"memory": "3Gi", "swap": "1Gi"}, &contract.DeviceResources{Swap: "2Gi"}, 3 << 30, 5 << 30},
+		{"zero turns swap off", map[string]string{"memory": "3Gi", "swap": "1Gi"}, &contract.DeviceResources{Swap: "0"}, 3 << 30, 3 << 30},
+		{"device swap without a provider default", map[string]string{"memory": "3Gi"}, &contract.DeviceResources{Swap: "1Gi"}, 3 << 30, 4 << 30},
+		{"device memory with device swap", map[string]string{}, &contract.DeviceResources{Memory: "2Gi", Swap: "0"}, 2 << 30, 2 << 30},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fd := newFakeDocker()
+			agentHC := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				rec := httptest.NewRecorder()
+				_ = json.NewEncoder(rec).Encode(contract.StatusEvent{State: contract.StateBooting})
+				return rec.Result(), nil
+			})}
+			p := newTestProvider(t, fd, func(c *docker.Config) { c.Resources.Limits = tc.limits }, docker.WithHTTPClient(agentHC))
+			if _, err := p.PutDevice(t.Context(), "pixel", contract.DeviceSpec{Owner: "o", Resources: tc.res}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.StartDevice(t.Context(), "pixel"); err != nil {
+				t.Fatal(err)
+			}
+			hc := fd.byRole(session.ContainerAndroid).spec.HostConfig
+			if hc.Memory != tc.mem || hc.MemorySwap != tc.memSwap {
+				t.Fatalf("memory %d swap %d, want %d %d", hc.Memory, hc.MemorySwap, tc.mem, tc.memSwap)
+			}
+		})
+	}
+}
+
+func TestDockerDeviceSwapNeedsMemory(t *testing.T) {
+	p := newTestProvider(t, newFakeDocker(), func(c *docker.Config) { c.Resources.Limits = map[string]string{} })
+	for _, swap := range []string{"0", "1Gi"} {
+		_, err := p.PutDevice(t.Context(), "pixel", contract.DeviceSpec{Owner: "o", Resources: &contract.DeviceResources{Swap: swap}})
+		if !errors.Is(err, contract.ErrInvalid) {
+			t.Fatalf("swap %s: err = %v, want ErrInvalid", swap, err)
+		}
 	}
 }
 

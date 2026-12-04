@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
+  ArrowLeftRightIcon,
   ArrowUpRightIcon,
   BatteryChargingIcon,
   BatteryIcon,
@@ -143,6 +144,14 @@ function thermalOf(d: InventoryDevice) {
 
 function hostLoad(h: HostInfo) {
   return h.cores ? h.load1 / h.cores : undefined
+}
+
+function swapSummary(h: HostInfo) {
+  if (!h.swapTotal) return undefined
+  if (!h.zram) return `${formatBytes(h.swapTotal)} swap`
+  return h.zram >= h.swapTotal
+    ? `${formatBytes(h.swapTotal)} swap (zram)`
+    : `${formatBytes(h.swapTotal)} swap (${formatBytes(h.zram)} zram)`
 }
 
 function hostMemory(h: HostInfo) {
@@ -397,7 +406,9 @@ function NodeCard({
   const held = n.devices.every((d) => d.slot.maintenance)
   const conditions = h?.conditions ?? []
   const spec = h
-    ? [h.cores && `${h.cores} cores`, h.memoryTotal && formatBytes(h.memoryTotal), h.os].filter(Boolean).join(" · ")
+    ? [h.cores && `${h.cores} cores`, h.memoryTotal && formatBytes(h.memoryTotal), swapSummary(h), h.os]
+        .filter(Boolean)
+        .join(" · ")
     : [p.kind, `${n.devices.length} ${n.devices.length === 1 ? "device" : "devices"}`].filter(Boolean).join(" · ")
   const load = h && hostLoad(h)
   const memory = h && hostMemory(h)
@@ -1282,6 +1293,15 @@ function HostDetails({ host: h }: { host: HostInfo }) {
           </Row>
         )
       ) : null}
+      {h.swapTotal ? (
+        <BytesMeter
+          icon={ArrowLeftRightIcon}
+          label="Swap"
+          used={h.swapTotal - (h.swapFree ?? 0)}
+          total={h.swapTotal}
+          detail={h.zram ? (h.zram >= h.swapTotal ? "zram" : `${formatBytes(h.zram)} zram`) : undefined}
+        />
+      ) : null}
       {h.uptime ? (
         <Row label="Load">
           <span className={levelText[level(load, 0.8, 1.2)]}>
@@ -1377,11 +1397,13 @@ function BytesMeter({
   label,
   used,
   total,
+  detail,
 }: {
   icon: LucideIcon
   label: string
   used: number
   total: number
+  detail?: string
 }) {
   const ratio = total > 0 ? used / total : 0
   const l = level(ratio, 0.85, 0.95)
@@ -1394,6 +1416,7 @@ function BytesMeter({
       <dd className="grid gap-1">
         <span className={cn("tabular-nums", l !== "ok" && levelText[l])}>
           {formatBytes(used)} of {formatBytes(total)}
+          {detail && <span className="text-muted-foreground"> ({detail})</span>}
         </span>
         <span className="bg-muted h-1 overflow-hidden rounded-full">
           <span

@@ -18,7 +18,7 @@ Public packages of `github.com/holtdroid/holtdroid`:
 | `provider/docker` | Provider on the Docker Engine API                                                     |
 | `provider/fake`   | simulated devices for development and tests                                           |
 | `vpn`             | sing-box sidecar config: locations as sing-box outbounds                              |
-| `hostinfo`        | CPU, memory, load and sensors of a Linux host                                         |
+| `hostinfo`        | CPU, memory, swap, load and sensors of a Linux host                                   |
 | `secrets`         | `env:`, `file:` and `openbao:` secret references                                      |
 | `storage`         | object store: filesystem and S3                                                       |
 | `telemetry`       | Prometheus metrics, OpenTelemetry tracing, huma request metrics                       |
@@ -43,7 +43,22 @@ Everything under `internal/` may change at any time.
 ### Public Go packages
 
 - `provider/docker` accepts `resources.limits.swap`: swap for the Android
-  container on top of its memory limit (decision #240).
+  container on top of its memory limit (decision #240); it needs
+  `resources.limits.memory`.
+- `contract.DeviceResources.Swap` is new: a device's swap on top of its
+  memory, `0` for none; `provider/docker` applies it in place of
+  `resources.limits.swap` and refuses it when the device has no memory
+  limit (decision #241).
+- `contract.HostInfo.SwapTotal`, `SwapFree` and `Zram` are new, and
+  `hostinfo.Read` fills them from `/proc/meminfo` and `/proc/swaps`: the
+  host's swap and how much of it is on zram devices (decision #241).
+- `contract.HostLoad.SwapUsed` and `SwapLimit` are new: the Android
+  container's swap from its cgroup (`memory.swap.current`,
+  `memory.swap.max` capped at the node's swap), both omitted when it has
+  none (decision #241).
+- `docker.DaemonInfo.SwapLimit` is new (Docker's `/info` field);
+  `provider/docker` warns at startup when `resources.limits.swap` is set
+  but the daemon can't limit swap or the host has none (decision #241).
 - `contract.DeviceState.AnimationScale` and `DeviceSettings.AnimationScale`
   are new (decision #239).
 - `session.DMAHeap` is new; `provider/docker` passes it into the Android

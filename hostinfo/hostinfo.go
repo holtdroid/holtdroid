@@ -45,7 +45,21 @@ func Read(root fs.FS) contract.HostInfo {
 				h.MemoryTotal = kb << 10
 			case "MemAvailable:":
 				h.MemoryAvailable = kb << 10
+			case "SwapTotal:":
+				h.SwapTotal = kb << 10
+			case "SwapFree:":
+				h.SwapFree = kb << 10
 			}
+		}
+	}
+	if b, err := fs.ReadFile(root, "proc/swaps"); err == nil {
+		for line := range strings.SplitSeq(string(b), "\n") {
+			f := strings.Fields(line)
+			if len(f) < 3 || !strings.HasPrefix(f[0], "/dev/zram") {
+				continue
+			}
+			kb, _ := strconv.ParseInt(f[2], 10, 64)
+			h.Zram += kb << 10
 		}
 	}
 	if f := strings.Fields(readString(root, "proc/loadavg")); len(f) >= 3 {

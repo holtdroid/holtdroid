@@ -81,9 +81,9 @@ func TestMetricsDiff(t *testing.T) {
 	}
 
 	prev.host = &hostSample{usage: 1_000_000, throttled: 0, limit: 2, working: 3 << 30, memMax: 7 << 30}
-	cur.host = &hostSample{usage: 4_000_000, throttled: 500_000, limit: 2, working: 3 << 30, memMax: 7 << 30}
+	cur.host = &hostSample{usage: 4_000_000, throttled: 500_000, limit: 2, working: 3 << 30, memMax: 7 << 30, swap: 1 << 30, swapMax: 2 << 30}
 	m = diff(prev, cur)
-	if m.Host == nil || *m.Host != (contract.HostLoad{CPU: 1.5, CPULimit: 2, Throttled: 25, MemoryUsed: 3 << 30, MemoryLimit: 7 << 30}) {
+	if m.Host == nil || *m.Host != (contract.HostLoad{CPU: 1.5, CPULimit: 2, Throttled: 25, MemoryUsed: 3 << 30, MemoryLimit: 7 << 30, SwapUsed: 1 << 30, SwapLimit: 2 << 30}) {
 		t.Errorf("host = %+v", m.Host)
 	}
 	if got := m.Device; got.CPU != 75 || got.Cores != 2 || got.MemoryUsed != 3<<30 || got.MemoryTotal != 7<<30 ||
@@ -125,12 +125,14 @@ func TestReadHost(t *testing.T) {
 	}{
 		{"no cgroup", fstest.MapFS{}, nil},
 		{"limits", fstest.MapFS{
-			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/cpu.stat":       {Data: []byte("usage_usec 1500\nnr_throttled 2\nthrottled_usec 300\n")},
-			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/cpu.max":        {Data: []byte("400000 100000\n")},
-			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.current": {Data: []byte("5000\n")},
-			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.stat":    {Data: []byte("anon 3000\ninactive_file 1000\n")},
-			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.max":     {Data: []byte("7000\n")},
-		}, &hostSample{dir: "kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice", usage: 1500, throttled: 300, limit: 4, working: 4000, memMax: 7000}},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/cpu.stat":            {Data: []byte("usage_usec 1500\nnr_throttled 2\nthrottled_usec 300\n")},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/cpu.max":             {Data: []byte("400000 100000\n")},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.current":      {Data: []byte("5000\n")},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.stat":         {Data: []byte("anon 3000\ninactive_file 1000\n")},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.max":          {Data: []byte("7000\n")},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.swap.current": {Data: []byte("100\n")},
+			"kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice/memory.swap.max":     {Data: []byte("4000\n")},
+		}, &hostSample{dir: "kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod0a_1b.slice", usage: 1500, throttled: 300, limit: 4, working: 4000, memMax: 7000, swap: 100, swapMax: 4000}},
 		{"cgroupfs driver", fstest.MapFS{
 			"cpu.stat":                                   {Data: []byte("usage_usec 999999\n")},
 			"kubepods/burstable/pod0a-1b/cpu.stat":       {Data: []byte("usage_usec 1500\nthrottled_usec 0\n")},
@@ -157,7 +159,7 @@ func TestReadHost(t *testing.T) {
 			"kubepods.slice/pod0a_1b.slice/memory.max":     {Data: []byte("max\n")},
 		}, &hostSample{dir: "kubepods.slice/pod0a_1b.slice", usage: 1500, limit: -1, working: 5000, memMax: 32000 << 10}},
 	}
-	host := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal:       32000 kB\nMemFree: 1 kB\n")}}
+	host := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal:       32000 kB\nMemFree: 1 kB\nSwapTotal: 8 kB\n")}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := readHost(tt.fs, containerCgroup(tt.fs, podCgroup(tt.fs, "0a-1b")), host)
@@ -188,6 +190,32 @@ func TestReadHost(t *testing.T) {
 			t.Errorf("got %+v, want %+v", got, want)
 		}
 	})
+}
+
+func TestReadSwap(t *testing.T) {
+	withSwap := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal: 32000 kB\nSwapTotal: 8 kB\n")}}
+	noSwap := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal: 32000 kB\nSwapTotal: 0 kB\n")}}
+	tests := []struct {
+		name              string
+		cg, host          fstest.MapFS
+		wantUsed, wantMax int64
+	}{
+		{"limit", fstest.MapFS{"c/memory.swap.current": {Data: []byte("1024\n")}, "c/memory.swap.max": {Data: []byte("4096\n")}}, withSwap, 1024, 4096},
+		{"limit above the node's swap", fstest.MapFS{"c/memory.swap.current": {Data: []byte("0\n")}, "c/memory.swap.max": {Data: []byte("1000000\n")}}, withSwap, 0, 8 << 10},
+		{"max", fstest.MapFS{"c/memory.swap.current": {Data: []byte("2048\n")}, "c/memory.swap.max": {Data: []byte("max\n")}}, withSwap, 2048, 8 << 10},
+		{"max without node swap", fstest.MapFS{"c/memory.swap.current": {Data: []byte("0\n")}, "c/memory.swap.max": {Data: []byte("max\n")}}, noSwap, 0, 0},
+		{"max without meminfo", fstest.MapFS{"c/memory.swap.max": {Data: []byte("max\n")}}, fstest.MapFS{}, 0, 0},
+		{"no swap allowed", fstest.MapFS{"c/memory.swap.current": {Data: []byte("0\n")}, "c/memory.swap.max": {Data: []byte("0\n")}}, withSwap, 0, 0},
+		{"no swap accounting", fstest.MapFS{}, withSwap, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			used, limit := readSwap(tt.cg, "c/", tt.host)
+			if used != tt.wantUsed || limit != tt.wantMax {
+				t.Errorf("got %d of %d, want %d of %d", used, limit, tt.wantUsed, tt.wantMax)
+			}
+		})
+	}
 }
 
 type countingDevice struct {

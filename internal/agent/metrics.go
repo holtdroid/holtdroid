@@ -134,6 +134,7 @@ type hostSample struct {
 	usage, throttled uint64
 	limit            float64
 	working, memMax  int64
+	swap, swapMax    int64
 }
 
 type sample struct {
@@ -458,7 +459,29 @@ func readHost(root fs.FS, dir string, host fs.FS) *hostSample {
 			h.memMax = mi["MemTotal:"] << 10
 		}
 	}
+	h.swap, h.swapMax = readSwap(root, cg, host)
 	return h
+}
+
+func readSwap(root fs.FS, cg string, host fs.FS) (used, limit int64) {
+	b, err := fs.ReadFile(root, cg+"memory.swap.max")
+	if err != nil {
+		return 0, 0
+	}
+	used, _ = readInt(root, cg+"memory.swap.current")
+	limit = -1
+	if v := strings.TrimSpace(string(b)); v != "max" {
+		limit, _ = strconv.ParseInt(v, 10, 64)
+	}
+	mi, err := keyValues(host, "proc/meminfo")
+	if err != nil {
+		return used, max(0, limit)
+	}
+	node := mi["SwapTotal:"] << 10
+	if limit < 0 || limit > node {
+		limit = node
+	}
+	return used, limit
 }
 
 func readInt(root fs.FS, name string) (int64, error) {
@@ -539,6 +562,8 @@ func diff(prev, cur *sample) contract.Metrics {
 			Throttled:   min(100, percent(float64(cur.host.throttled-prev.host.throttled), usec)),
 			MemoryUsed:  cur.host.working,
 			MemoryLimit: cur.host.memMax,
+			SwapUsed:    cur.host.swap,
+			SwapLimit:   cur.host.swapMax,
 		}
 		podDevice(&out, cur.cores)
 	}

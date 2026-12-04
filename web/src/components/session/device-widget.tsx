@@ -248,6 +248,8 @@ function DeviceLoad({ metrics, m }: { metrics: Metrics[]; m: Metrics }) {
   const node = m.thermal.filter((t) => t.source === "host")
   const headline = hottest(sensors.filter((t) => t.type === "cpu")) ?? hottest(sensors) ?? hottest(node)
   const host = m.host
+  const swapUsed = host?.swapUsed ?? 0
+  const swapLimit = host?.swapLimit ?? 0
   return (
     <>
       <section className="grid gap-2">
@@ -323,6 +325,17 @@ function DeviceLoad({ metrics, m }: { metrics: Metrics[]; m: Metrics }) {
               level={level(host.memoryLimit > 0 ? (host.memoryUsed / host.memoryLimit) * 100 : 0, 85, 95)}
               ratio={host.memoryLimit > 0 ? host.memoryUsed / host.memoryLimit : 0}
             />
+            {(swapLimit > 0 || swapUsed > 0) && (
+              <MetricTile
+                icon={MemoryStickIcon}
+                label="Swap"
+                value={formatBytes(swapUsed)}
+                detail={swapLimit > 0 ? `of ${formatBytes(swapLimit)}` : undefined}
+                level={level(swapLimit > 0 ? (swapUsed / swapLimit) * 100 : 0, 50, 90)}
+                ratio={swapLimit > 0 ? swapUsed / swapLimit : 0}
+                wide
+              />
+            )}
             <MetricTile
               icon={TriangleAlertIcon}
               label="Throttled"

@@ -174,7 +174,7 @@ and every sensor `dumpsys thermalservice` reports, plus what sessions on it
 get (root, DevTools scope, ADB, shell, app data). A phone that isn't
 connected or authorized shows its adb state instead. The phones are tiles
 in one card for the host they hang off, with its load, memory and hottest
-sensor as meters and its conditions as a badge; open a tile for the
+sensor as meters (its details add swap, zram included) and its conditions as a badge; open a tile for the
 phone's details.
 The page's **Sessions** tab lists everyone's devices with a **Stop** button.
 

@@ -52,6 +52,7 @@ type DeviceSpec struct {
 type DeviceResources struct {
 	Memory string `json:"memory,omitempty" doc:"a quantity such as 4Gi"`
 	CPU    string `json:"cpu,omitempty" doc:"a quantity such as 2 or 1500m"`
+	Swap   string `json:"swap,omitempty" doc:"swap the Android container may use on top of its memory, a quantity such as 2Gi; 0 turns swap off; needs a memory limit from the device or the provider; empty takes the provider's"`
 }
 
 // Device is a persistent device: its data outlives every run, and each start

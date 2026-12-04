@@ -57,7 +57,7 @@ session/                  public: runtime-neutral redroid session spec (screens,
 provider/docker/          public: Provider on the Docker Engine API, with persistent devices (named data volumes) and their snapshots
 provider/fake/            public: simulated devices for dev and tests
 vpn/                      public: sing-box sidecar config: locations as sing-box outbounds, no vendor code
-hostinfo/                 public: a machine's CPU, memory, load and temperature sensors from /proc and /sys (node-info, phones' host)
+hostinfo/                 public: a machine's CPU, memory, swap, load and temperature sensors from /proc and /sys (node-info, phones' host)
 secrets/                  public: secret resolvers: env:, file:, openbao:
 storage/                  public: object store for sources and the APK cache: filesystem, s3 (static keys, IAM, or a credentials endpoint)
 telemetry/                public: Prometheus metrics, OpenTelemetry tracing, huma request metrics

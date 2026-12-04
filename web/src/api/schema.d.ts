@@ -2866,6 +2866,13 @@ export interface components {
             os?: string;
             /** @description the container runtime, for Kubernetes nodes */
             runtime?: string;
+            /** Format: int64 */
+            swapFree?: number;
+            /**
+             * Format: int64
+             * @description bytes of swap, zram included
+             */
+            swapTotal?: number;
             /** @description thermal zones and hwmon sensors */
             thermal: components["schemas"]["Temperature"][];
             /**
@@ -2873,6 +2880,11 @@ export interface components {
              * @description seconds since boot
              */
             uptime?: number;
+            /**
+             * Format: int64
+             * @description bytes of swapTotal on zram devices (compressed memory)
+             */
+            zram?: number;
         };
         HostLoad: {
             /**
@@ -2895,6 +2907,16 @@ export interface components {
              * @description working set: usage without inactive page cache
              */
             memoryUsed: number;
+            /**
+             * Format: int64
+             * @description swap the container may use: its limit capped at the node's swap; 0 when it may not swap, the node has none or the cgroup has no swap accounting
+             */
+            swapLimit?: number;
+            /**
+             * Format: int64
+             * @description bytes of the container's memory in swap
+             */
+            swapUsed?: number;
             /**
              * Format: double
              * @description percent of the interval the container was CPU-throttled

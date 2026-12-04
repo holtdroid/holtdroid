@@ -77,8 +77,8 @@ doesn't use devices yet.
 ## Node info
 
 `holtdroid node-info` answers `GET /v1/host` with what `/proc` and `/sys`
-say about the machine it runs on: CPU model and cores, memory, load,
-uptime, kernel, thermal zones and hwmon temperature sensors. The chart runs
+say about the machine it runs on: CPU model and cores, memory, swap
+(and how much of it is zram), load, uptime, kernel, thermal zones and hwmon temperature sensors. The chart runs
 it as a DaemonSet on emulator nodes, and the emulator provider adds its
 answers to the inventory. Another provider may use it the same way or
 ignore it.

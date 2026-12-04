@@ -698,6 +698,8 @@ type HostLoad struct {
 	Throttled   float64 `json:"throttled" doc:"percent of the interval the container was CPU-throttled"`
 	MemoryUsed  int64   `json:"memoryUsed" doc:"working set: usage without inactive page cache"`
 	MemoryLimit int64   `json:"memoryLimit" doc:"the container's memory limit, or the node's memory"`
+	SwapUsed    int64   `json:"swapUsed,omitempty" doc:"bytes of the container's memory in swap"`
+	SwapLimit   int64   `json:"swapLimit,omitempty" doc:"swap the container may use: its limit capped at the node's swap; 0 when it may not swap, the node has none or the cgroup has no swap accounting"`
 }
 
 type TemperatureSource string
@@ -817,6 +819,9 @@ type HostInfo struct {
 	Cores           int           `json:"cores,omitempty"`
 	MemoryTotal     int64         `json:"memoryTotal,omitempty"`
 	MemoryAvailable int64         `json:"memoryAvailable,omitempty"`
+	SwapTotal       int64         `json:"swapTotal,omitempty" doc:"bytes of swap, zram included"`
+	SwapFree        int64         `json:"swapFree,omitempty"`
+	Zram            int64         `json:"zram,omitempty" doc:"bytes of swapTotal on zram devices (compressed memory)"`
 	Load1           float64       `json:"load1"`
 	Load5           float64       `json:"load5"`
 	Load15          float64       `json:"load15"`

@@ -55,3 +55,39 @@ func TestRead(t *testing.T) {
 		t.Errorf("thermal %+v", got.Thermal)
 	}
 }
+
+func TestReadSwap(t *testing.T) {
+	const swapsHeader = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
+	tests := []struct {
+		name                  string
+		meminfo, swaps        string
+		total, free, zramSize int64
+	}{
+		{"no swap", "MemTotal: 1000 kB\nSwapTotal:       0 kB\nSwapFree:        0 kB\n", swapsHeader, 0, 0, 0},
+		{"no swaps file", "MemTotal: 1000 kB\n", "", 0, 0, 0},
+		{
+			"disk swap", "SwapTotal:  8388604 kB\nSwapFree:   8000000 kB\n",
+			swapsHeader + "/swapfile                               file\t\t8388604\t\t388604\t\t-2\n",
+			8388604 << 10, 8000000 << 10, 0,
+		},
+		{
+			"zram swap", "SwapTotal:  12582908 kB\nSwapFree:   12000000 kB\n",
+			swapsHeader + "/dev/zram0                              partition\t4194300\t\t500000\t\t100\n" +
+				"/dev/zram1                              partition\t4194304\t\t82908\t\t100\n" +
+				"/dev/nvme0n1p3                          partition\t4194304\t\t0\t\t-2\n",
+			12582908 << 10, 12000000 << 10, 8388604 << 10,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := fstest.MapFS{"proc/meminfo": {Data: []byte(tt.meminfo)}}
+			if tt.swaps != "" {
+				root["proc/swaps"] = &fstest.MapFile{Data: []byte(tt.swaps)}
+			}
+			got := Read(root)
+			if got.SwapTotal != tt.total || got.SwapFree != tt.free || got.Zram != tt.zramSize {
+				t.Errorf("swap %d free %d zram %d", got.SwapTotal, got.SwapFree, got.Zram)
+			}
+		})
+	}
+}

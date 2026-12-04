@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -79,6 +80,7 @@ func newFakeDocker() *fakeDocker {
 			NCPU:            8,
 			MemTotal:        16 << 30,
 			ServerVersion:   "27.3.1",
+			SwapLimit:       true,
 		},
 		networks: map[string]docker.NetworkInfo{
 			"holtdroid": {ID: "net-1", Name: "holtdroid", Driver: "bridge"},
@@ -1060,6 +1062,8 @@ func TestResourceSwapLimits(t *testing.T) {
 	}{
 		{"swap on android", map[string]string{"memory": "2Gi", "swap": "2Gi"}, nil, true},
 		{"negative swap", map[string]string{"memory": "2Gi", "swap": "-1"}, nil, false},
+		{"swap without memory", map[string]string{"swap": "2Gi"}, nil, false},
+		{"zero swap without memory", map[string]string{"swap": "0"}, nil, true},
 		{"swap on agent", nil, map[string]string{"memory": "1Gi", "swap": "1Gi"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1072,6 +1076,52 @@ func TestResourceSwapLimits(t *testing.T) {
 			}
 			if err := c.Validate(); (err == nil) != tt.ok {
 				t.Fatalf("Validate() = %v", err)
+			}
+		})
+	}
+}
+
+func TestSwapWarnings(t *testing.T) {
+	withSwap := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal: 16384000 kB\nSwapTotal: 8192000 kB\n")}}
+	noSwap := fstest.MapFS{"proc/meminfo": {Data: []byte("MemTotal: 16384000 kB\nSwapTotal: 0 kB\n")}}
+	for _, tt := range []struct {
+		name      string
+		swap      string
+		swapLimit bool
+		root      fstest.MapFS
+		want      []string
+	}{
+		{"no swap configured", "", true, noSwap, nil},
+		{"no swap configured, daemon can't limit swap", "", false, withSwap, []string{"can't limit swap"}},
+		{"supported", "2Gi", true, withSwap, nil},
+		{"daemon can't limit swap", "2Gi", false, withSwap, []string{"can't limit swap"}},
+		{"host without swap", "2Gi", true, noSwap, []string{"host has no swap"}},
+		{"both", "2Gi", false, noSwap, []string{"can't limit swap", "host has no swap"}},
+		{"host unknown", "2Gi", true, fstest.MapFS{}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fd := newFakeDocker()
+			fd.info.SwapLimit = tt.swapLimit
+			var buf bytes.Buffer
+			newTestProvider(t, fd, func(c *docker.Config) {
+				c.Resources.Limits = map[string]string{"memory": "2Gi"}
+				if tt.swap != "" {
+					c.Resources.Limits["swap"] = tt.swap
+				}
+			}, docker.WithRoot(tt.root), docker.WithLogger(slog.New(slog.NewTextHandler(&buf, nil))))
+			var got []string
+			for line := range strings.SplitSeq(strings.TrimSpace(buf.String()), "\n") {
+				if !strings.Contains(line, "level=WARN") {
+					continue
+				}
+				for _, w := range []string{"can't limit swap", "host has no swap"} {
+					if strings.Contains(line, w) {
+						got = append(got, w)
+					}
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Fatalf("warnings = %v, want %v\n%s", got, tt.want, buf.String())
 			}
 		})
 	}

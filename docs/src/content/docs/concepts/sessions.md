@@ -125,7 +125,8 @@ has the app's own CPU and memory, per process too (WebView renderers
 included), and the frames it renders with how many of them are janky. The
 Device row has the device's CPU and memory, free space on `/data`,
 temperatures and, for emulators, the CPU, memory and throttling of the
-session Pod (Android, the agent and the VPN sidecar together). Android in redroid runs on the node's kernel, whose `/proc` shows
+session Pod (Android, the agent and the VPN sidecar together), plus its
+swap when it may swap (its cgroup's swap limit, capped at the node's swap). Android in redroid runs on the node's kernel, whose `/proc` shows
 the whole node, so an emulator's device CPU and memory are the Pod's: its
 cores are the Pod's CPU limit, its memory the Pod's memory limit, and the
 app's CPU is a percent of that limit. Its sensor readings and the total of

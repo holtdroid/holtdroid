@@ -71,7 +71,7 @@ func (n staticNode) Host(context.Context) (contract.HostInfo, error) {
 func TestInventory(t *testing.T) {
 	mux := http.NewServeMux()
 	contract.RegisterNode(humago.New(mux, huma.DefaultConfig("test", "v1")), staticNode{
-		CPU: "Intel(R) Core(TM) i5-8500T", Cores: 6, Load1: 1.5, MemoryAvailable: 8 << 30,
+		CPU: "Intel(R) Core(TM) i5-8500T", Cores: 6, Load1: 1.5, MemoryAvailable: 8 << 30, SwapTotal: 4 << 30, SwapFree: 3 << 30, Zram: 4 << 30,
 		Thermal: []contract.Temperature{{Source: contract.TemperatureHost, Type: "coretemp", Name: "Package id 0", Celsius: 52}},
 	})
 	srv := httptest.NewServer(mux)
@@ -115,7 +115,7 @@ func TestInventory(t *testing.T) {
 	}
 	h := k.Host
 	if h.Hostname != "k3s-1" || h.OS != "NixOS 25.05" || h.Kubelet != "v1.33.4+k3s1" || h.CPU != "Intel(R) Core(TM) i5-8500T" || h.MemoryTotal != 31<<30 ||
-		h.Load1 != 1.5 || len(h.Thermal) != 1 || len(h.Conditions) != 1 || h.Conditions[0] != "DiskPressure" {
+		h.Load1 != 1.5 || h.SwapTotal != 4<<30 || h.SwapFree != 3<<30 || h.Zram != 4<<30 || len(h.Thermal) != 1 || len(h.Conditions) != 1 || h.Conditions[0] != "DiskPressure" {
 		t.Errorf("k3s-1 host %+v", h)
 	}
 	if k3 := inv.Devices[2]; k3.Error != "node-info: no running pod on this node" || k3.Host.Conditions[0] != "NotReady" {

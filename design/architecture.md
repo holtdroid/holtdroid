@@ -62,7 +62,7 @@ from the `holtdroid-redroid` image (own repository, decision #82).
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `api`               | UI REST API and static web UI, artifact sources (list, watch, uploads), APK cache, provider registry, session proxy `/s/{provider}/{id}/*` (HTTP + WebSocket), activity tracking, idle/TTL reaper, auth | source stores, providers, agents       |
 | `provider-emulator` | Owns emulator sessions: slot accounting, creates/deletes session Pods and their per-session Secrets (rendered sing-box config), reports capabilities                                                    | Kubernetes API                         |
-| `node-info`         | DaemonSet on session nodes: CPU, memory, load and temperature sensors of its node from `/proc` and `/sys`, for the Inventory page (Node API)                                                            | nothing; the emulator provider asks it |
+| `node-info`         | DaemonSet on session nodes: CPU, memory, swap (zram included), load and temperature sensors of its node from `/proc` and `/sys`, for the Inventory page (Node API)                                                            | nothing; the emulator provider asks it |
 | `agent`             | Runs inside a session: boots the device, installs and launches the APK under Frida, serves the screen, DevTools proxy, clipboard, network control, status events                                        | ADB, Frida, sing-box clash API         |
 
 The **api is stateless**. Providers are the source of truth for sessions; the
@@ -271,7 +271,7 @@ and what the provider can tell about it: phones answer from adb without root
 `/proc`, `df /data`) plus the USB host itself (`hostinfo`); the
 emulator provider builds a `HostInfo` per node from the Node object and asks
 the node-info Pod on that node (Node API) for the CPU model, load, free
-memory and sensors, once per slot of that node, and sets `Slot.group` to
+memory, swap (and its zram share) and sensors, once per slot of that node, and sets `Slot.group` to
 the node's name so the page groups slots by machine. Android isn't asked: in
 redroid it reads the node's kernel anyway.
 Nothing is cached; the page polls every 10 s.

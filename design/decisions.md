@@ -7551,3 +7551,37 @@ container never swaps; `agentResources.limits.swap` is refused.
 With a disk swap file instead of zram, swapped pages are slow to come back,
 so it suits as a guard against OOM rather than as extra memory.
 
+
+### #241 — Swap per device, in host info and in the device's metrics
+
+**Context.** Decision #240 gave the whole provider one swap setting, and
+nothing showed whether a host had swap or whether a device used it: the
+inventory listed only memory, the device card only the container's memory,
+and a daemon that can't limit swap silently ignored the setting.
+
+**Decision.** A persistent device's `resources.swap` (`DeviceResources.Swap`)
+overrides `resources.limits.swap` for its runs; `0` gives it no swap, empty
+keeps the provider's. `HostInfo` reports the host's `swapTotal`, `swapFree`
+and `zram` (the part of swap on `/dev/zram*`, from `/proc/swaps`), filled by
+`hostinfo.Read` and so by node-info, the phones' host and provider-docker;
+the emulator provider copies them from node-info. The agent's `HostLoad`
+reports the Android container's `swapUsed` (`memory.swap.current`) and
+`swapLimit` (`memory.swap.max`, `max` meaning the node's swap, capped at the
+node's `SwapTotal`); `swapLimit` is 0, not -1, when the container may not
+swap, the node has none or the cgroup has no swap accounting, so a device
+with no usable swap shows no swap tile. Docker sets `MemorySwap` only
+together with `Memory`, so provider-docker refuses a device's
+`resources.swap` (`0` included) when neither the device nor
+`resources.limits.memory` gives a memory limit, and a `resources.limits.swap`
+without `resources.limits.memory`. provider-docker warns at startup, without
+failing, whenever Docker's `/info` reports `SwapLimit: false` (Docker then
+drops every swap limit and containers may swap without one, whatever the
+provider's or a device's setting; cgroup v2 or `swapaccount=1` fixes it), and
+when `resources.limits.swap` is set but the host's `/proc/meminfo` shows no
+swap.
+
+**Consequences.** The inventory shows swap and zram next to a node's memory
+and the device card a Swap tile beside the container's memory. "No swap"
+holds only where Docker can limit swap; on a daemon without swap accounting
+the startup warning is the only signal.
+Recordings still summarise only memory.

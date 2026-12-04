@@ -1954,6 +1954,16 @@ export interface components {
              */
             memoryUsed: number;
             /**
+             * Format: int64
+             * @description swap the container may use: its limit capped at the node's swap; 0 when it may not swap, the node has none or the cgroup has no swap accounting
+             */
+            swapLimit?: number;
+            /**
+             * Format: int64
+             * @description bytes of the container's memory in swap
+             */
+            swapUsed?: number;
+            /**
              * Format: double
              * @description percent of the interval the container was CPU-throttled
              */

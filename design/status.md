@@ -256,7 +256,7 @@ deployment"):
 - Session load (decision #40), shown in the cards next to the phone since
   decision #94: the app card has fps, jank and CPU/PSS per process, the
   device card the device, storage, temperatures and the session Pod's
-  CPU/memory/throttling; network is in the network card, the stream in the
+  CPU/memory/throttling, and its swap when it may swap; network is in the network card, the stream in the
   stream card.
 - Audit log and telemetry (Phase 4.9, decision #44): audit events (schema 1)
   from the api and the ssh-gateway as JSON lines on stdout, optionally OTLP
@@ -295,7 +295,7 @@ deployment"):
 - Inventory page for admins (decision #79): every slot of every provider
   with its session, phones' model, Android, build, battery, memory,
   storage and sensors over adb, the USB host and emulator nodes (Node
-  object plus `holtdroid node-info` on each node: CPU, load, memory,
+  object plus `holtdroid node-info` on each node: CPU, load, memory, swap and zram,
   thermal zones and hwmon); hold a slot or a whole provider for
   maintenance (ConfigMap for emulators, the state file for phones).
   Not tried on the cluster yet.

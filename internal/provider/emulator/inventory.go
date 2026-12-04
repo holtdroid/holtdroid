@@ -192,6 +192,7 @@ func mergeHost(h *contract.HostInfo, live contract.HostInfo) {
 	h.Cores = cmp.Or(live.Cores, h.Cores)
 	h.MemoryTotal = cmp.Or(live.MemoryTotal, h.MemoryTotal)
 	h.MemoryAvailable = live.MemoryAvailable
+	h.SwapTotal, h.SwapFree, h.Zram = live.SwapTotal, live.SwapFree, live.Zram
 	h.Load1, h.Load5, h.Load15 = live.Load1, live.Load5, live.Load15
 	h.Uptime = live.Uptime
 	if live.Thermal != nil {

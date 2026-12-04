@@ -161,8 +161,8 @@ Each session Pod has three containers sharing one network namespace:
   `127.0.0.1:27042`, roots adbd, enables the screen's cutout overlay,
   installs and instruments the app and serves the Agent API. The node's
   `/sys/fs/cgroup` is mounted read-only at `/host/cgroup` so the device card
-  shows the `android` container's CPU and memory (its limits, or the node's
-  without them), and `/data` against `redroid.dataSize` rather than the
+  shows the `android` container's CPU, memory and swap (its limits, or the
+  node's without them), and `/data` against `redroid.dataSize` rather than the
   node's disk.
 - `vpn`: the sing-box sidecar, when locations are configured.
 
@@ -393,10 +393,12 @@ every slot coloured by what runs on it sits on top, then each node with its
 cores, memory and OS image, the conditions it reports (`NotReady`,
 `DiskPressure`, …) and its slots as tiles showing the app and owner of the
 session on each. With `nodeInfo` set, a small `holtdroid node-info` Pod on
-each node adds the CPU model, load, free memory, uptime and every
+each node adds the CPU model, load, free memory, swap (and whether it is zram),
+uptime and every
 temperature sensor the node exposes (thermal zones and hwmon: CPU package
 and cores, NVMe drives, chipsets); the card shows CPU load, memory and the
-hottest sensor as meters. It reads `/proc` and `/sys`, which are host-wide
+hottest sensor as meters, and the node's details add a swap meter when the
+node has swap. It reads `/proc` and `/sys`, which are host-wide
 inside an ordinary container, so it runs unprivileged as non-root. Open a
 slot for its node's kernel, kubelet and container runtime, every sensor and
 the session on it (owner, age, idle time, when it stops on its own, VPN

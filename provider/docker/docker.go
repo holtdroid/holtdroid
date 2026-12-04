@@ -170,8 +170,10 @@ func (c Config) Validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("imagePullPolicy %q must be Always, IfNotPresent or Never", c.ImagePullPolicy))
 	}
-	if _, _, _, err := c.Resources.parse(); err != nil {
+	if mem, _, swap, err := c.Resources.parse(); err != nil {
 		errs = append(errs, fmt.Errorf("resources: %w", err))
+	} else if swap > 0 && mem == 0 {
+		errs = append(errs, errors.New("resources: limits.swap needs limits.memory, since Docker limits swap only together with memory"))
 	}
 	if _, _, swap, err := c.AgentResources.parse(); err != nil {
 		errs = append(errs, fmt.Errorf("agentResources: %w", err))
@@ -235,6 +237,7 @@ type launch struct {
 	device    string
 	volume    string
 	mem, cpu  int64
+	swap      *int64
 	dataLimit int64
 }
 
@@ -342,6 +345,7 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		return nil, fmt.Errorf("docker info: %w", err)
 	}
 	p.arch = info.Architecture
+	p.warnSwap(info)
 	if p.hostName == "" {
 		if info.Name != "" {
 			p.hostName = info.Name
@@ -358,6 +362,18 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		return nil, fmt.Errorf("docker network %q: %w", p.network, err)
 	}
 	return p, nil
+}
+
+func (p *Provider) warnSwap(info DaemonInfo) {
+	if !info.SwapLimit {
+		p.log.Warn("the Docker daemon can't limit swap on this kernel, so Docker ignores resources.limits.swap and devices' resources.swap, and Android containers may use the host's swap without a limit; use cgroup v2 or boot with swapaccount=1", "swap", p.swap)
+	}
+	if p.swap <= 0 {
+		return
+	}
+	if h := hostinfo.Read(p.root); h.MemoryTotal > 0 && h.SwapTotal == 0 {
+		p.log.Warn("resources.limits.swap is set but the host has no swap, so the Android container can't swap; add swap, best zram", "swap", p.swap)
+	}
 }
 
 // detectNetwork inspects the provider's own container (when running inside
@@ -1084,7 +1100,7 @@ func (p *Provider) androidHostConfig(r session.Redroid, run launch, netOwnerID s
 		CgroupnsMode:  "private",
 		Mounts:        []Mount{{Type: "volume", Source: run.volume, Target: "/data"}},
 		Memory:        run.mem,
-		MemorySwap:    memorySwap(run.mem, p.swap),
+		MemorySwap:    memorySwap(run.mem, *cmp.Or(run.swap, &p.swap)),
 		NanoCPUs:      run.cpu,
 		RestartPolicy: RestartPolicy{Name: "no"},
 	}

@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -174,6 +175,16 @@ func (p *Provider) launchOf(spec contract.DeviceSpec) (launch, error) {
 			}
 			run.cpu = q.MilliValue() * 1_000_000
 		}
+		if r.Swap != "" {
+			q, err := resource.ParseQuantity(r.Swap)
+			if err != nil || q.Sign() < 0 {
+				return run, fmt.Errorf("%w: resources.swap %q is not a quantity of zero or more", contract.ErrInvalid, r.Swap)
+			}
+			run.swap = new(q.Value())
+		}
+	}
+	if run.swap != nil && cmp.Or(run.mem, p.memLimit) == 0 {
+		return run, fmt.Errorf("%w: resources.swap needs a memory limit, from resources.memory or the provider's resources.limits.memory", contract.ErrInvalid)
 	}
 	return run, nil
 }
