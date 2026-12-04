@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -206,5 +207,24 @@ func TestDevicesRoundTrip(t *testing.T) {
 	}
 	if list, err := c.List(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("sessions after delete %+v, %v", list, err)
+	}
+}
+
+type brokenExport struct{ *fake.Provider }
+
+func (brokenExport) ExportSnapshot(context.Context, string, string) (io.ReadCloser, error) {
+	return io.NopCloser(io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(errors.New("disk gone")))), nil
+}
+
+func TestExportSnapshotAbortsOnError(t *testing.T) {
+	p := brokenExport{fake.New(fake.Config{Slots: 1, StepDelay: time.Hour})}
+	c := contract.NewProviderClient(serve(t, func(api huma.API) { contract.RegisterProvider(api, p) }), nil)
+	rc, err := c.ExportSnapshot(context.Background(), "d1", "s1")
+	if err == nil {
+		defer rc.Close()
+		_, err = io.ReadAll(rc)
+	}
+	if err == nil {
+		t.Fatal("a broken export must not end like a complete one")
 	}
 }

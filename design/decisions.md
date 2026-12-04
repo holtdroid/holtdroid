@@ -7412,7 +7412,9 @@ volume labels are fixed at creation and the copy came after it.
 - The same probe feeds a **disk guard**: a snapshot or import that would
   leave less free space than the larger of `snapshots.minFree` (5Gi) and
   `snapshots.minFreePercent` (10 %) answers the new `contract.ErrNoSpace`,
-  HTTP 507. `ErrNoCapacity` (409) means no free slot, and a full disk is a
+  HTTP 507. Copies in flight hold their size against the free space until
+  they end, so parallel snapshots into different devices can't share one
+  reserve. `ErrNoCapacity` (409) means no free slot, and a full disk is a
   different thing for the caller to show.
 - The archive is a **zstd-compressed tar** (`klauspost/compress`, already a
   dependency for app data) whose first entry is the manifest

@@ -269,7 +269,8 @@ of the filesystem holding it (`df`) in a helper before it copies, and keeps
 the size in the volume label `holtdroid.snapshot-size`; the marker file
 holds it too. A snapshot or import that would leave less free than the
 larger of `snapshots.minFree` (5Gi) and `snapshots.minFreePercent` (10) of
-the filesystem answers 507 (`contract.ErrNoSpace`); an import over
+the filesystem, counting copies still in flight, answers 507
+(`contract.ErrNoSpace`); an import over
 `snapshots.maxImport` (64Gi) answers 413 before anything is created. Export
 streams Docker's archive of the snapshot volume, mounted read-only in a
 helper container that never starts, through the provider; import checks the

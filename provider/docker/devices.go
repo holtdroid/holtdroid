@@ -495,9 +495,11 @@ func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.C
 		if err != nil {
 			return err
 		}
-		if err := p.checkSpace(pr, pr.size); err != nil {
+		release, err := p.reserveSpace(pr, pr.size)
+		if err != nil {
 			return err
 		}
+		defer release()
 		s.Size = pr.size
 		vol, err := p.createSnapshotVolume(ctx, id, s)
 		if err != nil {

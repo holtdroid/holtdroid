@@ -291,7 +291,9 @@ func registerDevices(api huma.API, p Provider) {
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
 			defer rc.Close()
 			hc.SetHeader("Content-Type", SnapshotArchiveType)
-			_, _ = io.Copy(hc.BodyWriter(), rc)
+			if _, err := io.Copy(hc.BodyWriter(), rc); err != nil {
+				panic(http.ErrAbortHandler)
+			}
 		}}, nil
 	})
 

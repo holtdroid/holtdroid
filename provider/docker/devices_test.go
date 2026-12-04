@@ -480,6 +480,7 @@ func TestDockerSnapshotExportImport(t *testing.T) {
 		{"setuid", snapshotArchive(t, m, tar.Header{Name: "su", Typeflag: tar.TypeReg, Mode: 0o4755, Size: 1}), contract.ErrInvalid},
 		{"symlink out", snapshotArchive(t, m, tar.Header{Name: "a/l", Typeflag: tar.TypeSymlink, Linkname: "../../etc"}), contract.ErrInvalid},
 		{"through a symlink", snapshotArchive(t, m, tar.Header{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "/etc"}, reg("l/passwd", 1)), contract.ErrInvalid},
+		{"through a hard link to a symlink", snapshotArchive(t, m, tar.Header{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "/etc"}, tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "l"}, reg("h/passwd", 1)), contract.ErrInvalid},
 		{"hard link out", snapshotArchive(t, m, tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "../etc/shadow"}), contract.ErrInvalid},
 		{"more than declared", snapshotArchive(t, m, reg("a", 60), reg("b", 60)), contract.ErrInvalid},
 		{"second marker", snapshotArchive(t, m, reg(".holtdroid-snapshot", 1)), contract.ErrInvalid},

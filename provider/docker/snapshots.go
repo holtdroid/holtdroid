@@ -54,13 +54,22 @@ func (p *Provider) probe(ctx context.Context, device, vol string, du bool) (disk
 	return out, nil
 }
 
-func (p *Provider) checkSpace(d diskProbe, need int64) error {
+// reserveSpace holds need bytes of the host's disk until release is called,
+// so concurrent copies into different devices can't share one reserve.
+func (p *Provider) reserveSpace(d diskProbe, need int64) (release func(), err error) {
 	minFree, _, _ := p.cfg.Snapshots.parse()
 	reserve := max(minFree, d.total/100*int64(p.cfg.Snapshots.MinFreePercent))
-	if d.avail-need < reserve {
-		return fmt.Errorf("%w: a snapshot of %d bytes would leave %d of %d bytes free on the Docker host, under the reserve of %d", contract.ErrNoSpace, need, max(d.avail-need, 0), d.total, reserve)
+	p.devMu.Lock()
+	defer p.devMu.Unlock()
+	if left := d.avail - p.reserved - need; left < reserve {
+		return nil, fmt.Errorf("%w: a snapshot of %d bytes would leave %d of %d bytes free on the Docker host, under the reserve of %d", contract.ErrNoSpace, need, max(left, 0), d.total, reserve)
 	}
-	return nil
+	p.reserved += need
+	return func() {
+		p.devMu.Lock()
+		p.reserved -= need
+		p.devMu.Unlock()
+	}, nil
 }
 
 // readFile reads one regular file out of a container.
@@ -256,9 +265,11 @@ func (p *Provider) importInto(ctx context.Context, device, vol string, tr *tar.R
 	if err != nil {
 		return err
 	}
-	if err := p.checkSpace(pr, size); err != nil {
+	release, err := p.reserveSpace(pr, size)
+	if err != nil {
 		return err
 	}
+	defer release()
 	cid, err := p.createHelper(context.WithoutCancel(ctx), device, "true", []Mount{writable(vol, archiveRoot)})
 	if err != nil {
 		return err
@@ -330,6 +341,9 @@ func copyImport(w io.Writer, tr *tar.Reader, size int64) (*tar.Header, error) {
 			link = path.Clean(h.Linkname)
 			if path.IsAbs(link) || escapes(link) || link == "." || hasSymlinkParent(link, symlinks) {
 				return nil, fmt.Errorf("%w: hard link %s points out of the snapshot", contract.ErrInvalid, h.Name)
+			}
+			if symlinks[link] {
+				symlinks[name] = true
 			}
 		default:
 			return nil, fmt.Errorf("%w: %s is neither a file, a directory nor a link", contract.ErrInvalid, h.Name)

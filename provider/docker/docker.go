@@ -249,6 +249,7 @@ type Provider struct {
 
 	devMu    sync.Mutex
 	devLocks map[string]*deviceLock
+	reserved int64
 }
 
 type Option func(*Provider)
