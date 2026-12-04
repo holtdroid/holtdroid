@@ -85,7 +85,7 @@ describe("screenQuery", () => {
   })
   test("read-only", () => {
     expect(screenQuery({ codec: "av1", maxSize: 0, maxFps: 0, bitRate: 1, readOnly: true })).toBe(
-      "codec=av1&maxSize=0&maxFps=0&bitRate=1&readonly=1",
+      "codec=av1&maxSize=0&bitRate=1&readonly=1",
     )
   })
 })
