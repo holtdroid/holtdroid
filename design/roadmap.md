@@ -430,7 +430,8 @@ Goal: several Android devices per node instead of one emulator per node.
 - [x] Device screen as the `@holtdroid/device-screen` workspace package in `web/packages/device-screen` (decision #230): headless hook, canvas component with an imperative handle, audio and stream helpers; the portal consumes it as `workspace:*`; consumers take it from the Go module of the same commit
 - [x] Device snapshots (decision #233): create, restore and delete on a stopped device (`DELETE /v1/devices/{id}/snapshots/{snapshot}` is new); `provider/docker` copies the data volume into a labelled snapshot volume with a helper container of the session image, `provider/fake` keeps them in memory
 - [x] Spike: changing a device's refresh rate at runtime (Molo §12a) is a no-go below 20 Hz; idle devices turn the screen off instead (decision #234)
-- [ ] Device export/import and image updates with a health gate; reconcile of device runs after a Docker host reboot; btrfs/reflink snapshots of a running device (Molo P2)
+- [x] Snapshot sizes, a disk guard and export/import (decision #236): `holtdroid.snapshot-size` measured before the copy, `snapshots.minFree`/`minFreePercent` → 507 (`contract.ErrNoSpace`), `GET …/snapshots/{snapshot}/export` and `POST …/snapshots/import` with a zstd tar and a manifest, checked on import; `provider/docker` through the Engine archive API, `provider/fake` in memory
+- [ ] Image updates with a health gate; reconcile of device runs after a Docker host reboot; btrfs/reflink snapshots of a running device; retention (Molo P2)
 - [ ] `doctor`
 - [ ] `contract/conformance` (also listed in Phase 1)
 

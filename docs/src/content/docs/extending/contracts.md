@@ -62,7 +62,15 @@ A stopped device can be snapshotted and rolled back:
 `DELETE /v1/devices/{id}/snapshots/{snapshot}`; a device with a run answers
 `423`. The Docker provider copies the device's data volume into a separate
 volume per snapshot on the same host, so a snapshot is a rollback point,
-not a backup, and takes as long as copying the data. The Docker and fake
+not a backup, and takes as long as copying the data.
+`GET /v1/devices/{id}/snapshots/{snapshot}/export` streams a snapshot as a
+zstd-compressed tar that starts with a `.holtdroid-snapshot` manifest
+(`{version, size, label, createdAt}`), and
+`POST /v1/devices/{id}/snapshots/import?label=…` turns such an archive into
+a new snapshot of a device, on the same host or another one. An import that
+is larger than the provider allows answers `413`, an archive with absolute
+paths, device nodes or setuid files `400`, and a snapshot or import that
+would leave the host short of disk `507`. The Docker and fake
 providers implement devices; the others answer `501`. The portal itself
 doesn't use devices yet.
 

@@ -69,6 +69,21 @@ Everything under `internal/` may change at any time.
   longer time out. While a copy runs, `provider/docker` answers
   `contract.ErrBusy` for every operation on that device and keeps serving
   the others.
+- Snapshot export/import, sizes and a disk guard (decision #236), a
+  minor-level change: `contract.DeviceProvider` gains `ExportSnapshot` and
+  `ImportSnapshot` (`GET /v1/devices/{id}/snapshots/{snapshot}/export`,
+  `POST /v1/devices/{id}/snapshots/import`, with the `ProviderClient`
+  methods), so other implementations must add them (returning
+  `contract.ErrUnsupported` is enough). New: `contract.ErrNoSpace` (507),
+  `SnapshotManifest`, `ImportSnapshot`, `WriteSnapshotManifest`,
+  `ReadSnapshotManifest` and the `SnapshotManifestName`,
+  `SnapshotArchiveVersion` and `SnapshotArchiveType` constants.
+  `docker.Engine` gains `CopyToContainer` and `CopyFromContainer`, so
+  custom engines must add them; `docker.Config.Snapshots`
+  (`SnapshotLimits`: `MinFree`, `MinFreePercent`, `MaxImport`) refuses
+  snapshots and imports that would fill the host. `provider/docker`
+  snapshots now report `Size`, and `CreateSnapshot` may answer
+  `contract.ErrNoSpace`.
 - `contract.Version`, `Capabilities.ContractVersion` and
   `StatusEvent.ContractVersion`; `contract.ErrUnsupported` maps to 501.
 - `CreateSession.ArtifactURL`, `ArtifactRef` and `Package` are optional:

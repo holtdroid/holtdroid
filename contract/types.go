@@ -16,6 +16,9 @@ var (
 	// ErrUnsupported answers an optional part of a contract that an
 	// implementation doesn't offer, such as Devices or snapshots.
 	ErrUnsupported = errors.New("not supported")
+	// ErrNoSpace refuses a write that would leave the host with less free
+	// disk than its provider keeps in reserve.
+	ErrNoSpace = errors.New("not enough free disk space")
 )
 
 type Health struct {

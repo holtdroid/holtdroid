@@ -1,10 +1,13 @@
 package contract_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +62,11 @@ func TestDevicesUnsupported(t *testing.T) {
 		{"snapshot", func() error { _, err := c.CreateSnapshot(ctx, "d1", contract.CreateSnapshot{}); return err }},
 		{"restore", func() error { _, err := c.RestoreSnapshot(ctx, "d1", "s1"); return err }},
 		{"delete snapshot", func() error { return c.DeleteSnapshot(ctx, "d1", "s1") }},
+		{"export", func() error { _, err := c.ExportSnapshot(ctx, "d1", "s1"); return err }},
+		{"import", func() error {
+			_, err := c.ImportSnapshot(ctx, "d1", contract.ImportSnapshot{}, strings.NewReader("x"))
+			return err
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := tc.call(); !errors.Is(err, contract.ErrUnsupported) {
@@ -158,6 +166,28 @@ func TestDevicesRoundTrip(t *testing.T) {
 	d = running()
 	if st, err := contract.NewAgentClient(d.Run.AgentURL, nil).Device(ctx); err != nil || !st.DarkMode {
 		t.Fatalf("settings after a restore %+v, %v", st, err)
+	}
+	rc, err := c.ExportSnapshot(ctx, "phone", snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := c.ImportSnapshot(ctx, "phone", contract.ImportSnapshot{}, bytes.NewReader(archive))
+	if err != nil || copied.ID == snap.ID || copied.Label != "dark" || copied.Size != snap.Size || copied.Size == 0 {
+		t.Fatalf("import %+v of %+v, %v", copied, snap, err)
+	}
+	if _, err := c.ImportSnapshot(ctx, "phone", contract.ImportSnapshot{}, strings.NewReader("junk")); !errors.Is(err, contract.ErrInvalid) {
+		t.Fatalf("import junk: %v", err)
+	}
+	if _, err := c.ExportSnapshot(ctx, "phone", "nope"); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("export unknown: %v", err)
+	}
+	if err := c.DeleteSnapshot(ctx, "phone", copied.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := c.DeleteSnapshot(ctx, "phone", snap.ID); err != nil {
 		t.Fatal(err)

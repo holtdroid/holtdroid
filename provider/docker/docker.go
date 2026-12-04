@@ -91,6 +91,41 @@ type Config struct {
 	// HostCgroup is the host's cgroup v2 mount passed read-only into agent
 	// containers so device load metrics work; empty disables it.
 	HostCgroup string
+	Snapshots  SnapshotLimits
+}
+
+// SnapshotLimits guard the Docker host's disk. A snapshot or an import that
+// would leave its volume's filesystem with less than the larger of MinFree
+// and MinFreePercent free is refused with contract.ErrNoSpace; MaxImport
+// caps an imported snapshot's size (contract.ErrTooLarge). Sizes are
+// quantities such as 5Gi; empty or zero turns a check off.
+type SnapshotLimits struct {
+	MinFree        string
+	MinFreePercent int
+	MaxImport      string
+}
+
+func (l SnapshotLimits) parse() (minFree, maxImport int64, err error) {
+	q := func(field, v string) (int64, error) {
+		if v == "" {
+			return 0, nil
+		}
+		n, err := resource.ParseQuantity(v)
+		if err != nil || n.Sign() < 0 {
+			return 0, fmt.Errorf("snapshots.%s %q is not a size", field, v)
+		}
+		return n.Value(), nil
+	}
+	if minFree, err = q("minFree", l.MinFree); err != nil {
+		return 0, 0, err
+	}
+	if maxImport, err = q("maxImport", l.MaxImport); err != nil {
+		return 0, 0, err
+	}
+	if l.MinFreePercent < 0 || l.MinFreePercent > 100 {
+		return 0, 0, fmt.Errorf("snapshots.minFreePercent %d is not a percentage", l.MinFreePercent)
+	}
+	return minFree, maxImport, nil
 }
 
 func DefaultConfig() Config {
@@ -106,6 +141,7 @@ func DefaultConfig() Config {
 		AgentResources:  Resources{Limits: map[string]string{"memory": "1Gi"}},
 		VPN:             vpn.DefaultConfig(),
 		HostCgroup:      "/sys/fs/cgroup",
+		Snapshots:       SnapshotLimits{MinFree: "5Gi", MinFreePercent: 10, MaxImport: "64Gi"},
 	}
 }
 
@@ -148,6 +184,9 @@ func (c Config) Validate() error {
 		seen[n] = true
 	}
 	if err := c.VPN.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if _, _, err := c.Snapshots.parse(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)

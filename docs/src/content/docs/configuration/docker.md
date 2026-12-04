@@ -46,6 +46,10 @@ vpn:
   locations: [] # same format as provider-emulator; empty disables VPN sidecar
 stateFile: /var/lib/holtdroid/docker-state.json # optional; empty keeps mutable state in memory
 hostCgroup: /sys/fs/cgroup # mounted read-only into agent for device load metrics; empty disables
+snapshots:
+  minFree: 5Gi # keep at least this much disk free on the Docker host
+  minFreePercent: 10 # and at least this share of it; the larger one applies
+  maxImport: 64Gi # largest snapshot an import accepts
 ```
 
 | Key                                                                      | Meaning                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -65,6 +69,8 @@ hostCgroup: /sys/fs/cgroup # mounted read-only into agent for device load metric
 | `vpn`                                                                    | Same `vpn` section as [`provider-emulator`](/configuration/emulator/#vpn). When locations are configured, `provider-docker` starts a `sing-box` container on `network`, uploads the rendered `config.json` into it via the Docker archive API before starting, and joins both `android` and `agent` to its network namespace (`network_mode: container:<vpn>`).                               |
 | `stateFile`                                                              | Optional JSON file persisting maintenance holds, `lastActivity` timestamps and in-place swapped `artifactRef`s across restarts (Docker container labels are immutable). Running sessions themselves always survive restarts through their container labels.                                                                                                                                   |
 | `hostCgroup`                                                             | Host cgroup v2 directory mounted read-only at `/host/cgroup` in the agent container so the session Device card shows Android's container CPU and memory usage. Set to `""` to disable.                                                                                                                                                                                                        |
+| `snapshots.minFree`, `snapshots.minFreePercent`                          | Disk guard for device snapshots and imports: one that would leave the filesystem holding Docker's volumes with less free space than the larger of the two is refused with `507`. Defaults `5Gi` and `10`; `0` turns a check off.                                                                                                                                                              |
+| `snapshots.maxImport`                                                    | Largest snapshot, uncompressed, that `POST /v1/devices/{id}/snapshots/import` accepts (`413` above it). Default `64Gi`; `0` turns the limit off.                                                                                                                                                                                                                                              |
 
 ## Container layout
 
@@ -74,6 +80,8 @@ Each session is a group of containers labelled `holtdroid.managed-by=holtdroid-p
 - **With VPN:** `holtdroid-session-<id>-vpn` (`sing-box`) joins `network` and owns the network namespace; both `android` and `agent` join it via `network_mode: container:<vpn>`.
 
 Stopping or reaping a session removes all containers and the `/data` volume carrying its session label.
+
+A persistent device keeps its `/data` in the volume `holtdroid-device-<id>`, and each of its snapshots is the volume `holtdroid-snapshot-<id>-<snapshot>`, labelled with its size. Snapshots, restores, exports and imports run short-lived helper containers of `image` (label `holtdroid.role=snapshot-helper`); while one runs, every other operation on that device answers `423`. An exported snapshot carries numeric owners, modes, symlinks and hard links, but no extended attributes.
 
 ## Host requirements and security
 

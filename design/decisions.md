@@ -7277,7 +7277,8 @@ provider stateless.
   starts of different devices never share one.
 - `DELETE /v1/devices/{id}/snapshots/{snapshot}` joins the contract;
   deleting a device deletes its snapshots. Docker snapshots report no size:
-  volume labels are fixed at creation, and `system df` walks every volume.
+  volume labels are fixed at creation, and `system df` walks every volume
+  (superseded by #236: the size is measured before the copy).
 - The fake provider keeps snapshots in memory as copies of the device
   settings it already carries between runs.
 
@@ -7392,3 +7393,57 @@ the request cap; binary response bodies are no longer in the HAR or in
 recordings. A `seq` restarts from 1 when the agent restarts, together with
 the ring, so a client that sees `last` go backwards starts over. Per-app
 deny lists, capture windows and masking stay in Molo.
+
+### #236 — Snapshot sizes are measured before the copy; export streams Docker's archive API
+
+**Context.** Molo's P2 (§5.4) wants snapshot sizes, a disk guard in front
+of anything that fills the host, and export/import for backups and moving a
+device between servers. #233 left Docker snapshots without a size because
+volume labels are fixed at creation and the copy came after it.
+
+**Decision.**
+
+- The size is measured **before** the copy, not after: a helper runs
+  `du -sb` on the stopped device's volume and `df` on its filesystem, then
+  the snapshot volume is created with the label `holtdroid.snapshot-size`.
+  The device is locked as copying, so its data can't change in between.
+  Listing stays one volume list, with no companion object and nothing in
+  `stateFile`. The marker holds the size as well.
+- The same probe feeds a **disk guard**: a snapshot or import that would
+  leave less free space than the larger of `snapshots.minFree` (5Gi) and
+  `snapshots.minFreePercent` (10 %) answers the new `contract.ErrNoSpace`,
+  HTTP 507. `ErrNoCapacity` (409) means no free slot, and a full disk is a
+  different thing for the caller to show.
+- The archive is a **zstd-compressed tar** (`klauspost/compress`, already a
+  dependency for app data) whose first entry is the manifest
+  `.holtdroid-snapshot` with version, size, label and creation time. The
+  size up front lets an import check `snapshots.maxImport` (64Gi, 413) and
+  the disk guard before it creates anything, and lets it refuse an archive
+  that holds more than it declared. Encryption and uploads to S3 stay with
+  Molo; the contract moves plain bytes.
+- Export and import use the Engine API's **archive endpoints**
+  (`CopyFromContainer`, `CopyToContainer`) on a helper container that is
+  created but never started, with the snapshot volume mounted. No tar in
+  the image, no attach streams. The provider rewrites the stream on the way
+  through: export drops the on-disk marker and writes the manifest first;
+  import refuses absolute paths, `..`, paths through symlinks, hard links
+  out of the snapshot, device nodes, FIFOs and setuid files (setgid only on
+  directories), and writes fresh headers with numeric owners, mode, times
+  and link targets. Docker unpacks with the headers' owners and skips the
+  root directory, so a last helper sets the root's owner and mode and
+  writes the marker after `sync`. Extended attributes aren't carried:
+  Docker's archive writer keeps only `security.capability`, which an import
+  shouldn't grant anyway.
+- Export and import hold the device like a copy: its other operations
+  answer 423 until the stream ends. The helper is a `snapshot-helper`, so a
+  provider restart mid-stream leaves nothing that the next operation on the
+  device doesn't remove.
+
+**Consequences.** A snapshot costs one more helper run (the probe) and a
+`du` walk, which also warms the cache for `cp`. An export of a snapshot made
+before this change runs the probe to learn its size. An export can't be
+piped straight into an import of the same device, since both hold it;
+buffer it or import into another device. `contract.DeviceProvider` gains
+`ExportSnapshot` and `ImportSnapshot`, and `docker.Engine` gains
+`CopyToContainer` and `CopyFromContainer` (CHANGELOG). btrfs or reflink
+snapshots, live snapshots and retention stay with Molo's P2.

@@ -2,7 +2,9 @@ package contract
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -105,6 +107,10 @@ type DeviceProvider interface {
 	CreateSnapshot(ctx context.Context, id string, req CreateSnapshot) (Snapshot, error)
 	RestoreSnapshot(ctx context.Context, id, snapshot string) (Device, error)
 	DeleteSnapshot(ctx context.Context, id, snapshot string) error
+	// ExportSnapshot streams the snapshot as an archive (SnapshotManifest);
+	// the caller closes it.
+	ExportSnapshot(ctx context.Context, id, snapshot string) (io.ReadCloser, error)
+	ImportSnapshot(ctx context.Context, id string, req ImportSnapshot, archive io.Reader) (Snapshot, error)
 }
 
 const devicePattern = "^[a-z0-9][a-z0-9-]{0,62}$"
@@ -128,6 +134,17 @@ type createSnapshotInput struct {
 type snapshotInput struct {
 	ID       string `path:"id" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
 	Snapshot string `path:"snapshot" minLength:"1"`
+}
+
+type importSnapshotInput struct {
+	ID    string `path:"id" pattern:"^[a-z0-9][a-z0-9-]{0,62}$"`
+	Label string `query:"label"`
+	body  io.Reader
+}
+
+func (in *importSnapshotInput) Resolve(ctx huma.Context) []error {
+	in.body = ctx.BodyReader()
+	return nil
 }
 
 // ValidDeviceID reports whether id can name a device.
@@ -233,7 +250,7 @@ func registerDevices(api huma.API, p Provider) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "createSnapshot", Method: http.MethodPost, Path: "/v1/devices/{id}/snapshots", Tags: tags, DefaultStatus: http.StatusCreated,
-		Description: "Copies the stopped device's data into a new snapshot; 423 while the device has a run.",
+		Description: "Copies the stopped device's data into a new snapshot; 423 while the device has a run, 507 when the host would run short of disk.",
 	}, func(ctx context.Context, in *createSnapshotInput) (*body[Snapshot], error) {
 		dp, err := devices()
 		if err != nil {
@@ -255,6 +272,44 @@ func registerDevices(api huma.API, p Provider) {
 			return nil, toHuma(err)
 		}
 		return device(dp.RestoreSnapshot(ctx, in.ID, in.Snapshot))
+	})
+
+	archive := map[string]*huma.MediaType{SnapshotArchiveType: {Schema: &huma.Schema{Type: "string", Format: "binary"}}}
+	huma.Register(api, huma.Operation{
+		OperationID: "exportSnapshot", Method: http.MethodGet, Path: "/v1/devices/{id}/snapshots/{snapshot}/export", Tags: tags,
+		Description: "Streams the snapshot as a zstd-compressed tar that starts with its manifest (.holtdroid-snapshot).",
+		Responses:   map[string]*huma.Response{"200": {Description: "the archive", Content: archive}},
+	}, func(ctx context.Context, in *snapshotInput) (*huma.StreamResponse, error) {
+		dp, err := devices()
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		rc, err := dp.ExportSnapshot(ctx, in.ID, in.Snapshot)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &huma.StreamResponse{Body: func(hc huma.Context) {
+			defer rc.Close()
+			hc.SetHeader("Content-Type", SnapshotArchiveType)
+			_, _ = io.Copy(hc.BodyWriter(), rc)
+		}}, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "importSnapshot", Method: http.MethodPost, Path: "/v1/devices/{id}/snapshots/import", Tags: tags, DefaultStatus: http.StatusCreated,
+		Description:     "Creates a snapshot of the device from an exported archive. 413 over the provider's size limit, 507 when the host would run short of disk.",
+		RequestBody:     &huma.RequestBody{Required: true, Content: archive},
+		BodyReadTimeout: -1,
+	}, func(ctx context.Context, in *importSnapshotInput) (*body[Snapshot], error) {
+		dp, err := devices()
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		s, err := dp.ImportSnapshot(ctx, in.ID, ImportSnapshot{Label: in.Label}, in.body)
+		if err != nil {
+			return nil, toHuma(err)
+		}
+		return &body[Snapshot]{s}, nil
 	})
 
 	huma.Register(api, huma.Operation{
@@ -322,4 +377,27 @@ func (p *ProviderClient) RestoreSnapshot(ctx context.Context, id, snapshot strin
 
 func (p *ProviderClient) DeleteSnapshot(ctx context.Context, id, snapshot string) error {
 	return p.c.do(ctx, http.MethodDelete, snapshotPath(id, snapshot), nil, nil)
+}
+
+// ExportSnapshot streams the snapshot's archive; ctx bounds the whole transfer.
+func (p *ProviderClient) ExportSnapshot(ctx context.Context, id, snapshot string) (io.ReadCloser, error) {
+	resp, err := p.c.withTimeout(0).raw(ctx, http.MethodGet, snapshotPath(id, snapshot)+"/export", nil)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
+func (p *ProviderClient) ImportSnapshot(ctx context.Context, id string, req ImportSnapshot, archive io.Reader) (Snapshot, error) {
+	path := devicePath(id) + "/snapshots/import"
+	if req.Label != "" {
+		path += "?" + url.Values{"label": {req.Label}}.Encode()
+	}
+	resp, err := p.c.withTimeout(0).stream(ctx, http.MethodPost, path, SnapshotArchiveType, archive)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer resp.Body.Close()
+	var s Snapshot
+	return s, json.NewDecoder(resp.Body).Decode(&s)
 }

@@ -1,18 +1,24 @@
 package docker_test
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/provider/docker"
@@ -318,5 +324,181 @@ func TestDockerSnapshotCopyLocksOnlyItsDevice(t *testing.T) {
 	}
 	if _, err := p.StartDevice(ctx, "pixel"); err != nil {
 		t.Fatalf("start after the copy = %v", err)
+	}
+}
+
+func snapshotArchive(t *testing.T, m contract.SnapshotManifest, entries ...tar.Header) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	zw, err := zstd.NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(zw)
+	if err := contract.WriteSnapshotManifest(tw, m, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range entries {
+		data := make([]byte, h.Size)
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(tw.Close(), zw.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return &buf
+}
+
+func TestDockerSnapshotExportImport(t *testing.T) {
+	fd := newFakeDocker()
+	p := newTestProvider(t, fd, nil)
+	mux := http.NewServeMux()
+	contract.RegisterProvider(humago.New(mux, huma.DefaultConfig("docker", "v1")), p)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := contract.NewProviderClient(srv.URL, nil)
+	ctx := t.Context()
+	if _, err := c.PutDevice(ctx, "pixel", contract.DeviceSpec{Owner: "owner"}); err != nil {
+		t.Fatal(err)
+	}
+	fd.mu.Lock()
+	fd.volumeData["holtdroid-device-pixel"] = "settings v1"
+	fd.mu.Unlock()
+
+	snap, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{Label: "first"})
+	if err != nil || snap.Size != int64(len("settings v1")) {
+		t.Fatalf("snapshot = %+v, %v", snap, err)
+	}
+	if d, err := c.GetDevice(ctx, "pixel"); err != nil || len(d.Snapshots) != 1 || d.Snapshots[0] != snap {
+		t.Fatalf("device after snapshot = %+v, %v", d, err)
+	}
+
+	rc, err := c.ExportSnapshot(ctx, "pixel", snap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zstd.NewReader(bytes.NewReader(exported))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(zr)
+	m, err := contract.ReadSnapshotManifest(tr)
+	if err != nil || m.Size != snap.Size || m.Label != "first" || !m.CreatedAt.Equal(snap.CreatedAt) {
+		t.Fatalf("manifest = %+v, %v", m, err)
+	}
+	var names []string
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		names = append(names, fmt.Sprintf("%s %c %d:%d %o %s", h.Name, h.Typeflag, h.Uid, h.Gid, h.Mode, h.Linkname))
+	}
+	zr.Close()
+	want := []string{"./ 5 1000:1000 771 ", "data 0 10123:10123 600 ", "link 2 0:0 777 /data/data", "hard 1 0:0 600 data"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("exported entries %q, want %q", names, want)
+	}
+	if fd.byRole("snapshot-helper") != nil {
+		t.Fatal("export left its helper")
+	}
+	if _, err := c.ExportSnapshot(ctx, "pixel", "nope"); !errors.Is(err, contract.ErrNotFound) {
+		t.Fatalf("export unknown = %v, want ErrNotFound", err)
+	}
+
+	imported, err := c.ImportSnapshot(ctx, "pixel", contract.ImportSnapshot{Label: "copy"}, bytes.NewReader(exported))
+	if err != nil || imported.ID == snap.ID || imported.Label != "copy" || imported.Size != snap.Size || !imported.CreatedAt.Equal(snap.CreatedAt) {
+		t.Fatalf("import = %+v, %v", imported, err)
+	}
+	vol := "holtdroid-snapshot-pixel-" + imported.ID
+	fd.mu.Lock()
+	data, complete, unpacked := fd.volumeData[vol], fd.complete[vol], fd.unpacked[vol]
+	fd.mu.Unlock()
+	if data != "settings v1" || !complete || len(unpacked) != 3 || unpacked[0].Uid != 10123 || unpacked[0].Mode != 0o600 {
+		t.Fatalf("imported volume data %q, complete %v, entries %+v", data, complete, unpacked)
+	}
+	fd.mu.Lock()
+	last := fd.scripts[len(fd.scripts)-1]
+	fd.mu.Unlock()
+	if !strings.HasPrefix(last, "chown 1000:1000 /to && chmod 771 /to && ") || !strings.Contains(last, "printf %d 11 > /to/.holtdroid-snapshot") {
+		t.Fatalf("the import's last helper ran %q", last)
+	}
+	fd.mu.Lock()
+	fd.volumeData["holtdroid-device-pixel"] = "changed"
+	fd.mu.Unlock()
+	if _, err := c.RestoreSnapshot(ctx, "pixel", imported.ID); err != nil {
+		t.Fatal(err)
+	}
+	fd.mu.Lock()
+	restored := fd.volumeData["holtdroid-device-pixel"]
+	fd.mu.Unlock()
+	if restored != "settings v1" {
+		t.Fatalf("restored %q from the import", restored)
+	}
+
+	fd.mu.Lock()
+	fd.diskAvail = 6 << 30
+	fd.mu.Unlock()
+	if _, err := c.CreateSnapshot(ctx, "pixel", contract.CreateSnapshot{}); !errors.Is(err, contract.ErrNoSpace) {
+		t.Fatalf("snapshot with little free disk = %v, want ErrNoSpace", err)
+	}
+	if _, err := c.ImportSnapshot(ctx, "pixel", contract.ImportSnapshot{}, bytes.NewReader(exported)); !errors.Is(err, contract.ErrNoSpace) {
+		t.Fatalf("import with little free disk = %v, want ErrNoSpace", err)
+	}
+	fd.mu.Lock()
+	fd.diskAvail = 100 << 30
+	vols := len(fd.volumes)
+	fd.mu.Unlock()
+	if vols != 3 {
+		t.Fatalf("refused writes must leave no volume: %d volumes", vols)
+	}
+
+	m = contract.SnapshotManifest{Size: 100, CreatedAt: time.Now()}
+	reg := func(name string, size int64) tar.Header {
+		return tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o600, Size: size}
+	}
+	for _, tc := range []struct {
+		name    string
+		archive *bytes.Buffer
+		err     error
+	}{
+		{"too large", snapshotArchive(t, contract.SnapshotManifest{Size: 65 << 30}), contract.ErrTooLarge},
+		{"no manifest", bytes.NewBufferString("not zstd"), contract.ErrInvalid},
+		{"absolute path", snapshotArchive(t, m, reg("/etc/passwd", 1)), contract.ErrInvalid},
+		{"parent path", snapshotArchive(t, m, reg("a/../../x", 1)), contract.ErrInvalid},
+		{"device node", snapshotArchive(t, m, tar.Header{Name: "null", Typeflag: tar.TypeChar, Mode: 0o666, Devmajor: 1, Devminor: 3}), contract.ErrInvalid},
+		{"fifo", snapshotArchive(t, m, tar.Header{Name: "pipe", Typeflag: tar.TypeFifo, Mode: 0o666}), contract.ErrInvalid},
+		{"setuid", snapshotArchive(t, m, tar.Header{Name: "su", Typeflag: tar.TypeReg, Mode: 0o4755, Size: 1}), contract.ErrInvalid},
+		{"symlink out", snapshotArchive(t, m, tar.Header{Name: "a/l", Typeflag: tar.TypeSymlink, Linkname: "../../etc"}), contract.ErrInvalid},
+		{"through a symlink", snapshotArchive(t, m, tar.Header{Name: "l", Typeflag: tar.TypeSymlink, Linkname: "/etc"}, reg("l/passwd", 1)), contract.ErrInvalid},
+		{"hard link out", snapshotArchive(t, m, tar.Header{Name: "h", Typeflag: tar.TypeLink, Linkname: "../etc/shadow"}), contract.ErrInvalid},
+		{"more than declared", snapshotArchive(t, m, reg("a", 60), reg("b", 60)), contract.ErrInvalid},
+		{"second marker", snapshotArchive(t, m, reg(".holtdroid-snapshot", 1)), contract.ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := c.ImportSnapshot(ctx, "pixel", contract.ImportSnapshot{}, tc.archive); !errors.Is(err, tc.err) {
+				t.Fatalf("import = %v, want %v", err, tc.err)
+			}
+			fd.mu.Lock()
+			vols, helper := len(fd.volumes), fd.byRoleLocked("snapshot-helper")
+			fd.mu.Unlock()
+			if vols != 3 || helper {
+				t.Fatalf("a refused import left %d volumes, helper %v", vols, helper)
+			}
+		})
+	}
+	ok := snapshotArchive(t, m, tar.Header{Name: "./", Typeflag: tar.TypeDir, Mode: 0o2771, Uid: 1000, Gid: 1000}, reg("app/db", 10),
+		tar.Header{Name: "app/lib", Typeflag: tar.TypeSymlink, Linkname: "/data/app/lib"}, tar.Header{Name: "app/db2", Typeflag: tar.TypeLink, Linkname: "app/db"})
+	if _, err := c.ImportSnapshot(ctx, "pixel", contract.ImportSnapshot{}, ok); err != nil {
+		t.Fatalf("import of a valid archive = %v", err)
 	}
 }

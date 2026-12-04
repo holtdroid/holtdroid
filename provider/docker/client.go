@@ -34,6 +34,8 @@ type Engine interface {
 	RemoveContainer(ctx context.Context, id string, force, volumes bool) error
 	WaitContainer(ctx context.Context, id string) (int64, error)
 	PutArchive(ctx context.Context, id, destPath string, tarData []byte) error
+	CopyToContainer(ctx context.Context, id, destPath string, content io.Reader) error
+	CopyFromContainer(ctx context.Context, id, srcPath string) (io.ReadCloser, error)
 	ImageExists(ctx context.Context, ref string) (bool, error)
 	PullImage(ctx context.Context, ref string) error
 	InspectNetwork(ctx context.Context, name string) (NetworkInfo, error)
@@ -371,6 +373,30 @@ func (c *Client) PutArchive(ctx context.Context, id, destPath string, tarData []
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+
+// CopyToContainer streams a tar into destPath, which may be a volume
+// mount of a container that never started; ctx bounds the transfer.
+func (c *Client) CopyToContainer(ctx context.Context, id, destPath string, content io.Reader) error {
+	q := url.Values{"path": {destPath}}
+	resp, err := c.do(ctx, c.pull, http.MethodPut, "/containers/"+url.PathEscape(id)+"/archive?"+q.Encode(), content, "application/x-tar")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
+
+// CopyFromContainer streams srcPath as a tar whose entries start with the
+// path's base name; the caller closes it.
+func (c *Client) CopyFromContainer(ctx context.Context, id, srcPath string) (io.ReadCloser, error) {
+	q := url.Values{"path": {srcPath}}
+	resp, err := c.do(ctx, c.pull, http.MethodGet, "/containers/"+url.PathEscape(id)+"/archive?"+q.Encode(), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
 }
 
 func (c *Client) ImageExists(ctx context.Context, ref string) (bool, error) {

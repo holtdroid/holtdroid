@@ -1,13 +1,19 @@
 package fake
 
 import (
+	"archive/tar"
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/holtdroid/holtdroid/contract"
 )
@@ -219,15 +225,15 @@ func (p *Provider) CreateSnapshot(_ context.Context, id string, req contract.Cre
 	if err != nil {
 		return contract.Snapshot{}, err
 	}
+	return r.addSnapshot(req.Label, p.now().UTC(), cloneSettings(r.settings)), nil
+}
+
+func (r *persistent) addSnapshot(label string, created time.Time, settings *contract.DeviceState) contract.Snapshot {
 	r.seq++
-	s := snapshot{
-		ID:        "s" + strconv.Itoa(r.seq),
-		Label:     req.Label,
-		CreatedAt: p.now().UTC(),
-		settings:  cloneSettings(r.settings),
-	}
+	raw, _ := json.Marshal(settings)
+	s := snapshot{ID: "s" + strconv.Itoa(r.seq), Label: label, Size: int64(len(raw)), CreatedAt: created, settings: settings}
 	r.snapshots = append(r.snapshots, s)
-	return s.Snapshot, nil
+	return s.Snapshot
 }
 
 func (r *persistent) snapshot(device, id string) (int, error) {
@@ -266,4 +272,89 @@ func (p *Provider) DeleteSnapshot(_ context.Context, id, snapshot string) error 
 	}
 	r.snapshots = slices.Delete(r.snapshots, i, i+1)
 	return nil
+}
+
+const snapshotSettingsFile = "settings.json"
+
+func (p *Provider) ExportSnapshot(_ context.Context, id, snapshot string) (io.ReadCloser, error) {
+	p.mu.Lock()
+	r, err := p.persistent(id)
+	if err != nil {
+		p.mu.Unlock()
+		return nil, err
+	}
+	i, err := r.snapshot(id, snapshot)
+	if err != nil {
+		p.mu.Unlock()
+		return nil, err
+	}
+	s := r.snapshots[i]
+	p.mu.Unlock()
+	raw, err := json.Marshal(s.settings)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	zw, err := zstd.NewWriter(&buf)
+	if err != nil {
+		return nil, err
+	}
+	tw := tar.NewWriter(zw)
+	err = errors.Join(
+		contract.WriteSnapshotManifest(tw, contract.SnapshotManifest{Size: int64(len(raw)), Label: s.Label, CreatedAt: s.CreatedAt}, s.CreatedAt),
+		tw.WriteHeader(&tar.Header{Name: snapshotSettingsFile, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(raw)), ModTime: s.CreatedAt}),
+	)
+	if err == nil {
+		_, err = tw.Write(raw)
+	}
+	if err = errors.Join(err, tw.Close(), zw.Close()); err != nil {
+		return nil, err
+	}
+	return io.NopCloser(&buf), nil
+}
+
+func (p *Provider) ImportSnapshot(_ context.Context, id string, req contract.ImportSnapshot, archive io.Reader) (contract.Snapshot, error) {
+	p.mu.Lock()
+	_, err := p.persistent(id)
+	p.mu.Unlock()
+	if err != nil {
+		return contract.Snapshot{}, err
+	}
+	zr, err := zstd.NewReader(archive, zstd.WithDecoderMaxMemory(64<<20))
+	if err != nil {
+		return contract.Snapshot{}, fmt.Errorf("%w: %w", contract.ErrInvalid, err)
+	}
+	defer zr.Close()
+	tr := tar.NewReader(zr)
+	m, err := contract.ReadSnapshotManifest(tr)
+	if err != nil {
+		return contract.Snapshot{}, err
+	}
+	var settings *contract.DeviceState
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return contract.Snapshot{}, fmt.Errorf("%w: %w", contract.ErrInvalid, err)
+		}
+		if h.Name != snapshotSettingsFile || h.Size > m.Size {
+			return contract.Snapshot{}, fmt.Errorf("%w: unexpected entry %q", contract.ErrInvalid, h.Name)
+		}
+		if err := json.NewDecoder(tr).Decode(&settings); err != nil {
+			return contract.Snapshot{}, fmt.Errorf("%w: %w", contract.ErrInvalid, err)
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r, err := p.persistent(id)
+	if err != nil {
+		return contract.Snapshot{}, err
+	}
+	created := m.CreatedAt
+	if created.IsZero() {
+		created = p.now().UTC()
+	}
+	return r.addSnapshot(cmp.Or(req.Label, m.Label), created, settings), nil
 }

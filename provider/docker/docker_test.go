@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,6 +56,10 @@ type fakeDocker struct {
 	volumes    map[string]map[string]string
 	volumeData map[string]string
 	complete   map[string]bool
+	unpacked   map[string][]tar.Header
+	scripts    []string
+	diskAvail  int64
+	diskTotal  int64
 	helperExit int64
 	helperGate chan struct{} // closed to let a waiting snapshot helper finish
 	helperWait chan string   // receives the device of a helper that started waiting
@@ -89,6 +94,9 @@ func newFakeDocker() *fakeDocker {
 		volumes:    map[string]map[string]string{},
 		volumeData: map[string]string{},
 		complete:   map[string]bool{},
+		unpacked:   map[string][]tar.Header{},
+		diskAvail:  100 << 30,
+		diskTotal:  200 << 30,
 		nextIP:     10,
 	}
 }
@@ -209,11 +217,19 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/archive"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/archive")
 		dest := r.URL.Query().Get("path")
-		data, _ := io.ReadAll(r.Body)
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, `{"message":"read archive"}`, http.StatusBadRequest)
+			return
+		}
 		f.mu.Lock()
 		c, ok := f.containers[id]
 		if ok {
-			c.archives[dest] = data
+			if vol := c.mountAt(dest); vol != "" {
+				f.unpack(vol, data)
+			} else {
+				c.archives[dest] = data
+			}
 		}
 		f.mu.Unlock()
 		if !ok {
@@ -221,6 +237,22 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusOK)
+
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/archive"):
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/archive")
+		src := r.URL.Query().Get("path")
+		f.mu.Lock()
+		var out []byte
+		if c, ok := f.containers[id]; ok {
+			out = f.archive(c, src)
+		}
+		f.mu.Unlock()
+		if out == nil {
+			http.Error(w, `{"message":"no such file"}`, http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-tar")
+		_, _ = w.Write(out)
 
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/start"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/start")
@@ -359,24 +391,111 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (c *fakeContainer) mountAt(target string) string {
+	for _, m := range c.spec.HostConfig.Mounts {
+		if m.Target == target {
+			return m.Source
+		}
+	}
+	return ""
+}
+
+// tarOf writes files; a regular file's Linkname is its content.
+func tarOf(files ...tar.Header) []byte {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, h := range files {
+		var data string
+		if h.Typeflag == tar.TypeReg {
+			data, h.Linkname = h.Linkname, ""
+			h.Size = int64(len(data))
+		}
+		_ = tw.WriteHeader(&h)
+		_, _ = tw.Write([]byte(data))
+	}
+	_ = tw.Close()
+	return buf.Bytes()
+}
+
+// archive answers GET /archive: a file a helper wrote, a snapshot's marker
+// or a whole volume as one file "data"; f.mu is held.
+func (f *fakeDocker) archive(c *fakeContainer, src string) []byte {
+	if data, ok := c.archives[src]; ok {
+		return tarOf(tar.Header{Name: pathpkg.Base(src), Typeflag: tar.TypeReg, Mode: 0o644, Linkname: string(data)})
+	}
+	if vol := c.mountAt(pathpkg.Dir(src)); vol != "" && pathpkg.Base(src) == ".holtdroid-snapshot" {
+		if !f.complete[vol] {
+			return nil
+		}
+		return tarOf(tar.Header{Name: ".holtdroid-snapshot", Typeflag: tar.TypeReg, Mode: 0o600})
+	}
+	vol := c.mountAt(src)
+	if vol == "" {
+		return nil
+	}
+	base := pathpkg.Base(src)
+	files := []tar.Header{
+		{Name: base + "/", Typeflag: tar.TypeDir, Mode: 0o771, Uid: 1000, Gid: 1000},
+		{Name: base + "/data", Typeflag: tar.TypeReg, Mode: 0o600, Uid: 10123, Gid: 10123, Linkname: f.volumeData[vol]},
+		{Name: base + "/link", Typeflag: tar.TypeSymlink, Mode: 0o777, Linkname: "/data/data"},
+		{Name: base + "/hard", Typeflag: tar.TypeLink, Mode: 0o600, Linkname: base + "/data"},
+	}
+	if f.complete[vol] {
+		files = append(files, tar.Header{Name: base + "/.holtdroid-snapshot", Typeflag: tar.TypeReg, Mode: 0o600})
+	}
+	return tarOf(files...)
+}
+
+// unpack plays PUT /archive into a volume; f.mu is held.
+func (f *fakeDocker) unpack(vol string, data []byte) {
+	tr := tar.NewReader(bytes.NewReader(data))
+	f.unpacked[vol] = nil
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			return
+		}
+		if h.Name == "data" {
+			raw, _ := io.ReadAll(tr)
+			f.volumeData[vol] = string(raw)
+		}
+		f.unpacked[vol] = append(f.unpacked[vol], *h)
+	}
+}
+
 // runHelper plays a snapshot helper's script on volumeData; f.mu is held.
 func (f *fakeDocker) runHelper(c *fakeContainer) int64 {
 	if f.helperExit != 0 {
 		return f.helperExit
 	}
-	var from, to string
-	for _, m := range c.spec.HostConfig.Mounts {
-		switch m.Target {
-		case "/from":
-			from = m.Source
-		case "/to":
-			to = m.Source
-		}
-	}
-	if _, ok := f.volumes[to]; !ok || from == "" || len(c.spec.Cmd) != 1 {
+	from, to := c.mountAt("/from"), c.mountAt("/to")
+	if len(c.spec.Cmd) != 1 {
 		return 125
 	}
-	if strings.Contains(c.spec.Cmd[0], "find /to") {
+	script := c.spec.Cmd[0]
+	f.scripts = append(f.scripts, script)
+	switch {
+	case strings.Contains(script, "df -B1"):
+		if _, ok := f.volumes[from]; !ok {
+			return 1
+		}
+		size := 0
+		if strings.Contains(script, "du -sb") {
+			size = len(f.volumeData[from])
+		}
+		c.archives["/probe"] = fmt.Appendf(nil, "%d\n%d %d\n", size, f.diskAvail, f.diskTotal)
+		return 0
+	case from == "" && strings.Contains(script, ".holtdroid-snapshot"):
+		if _, ok := f.volumes[to]; !ok {
+			return 1
+		}
+		f.complete[to] = true
+		return 0
+	}
+	if _, ok := f.volumes[to]; !ok || from == "" {
+		return 125
+	}
+	if strings.Contains(script, "find /to") {
 		if !f.complete[from] {
 			return 1
 		}
@@ -411,6 +530,15 @@ func matchLabels(got, want map[string]string) bool {
 		}
 	}
 	return true
+}
+
+func (f *fakeDocker) byRoleLocked(role string) bool {
+	for _, c := range f.containers {
+		if c.spec.Labels["holtdroid.role"] == role {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeDocker) byRole(role string) *fakeContainer {

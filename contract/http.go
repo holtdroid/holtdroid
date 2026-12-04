@@ -33,6 +33,8 @@ func toHuma(err error) error {
 		return huma.Error413RequestEntityTooLarge(err.Error())
 	case errors.Is(err, ErrUnsupported):
 		return huma.Error501NotImplemented(err.Error())
+	case errors.Is(err, ErrNoSpace):
+		return huma.NewError(http.StatusInsufficientStorage, err.Error())
 	default:
 		return huma.Error500InternalServerError(err.Error())
 	}
@@ -128,25 +130,30 @@ func (e *StatusError) Unwrap() error {
 		return ErrTooLarge
 	case http.StatusNotImplemented:
 		return ErrUnsupported
+	case http.StatusInsufficientStorage:
+		return ErrNoSpace
 	}
 	return nil
 }
 
 func (c client) raw(ctx context.Context, method, path string, in any) (*http.Response, error) {
-	var reader io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return nil, err
-		}
-		reader = bytes.NewReader(raw)
+	if in == nil {
+		return c.stream(ctx, method, path, "", nil)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
+	raw, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
+	return c.stream(ctx, method, path, "application/json", bytes.NewReader(raw))
+}
+
+func (c client) stream(ctx context.Context, method, path, contentType string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.hc.Do(req)
 	if err != nil {

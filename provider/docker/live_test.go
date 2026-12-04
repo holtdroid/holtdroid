@@ -3,7 +3,9 @@
 package docker_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"testing"
 
@@ -61,9 +63,30 @@ func TestLiveSnapshots(t *testing.T) {
 		}
 	}
 
-	run("mkdir -p /data/app && echo v1 > /data/app/db && chown 10123:10123 /data/app/db && chmod 600 /data/app/db && ln -s app/db /data/link && setfattr -n user.k -v x /data/app/db 2>/dev/null; true")
+	run("chown 1000:1000 /data && chmod 771 /data && mkdir -p /data/app && chmod 2771 /data/app && echo v1 > /data/app/db && chown 10123:10123 /data/app/db && chmod 600 /data/app/db && ln /data/app/db /data/app/hard && ln -s app/db /data/link && ln -s /data/app/lib /data/app/abs && setfattr -n user.k -v x /data/app/db 2>/dev/null; true")
 	s, err := p.CreateSnapshot(ctx, id, contract.CreateSnapshot{Label: "first"})
+	if err != nil || s.Size <= 0 {
+		t.Fatalf("snapshot %+v, %v", s, err)
+	}
+	rc, err := p.ExportSnapshot(ctx, id, s.ID)
 	if err != nil {
+		t.Fatal(err)
+	}
+	archive, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, err := p.ImportSnapshot(ctx, id, contract.ImportSnapshot{Label: "imported"}, bytes.NewReader(archive))
+	if err != nil || imported.Size != s.Size {
+		t.Fatalf("import %+v, %v", imported, err)
+	}
+	run("rm -rf /data/app /data/link && chown 0:0 /data && chmod 755 /data")
+	if _, err := p.RestoreSnapshot(ctx, id, imported.ID); err != nil {
+		t.Fatal(err)
+	}
+	run(`test "$(cat /data/app/db)" = v1 && test ! -e /data/.holtdroid-snapshot && test "$(stat -c %u:%g:%a /data/app/db)" = 10123:10123:600 && test "$(stat -c %u:%g:%a /data)" = 1000:1000:771 && test "$(stat -c %a /data/app)" = 2771 && test "$(stat -c %i /data/app/db)" = "$(stat -c %i /data/app/hard)" && test "$(readlink /data/link)" = app/db && test "$(readlink /data/app/abs)" = /data/app/lib`)
+	if err := p.DeleteSnapshot(ctx, id, imported.ID); err != nil {
 		t.Fatal(err)
 	}
 	run("echo v2 > /data/app/db && touch /data/extra")

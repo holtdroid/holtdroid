@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ const (
 	labelSnapshotOf    = "holtdroid.snapshot-of"
 	labelSnapshot      = "holtdroid.snapshot"
 	labelSnapshotLabel = "holtdroid.snapshot-label"
+	labelSnapshotSize  = "holtdroid.snapshot-size"
 
 	roleSnapshotHelper = "snapshot-helper"
 	snapshotMarker     = ".holtdroid-snapshot"
@@ -71,9 +73,11 @@ func (p *Provider) deviceRecords(ctx context.Context, id string) (map[string]dev
 		if !ok || v.Labels[labelSnapshot] == "" {
 			continue
 		}
+		size, _ := strconv.ParseInt(v.Labels[labelSnapshotSize], 10, 64)
 		r.snapshots = append(r.snapshots, contract.Snapshot{
 			ID:        v.Labels[labelSnapshot],
 			Label:     v.Labels[labelSnapshotLabel],
+			Size:      size,
 			CreatedAt: parseTime(v.Labels[labelCreatedAt], p.now()),
 		})
 		out[r.id] = r
@@ -419,16 +423,23 @@ func (p *Provider) unlockDevice(id string, l *deviceLock) {
 }
 
 func (p *Provider) copyUnlocked(l *deviceLock, copyFn func() error) error {
+	p.beginCopy(l)
+	defer p.endCopy(l)
+	return copyFn()
+}
+
+func (p *Provider) beginCopy(l *deviceLock) {
 	p.devMu.Lock()
 	l.copying = true
 	p.devMu.Unlock()
 	l.mu.Unlock()
-	err := copyFn()
+}
+
+func (p *Provider) endCopy(l *deviceLock) {
 	l.mu.Lock()
 	p.devMu.Lock()
 	l.copying = false
 	p.devMu.Unlock()
-	return err
 }
 
 func errCopying(id string) error {
@@ -478,26 +489,65 @@ func (p *Provider) CreateSnapshot(ctx context.Context, id string, req contract.C
 	if _, err := p.stoppedDevice(ctx, id); err != nil {
 		return contract.Snapshot{}, err
 	}
-	s := contract.Snapshot{ID: strings.ToLower(rand.Text()[:12]), Label: req.Label, CreatedAt: p.now().UTC()}
-	vol := snapshotVolume(id, s.ID)
-	labels := map[string]string{
-		labelManagedBy:     managedByValue,
-		labelSnapshotOf:    id,
-		labelSnapshot:      s.ID,
-		labelSnapshotLabel: s.Label,
-		labelCreatedAt:     s.CreatedAt.Format(time.RFC3339Nano),
-	}
-	if err := p.engine.CreateVolume(ctx, vol, labels); err != nil {
-		return contract.Snapshot{}, fmt.Errorf("create snapshot volume: %w", err)
-	}
-	script := "cp -a /from/. /to/ && sync && touch /to/" + snapshotMarker
-	if err := p.copyUnlocked(l, func() error { return p.runHelper(ctx, id, script, deviceVolume(id), vol) }); err != nil {
-		if rmErr := p.engine.RemoveVolume(context.WithoutCancel(ctx), vol, true); rmErr != nil {
-			p.log.Warn("remove failed snapshot volume", "volume", vol, "err", rmErr)
+	s := contract.Snapshot{ID: newSnapshotID(), Label: req.Label, CreatedAt: p.now().UTC()}
+	err = p.copyUnlocked(l, func() error {
+		pr, err := p.probe(ctx, id, deviceVolume(id), true)
+		if err != nil {
+			return err
 		}
+		if err := p.checkSpace(pr, pr.size); err != nil {
+			return err
+		}
+		s.Size = pr.size
+		vol, err := p.createSnapshotVolume(ctx, id, s)
+		if err != nil {
+			return err
+		}
+		script := "cp -a /from/. /to/ && sync && " + markerScript(s.Size)
+		if _, err := p.runHelper(ctx, id, script, []Mount{readOnly(deviceVolume(id), "/from"), writable(vol, "/to")}, ""); err != nil {
+			p.removeVolume(ctx, vol)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return contract.Snapshot{}, fmt.Errorf("snapshot device %s: %w", id, err)
 	}
 	return s, nil
+}
+
+func newSnapshotID() string { return strings.ToLower(rand.Text()[:12]) }
+
+func markerScript(size int64) string {
+	return "printf %d " + strconv.FormatInt(size, 10) + " > /to/" + snapshotMarker + " && sync"
+}
+
+func readOnly(vol, target string) Mount {
+	return Mount{Type: "volume", Source: vol, Target: target, ReadOnly: true}
+}
+
+func writable(vol, target string) Mount { return Mount{Type: "volume", Source: vol, Target: target} }
+
+func (p *Provider) createSnapshotVolume(ctx context.Context, device string, s contract.Snapshot) (string, error) {
+	vol := snapshotVolume(device, s.ID)
+	labels := map[string]string{
+		labelManagedBy:     managedByValue,
+		labelSnapshotOf:    device,
+		labelSnapshot:      s.ID,
+		labelSnapshotLabel: s.Label,
+		labelSnapshotSize:  strconv.FormatInt(s.Size, 10),
+		labelCreatedAt:     s.CreatedAt.Format(time.RFC3339Nano),
+	}
+	if err := p.engine.CreateVolume(ctx, vol, labels); err != nil {
+		return "", fmt.Errorf("create snapshot volume: %w", err)
+	}
+	return vol, nil
+}
+
+func (p *Provider) removeVolume(ctx context.Context, vol string) {
+	if err := p.engine.RemoveVolume(context.WithoutCancel(ctx), vol, true); err != nil {
+		p.log.Warn("remove failed snapshot volume", "volume", vol, "err", err)
+	}
 }
 
 func (p *Provider) RestoreSnapshot(ctx context.Context, id, snapshot string) (contract.Device, error) {
@@ -514,7 +564,8 @@ func (p *Provider) RestoreSnapshot(ctx context.Context, id, snapshot string) (co
 		return contract.Device{}, fmt.Errorf("%w: snapshot %s of device %s", contract.ErrNotFound, snapshot, id)
 	}
 	script := "test -f /from/" + snapshotMarker + " && find /to -mindepth 1 -delete && cp -a /from/. /to/ && rm -f /to/" + snapshotMarker + " && sync"
-	if err := p.copyUnlocked(l, func() error { return p.runHelper(ctx, id, script, snapshotVolume(id, snapshot), deviceVolume(id)) }); err != nil {
+	mounts := []Mount{readOnly(snapshotVolume(id, snapshot), "/from"), writable(deviceVolume(id), "/to")}
+	if err := p.copyUnlocked(l, func() error { _, err := p.runHelper(ctx, id, script, mounts, ""); return err }); err != nil {
 		return contract.Device{}, fmt.Errorf("restore device %s from snapshot %s: %w", id, snapshot, err)
 	}
 	return p.device(ctx, r, ""), nil
@@ -543,18 +594,46 @@ func (p *Provider) DeleteSnapshot(ctx context.Context, id, snapshot string) erro
 }
 
 // runHelper runs script in a throwaway container of the session image with
-// volume from mounted read-only at /from and volume to at /to. It runs to the
-// end even if the caller goes away, so a restore never stops halfway.
-func (p *Provider) runHelper(ctx context.Context, device, script, from, to string) error {
+// mounts and returns the file readBack from the container, if given. It runs
+// to the end even if the caller goes away, so a restore never stops halfway.
+func (p *Provider) runHelper(ctx context.Context, device, script string, mounts []Mount, readBack string) ([]byte, error) {
 	ctx = context.WithoutCancel(ctx)
+	cid, err := p.createHelper(ctx, device, script, mounts)
+	if err != nil {
+		return nil, err
+	}
+	defer p.removeHelper(ctx, cid)
+	if err := p.engine.StartContainer(ctx, cid); err != nil {
+		return nil, fmt.Errorf("start helper container: %w", err)
+	}
+	code, err := p.engine.WaitContainer(ctx, cid)
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("helper container exited with code %d", code)
+	}
+	if readBack == "" {
+		return nil, nil
+	}
+	return p.readFile(ctx, cid, readBack)
+}
+
+func (p *Provider) removeHelper(ctx context.Context, cid string) {
+	if err := p.engine.RemoveContainer(context.WithoutCancel(ctx), cid, true, false); err != nil {
+		p.log.Warn("remove helper container", "container", cid, "err", err)
+	}
+}
+
+func (p *Provider) createHelper(ctx context.Context, device, script string, mounts []Mount) (string, error) {
 	if p.cfg.ImagePullPolicy != pullNever {
 		ok, err := p.engine.ImageExists(ctx, p.cfg.Image)
 		if err != nil {
-			return fmt.Errorf("check image %s: %w", p.cfg.Image, err)
+			return "", fmt.Errorf("check image %s: %w", p.cfg.Image, err)
 		}
 		if !ok {
 			if err := p.engine.PullImage(ctx, p.cfg.Image); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
@@ -564,31 +643,10 @@ func (p *Provider) runHelper(ctx context.Context, device, script, from, to strin
 		Entrypoint: []string{"/bin/sh", "-c"},
 		Cmd:        []string{script},
 		Labels:     map[string]string{labelManagedBy: managedByValue, labelRole: roleSnapshotHelper, labelSnapshotOf: device},
-		HostConfig: HostConfig{
-			NetworkMode: "none",
-			Mounts: []Mount{
-				{Type: "volume", Source: from, Target: "/from", ReadOnly: true},
-				{Type: "volume", Source: to, Target: "/to"},
-			},
-		},
+		HostConfig: HostConfig{NetworkMode: "none", Mounts: mounts},
 	})
 	if err != nil {
-		return fmt.Errorf("create helper container: %w", err)
+		return "", fmt.Errorf("create helper container: %w", err)
 	}
-	defer func() {
-		if err := p.engine.RemoveContainer(ctx, cid, true, false); err != nil {
-			p.log.Warn("remove helper container", "container", cid, "err", err)
-		}
-	}()
-	if err := p.engine.StartContainer(ctx, cid); err != nil {
-		return fmt.Errorf("start helper container: %w", err)
-	}
-	code, err := p.engine.WaitContainer(ctx, cid)
-	if err != nil {
-		return err
-	}
-	if code != 0 {
-		return fmt.Errorf("helper container exited with code %d", code)
-	}
-	return nil
+	return cid, nil
 }

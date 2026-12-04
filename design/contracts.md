@@ -201,6 +201,8 @@ for it. Device ids match `^[a-z0-9][a-z0-9-]{0,62}$`.
 | `POST`   | `/v1/devices/{id}/snapshots`                   | `CreateSnapshot` `{label}` → 201 `Snapshot`; copies the stopped device's data; 423 (`ErrBusy`) while it has a run                          |
 | `POST`   | `/v1/devices/{id}/snapshots/{snapshot}/restore` | `Device`; replaces the stopped device's data with the snapshot's; 423 while it has a run, 404 for an unknown snapshot                     |
 | `DELETE` | `/v1/devices/{id}/snapshots/{snapshot}`        | 204; deletes the snapshot; deleting the device deletes its snapshots too                                                                  |
+| `GET`    | `/v1/devices/{id}/snapshots/{snapshot}/export` | `application/zstd` stream: the snapshot archive (below); 404 for an unknown snapshot                                                      |
+| `POST`   | `/v1/devices/{id}/snapshots/import`            | `application/zstd` archive, `?label=` → 201 `Snapshot`; 400 for a bad archive, 413 over the provider's limit, 507 (`ErrNoSpace`) short of disk |
 
 ```go
 type DeviceSpec struct {
@@ -250,7 +252,30 @@ marker, empties the device volume and copies back. The helper is labelled
 restart, start, snapshot, restore and deletes of that device answer 423.
 During a copy every operation on that device answers 423 right away; other
 devices are not blocked (locks are per device).
-Docker snapshots report no size.
+
+A snapshot archive (decision #236) is a tar compressed with zstd. Its first
+entry is `.holtdroid-snapshot`, the JSON `contract.SnapshotManifest`
+`{version: 1, size, label, createdAt}` (`contract.WriteSnapshotManifest`,
+`ReadSnapshotManifest`); the snapshot's files follow, relative to the root
+of `/data` (`./` is the root itself). An import keeps the archive's label
+unless `?label=` names one, and its `createdAt`. Providers refuse archives
+with absolute paths, paths that leave the snapshot or go through a
+symlink, hard links out of it, device nodes, FIFOs, setuid files, setgid
+files that aren't directories, and more file bytes than the manifest's
+`size`.
+
+The Docker provider measures the device volume (`du -sb`) and the free space
+of the filesystem holding it (`df`) in a helper before it copies, and keeps
+the size in the volume label `holtdroid.snapshot-size`; the marker file
+holds it too. A snapshot or import that would leave less free than the
+larger of `snapshots.minFree` (5Gi) and `snapshots.minFreePercent` (10) of
+the filesystem answers 507 (`contract.ErrNoSpace`); an import over
+`snapshots.maxImport` (64Gi) answers 413 before anything is created. Export
+streams Docker's archive of the snapshot volume, mounted read-only in a
+helper container that never starts, through the provider; import checks the
+entries and streams them into a new snapshot volume the same way, then a
+helper sets the root's owner and mode and writes the marker. Both hold the
+device like a copy (423 for its other operations) until the stream ends.
 
 ```go
 type Capabilities struct {
