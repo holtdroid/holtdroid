@@ -99,6 +99,17 @@ curl -X PUT -H "Authorization: Bearer $HOLTDROID_TOKEN" -H 'Content-Type: applic
 is refused, because it has no picture. Your own camera can only be streamed
 from the session page.
 
+Programs that talk to the device agent directly, without the portal (for
+example through `agentproxy` or `contract.AgentClient.UploadCamera`), can
+send the picture in the request body instead of a link the device would
+have to download. The agent takes an image or a video of up to 64 MiB and
+shows it right away; the portal's session proxy refuses this call.
+
+```sh
+curl -X PUT -H 'Content-Type: image/png' --data-binary @qr.png \
+  "$AGENT_URL/v1/camera/file?file=qr.png"
+```
+
 ## Limits
 
 - Only redroid sessions on Android 13, 14 and 15 have the camera. Android 11

@@ -60,6 +60,7 @@ type Agent interface {
 	SetMicrophone(ctx context.Context, in SetMicrophone) (Microphone, error)
 	Camera(ctx context.Context) Camera
 	SetCamera(ctx context.Context, in SetCamera) (Camera, error)
+	UploadCamera(ctx context.Context, in CameraUpload, file io.Reader) (Camera, error)
 	StartWebDriver(ctx context.Context, in WebDriverStart) (WebDriverSession, error)
 	StopWebDriver(ctx context.Context) error
 	ResetWebDriverApp(ctx context.Context, action AppAction) (WebDriverSession, error)

@@ -232,9 +232,6 @@ func lastLine(b []byte) string {
 
 // downloadMedia keeps one media file at a time in dir: the one playing.
 func downloadMedia(ctx context.Context, hc *http.Client, dir, id, url string) (string, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
 	path := filepath.Join(dir, id)
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
@@ -251,23 +248,44 @@ func downloadMedia(ctx context.Context, hc *http.Client, dir, id, url string) (s
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download the media file: %s", resp.Status)
 	}
+	tmp, err := writeMedia(dir, resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("download the media file: %w", err)
+	}
+	return keepMedia(dir, tmp, id)
+}
+
+func writeMedia(dir string, r io.Reader) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
 	f, err := os.CreateTemp(dir, ".download-*")
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(f.Name())
-	_, err = io.Copy(f, resp.Body)
+	_, err = io.Copy(f, r)
 	if err = errors.Join(err, f.Close()); err != nil {
-		return "", fmt.Errorf("download the media file: %w", err)
+		_ = os.Remove(f.Name())
+		return "", err
 	}
+	return f.Name(), nil
+}
+
+// keepMedia makes tmp the media file id and drops every other file in dir.
+func keepMedia(dir, tmp, id string) (string, error) {
 	if entries, err := os.ReadDir(dir); err == nil {
 		for _, e := range entries {
-			if e.Name() != filepath.Base(f.Name()) {
+			if e.Name() != filepath.Base(tmp) {
 				_ = os.Remove(filepath.Join(dir, e.Name()))
 			}
 		}
 	}
-	return path, os.Rename(f.Name(), path)
+	path := filepath.Join(dir, id)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
 }
 
 // play stops what plays and starts produce feeding a new helper until the

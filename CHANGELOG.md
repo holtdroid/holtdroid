@@ -101,3 +101,9 @@ Everything under `internal/` may change at any time.
   of bodies and cuts each at 256 KiB (response) and 64 KiB (request)
   instead of dropping bodies over 1 MiB; binary response bodies keep only
   their size.
+- Camera uploads (decision #237), a minor-level change: `contract.Agent`
+  gains `UploadCamera`, so other implementations must add it (returning
+  `contract.ErrUnsupported` is enough). `PUT /v1/camera/file` takes an image
+  or a video in the request body and shows it; `AgentClient.UploadCamera`
+  streams it. New: `contract.CameraUpload` and `contract.CameraFileMaxSize`
+  (64 MiB). `provider/fake` implements it.

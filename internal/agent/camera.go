@@ -3,6 +3,8 @@ package agent
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -120,6 +122,26 @@ func (c *Camera) Set(ctx context.Context, in contract.SetCamera) (contract.Camer
 		return contract.Camera{}, fmt.Errorf("%w: unknown camera source %q", contract.ErrInvalid, in.Source)
 	}
 	c.switchTo(next, path, in.Image)
+	return c.State(), nil
+}
+
+// Upload keeps the file like a downloaded one, named by its content, and
+// shows it.
+func (c *Camera) Upload(_ context.Context, in contract.CameraUpload, r io.Reader) (contract.Camera, error) {
+	if !c.State().Available {
+		return contract.Camera{}, errNoCamera
+	}
+	h := sha256.New()
+	tmp, err := writeMedia(c.dir, io.TeeReader(r, h))
+	if err != nil {
+		return contract.Camera{}, fmt.Errorf("receive the camera file: %w", err)
+	}
+	id := "upload-" + hex.EncodeToString(h.Sum(nil))[:32]
+	path, err := keepMedia(c.dir, tmp, id)
+	if err != nil {
+		return contract.Camera{}, err
+	}
+	c.switchTo(contract.Camera{Source: contract.CameraFile, MediaID: id, File: in.File}, path, in.Image)
 	return c.State(), nil
 }
 

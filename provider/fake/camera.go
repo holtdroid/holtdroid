@@ -2,7 +2,10 @@ package fake
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/coder/websocket"
@@ -32,6 +35,19 @@ func (d *device) SetCamera(ctx context.Context, in contract.SetCamera) (contract
 	if in.Source == contract.CameraFile {
 		d.cam.MediaID, d.cam.File = in.MediaID, in.File
 	}
+	d.mu.Unlock()
+	return d.Camera(ctx), nil
+}
+
+// UploadCamera reads the file and shows it under a media id made from its
+// content, like the agent.
+func (d *device) UploadCamera(ctx context.Context, in contract.CameraUpload, file io.Reader) (contract.Camera, error) {
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		return contract.Camera{}, err
+	}
+	d.mu.Lock()
+	d.cam = contract.Camera{Source: contract.CameraFile, MediaID: "upload-" + hex.EncodeToString(h.Sum(nil))[:32], File: in.File}
 	d.mu.Unlock()
 	return d.Camera(ctx), nil
 }

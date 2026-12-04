@@ -119,6 +119,7 @@ func TestSessionCamera(t *testing.T) {
 	path := "/api/v1/sessions/fake/" + v.ID + "/camera"
 
 	h.expect(http.StatusForbidden, http.MethodPut, base+"/v1/camera", "otter", "", contract.SetCamera{Source: contract.CameraFile, FileURL: "http://evil/x", MediaID: "x"})
+	h.expect(http.StatusForbidden, http.MethodPut, base+"/v1/camera/file", "otter", "", nil)
 	h.expect(http.StatusForbidden, http.MethodPut, path, "beaver", "", SetSessionCamera{Source: contract.CameraBlack})
 
 	c := decode[contract.Camera](t, h.do(http.MethodGet, base+"/v1/camera", "otter", "", nil))

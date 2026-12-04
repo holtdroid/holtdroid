@@ -1078,6 +1078,7 @@ What the device's camera shows (decision #155, holtdroid-redroid `build/camera/h
 ```
 browser ─PUT /api/v1/sessions/{p}/{id}/camera {source, mediaId?}─▶ api ─PUT /v1/camera {fileUrl, image}─▶ agent
         ─WS /s/…/camera/browser (JPEG frames, 15 a second)─────────────────────────────────────────────▶ agent
+embedder (Molo) ─PUT /v1/camera/file (raw image/video body, ≤ 64 MiB, #237)───────────────────────────────▶ agent
 app ─Camera2─▶ cameraserver ─AIDL ICameraProvider/holtdroid/0 (lazy: started on open, exits after close)─▶ HAL
 HAL ─connect @holtdroid-camera "<w> <h> <fps>"─▶ agent: ffmpeg (smptehdbars + clock | black | file | browser)
     ◀──────────────── I420 frames, portrait picture turned a quarter, whole frames only ──────────────────

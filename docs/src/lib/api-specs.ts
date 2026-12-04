@@ -51,7 +51,7 @@ function agentNotes(method: Method, path: string): Note[] {
   if (path === "/v1/install") {
     return blocked("The portal doesn't proxy it.", portalOp("installSessionArtifact", "Install a build"))
   }
-  if (path === "/v1/camera" && method !== "get") {
+  if ((path === "/v1/camera" || path === "/v1/camera/file") && method !== "get") {
     return blocked("The portal doesn't proxy it.", portalOp("setSessionCamera", "Set the session's camera"))
   }
   if (path === "/v1/microphone" && method !== "get") {

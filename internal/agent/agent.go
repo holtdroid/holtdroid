@@ -1298,6 +1298,10 @@ func (a *Agent) SetCamera(ctx context.Context, in contract.SetCamera) (contract.
 	return a.cam.Set(ctx, in)
 }
 
+func (a *Agent) UploadCamera(ctx context.Context, in contract.CameraUpload, file io.Reader) (contract.Camera, error) {
+	return a.cam.Upload(ctx, in, file)
+}
+
 const (
 	clearCacheScript   = `for r in /data/data/%[1]s /data/user_de/0/%[1]s; do rm -rf "$r/cache/"* "$r/code_cache/"* 2>/dev/null; done; true`
 	clearWebViewScript = `for r in /data/data/%[1]s /data/user_de/0/%[1]s; do rm -rf "$r/app_webview/"* "$r/cache/"* "$r/code_cache/"* 2>/dev/null; done; true`

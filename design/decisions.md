@@ -7449,3 +7449,37 @@ buffer it or import into another device. `contract.DeviceProvider` gains
 `ExportSnapshot` and `ImportSnapshot`, and `docker.Engine` gains
 `CopyToContainer` and `CopyFromContainer` (CHANGELOG). btrfs or reflink
 snapshots, live snapshots and retention stay with Molo's P2.
+
+### #237 — The agent takes a camera file in the request body
+
+**Context.** Molo (§11, `camera.feed({code})`) shows a QR code from chat or
+one it draws on a device's camera. `PUT /v1/camera` makes the agent download
+`fileUrl`, which works for the api (its internal port, #146 and #155) but
+not for Molo's devices, which may have no route back to the Molo server.
+
+**Decision.**
+
+- `PUT /v1/camera/file` takes the file as the raw request body, with its
+  `Content-Type` and an optional `?file=` name, and switches the camera to
+  it in one call, answering `Camera`. A raw body, not multipart, matches
+  the snapshot import (#236): `AgentClient.UploadCamera` streams an
+  `io.Reader` without buffering, and huma's `BodyReader` hands it on.
+- The contract's handler checks before the implementation sees a byte: the
+  declared type must be `image/*` or `video/*`, `http.DetectContentType` on
+  the first 512 bytes must not say something else (text, a sound, a
+  document; `application/octet-stream`, as for QuickTime or HEIC, passes),
+  and a sniffed image or video decides `image`. `Content-Length` over
+  `CameraFileMaxSize` (64 MiB, an image or a short clip; the api's library
+  stays the place for big files) answers 413 at once, and a longer stream
+  fails with 413 mid-way.
+- The agent writes the body where `fileUrl` downloads go, under the media
+  id `upload-<first 32 hex of its SHA-256>`, keeping one file as before; a
+  broken upload leaves the shown file alone. `provider/fake` hashes the
+  body the same way.
+- The api's session proxy refuses it like `PUT /v1/camera`: portal users
+  go through the media library and the audited
+  `/api/v1/sessions/{provider}/{id}/camera`.
+
+**Consequences.** `contract.Agent` gains `UploadCamera` (CHANGELOG). A
+caller sends the file again to show it after another source, since
+`SetCamera` still needs a `fileUrl` for the file source.

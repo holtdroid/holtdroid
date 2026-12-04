@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -217,5 +218,48 @@ func TestCameraWithoutHAL(t *testing.T) {
 	}
 	if _, err := c.Set(t.Context(), contract.SetCamera{Source: contract.CameraBlack}); !errors.Is(err, errNoCamera) {
 		t.Fatalf("err = %v", err)
+	}
+	if _, err := c.Upload(t.Context(), contract.CameraUpload{}, strings.NewReader("png")); !errors.Is(err, errNoCamera) {
+		t.Fatalf("upload err = %v", err)
+	}
+}
+
+func TestCameraUpload(t *testing.T) {
+	c, addr := newTestCamera(t, true)
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "16 16 30\n"); err != nil {
+		t.Fatal(err)
+	}
+	readFrame(t, conn, 'B')
+
+	s, err := c.Upload(t.Context(), contract.CameraUpload{File: "qr.png", Image: true}, strings.NewReader("png"))
+	if err != nil || s.Source != contract.CameraFile || s.File != "qr.png" || !strings.HasPrefix(s.MediaID, "upload-") {
+		t.Fatalf("upload: %+v %v", s, err)
+	}
+	readFrame(t, conn, 'F')
+	c.mu.Lock()
+	path, image := c.path, c.image
+	c.mu.Unlock()
+	if b, err := os.ReadFile(path); err != nil || string(b) != "png" || !image || filepath.Base(path) != s.MediaID {
+		t.Fatalf("kept %s %q image=%v: %v", path, b, image, err)
+	}
+
+	s2, err := c.Upload(t.Context(), contract.CameraUpload{File: "clip.mp4"}, strings.NewReader("mp4"))
+	if err != nil || s2.MediaID == s.MediaID {
+		t.Fatalf("second upload: %+v %v", s2, err)
+	}
+	if entries, _ := os.ReadDir(c.dir); len(entries) != 1 || entries[0].Name() != s2.MediaID {
+		t.Fatalf("dir holds %v", entries)
+	}
+
+	if _, err := c.Upload(t.Context(), contract.CameraUpload{}, io.MultiReader(strings.NewReader("half"), iotest.ErrReader(contract.ErrTooLarge))); !errors.Is(err, contract.ErrTooLarge) {
+		t.Fatalf("broken upload err = %v", err)
+	}
+	if entries, _ := os.ReadDir(c.dir); len(entries) != 1 || c.State().MediaID != s2.MediaID {
+		t.Fatalf("a broken upload left %v, state %+v", entries, c.State())
 	}
 }
