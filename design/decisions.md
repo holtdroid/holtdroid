@@ -7513,3 +7513,21 @@ alone fails, both together encode.
 the screen to show; without it devices still boot with a black screen and
 the provider logs a warning. The heap gives a container access to anonymous
 DMA-BUF allocations only, nothing of the host's.
+
+### #239 — The agent sets Android's animation scales
+
+**Context.** With software rendering every animated frame is drawn and
+encoded on the CPU. Measured on a 2-core VPS (360×640, ten apps opened, a
+scripted round of swipes and app switches): host CPU 32% with animations
+at 1×, 31% at 0.5× and 24% with them off. Android Go's
+`ro.config.low_ram=true`, tried for the same hosts, saved about 2% of the
+container's memory and changed how apps behave
+(`ActivityManager.isLowRamDevice()`), so it isn't offered.
+
+**Decision.** `DeviceSettings.animationScale` sets the window, transition
+and animator duration scales together (0 turns animations off), and
+`DeviceState.animationScale` reads the window scale. Android keeps them in
+`/data`, so they outlive restarts.
+
+**Consequences.** Callers such as Molo's economy mode turn animations off
+on small hosts. Apps under test still run their own non-system animations.

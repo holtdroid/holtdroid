@@ -42,6 +42,8 @@ Everything under `internal/` may change at any time.
 
 ### Public Go packages
 
+- `contract.DeviceState.AnimationScale` and `DeviceSettings.AnimationScale`
+  are new (decision #239).
 - `session.DMAHeap` is new; `provider/docker` passes it into the Android
   container with software rendering when the Docker host has it
   (decision #238).

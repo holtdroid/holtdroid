@@ -21,6 +21,7 @@ func defaultSettings() contract.DeviceState {
 		MobileData:         true,
 		BatteryLevel:       65,
 		FontScale:          1,
+		AnimationScale:     1,
 		Brightness:         40,
 		AutoBrightness:     true,
 		Density:            320,
@@ -95,6 +96,7 @@ func (d *device) UpdateDevice(_ context.Context, in contract.DeviceSettings) (co
 		set(&s.BatterySaver, in.BatterySaver)
 		set(&s.DarkMode, in.DarkMode)
 		set(&s.FontScale, in.FontScale)
+		set(&s.AnimationScale, in.AnimationScale)
 		set(&s.Density, in.Density)
 		if s.Density == 0 {
 			s.Density = s.DefaultDensity

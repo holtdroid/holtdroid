@@ -2582,6 +2582,11 @@ export interface components {
         };
         DeviceState: {
             airplaneMode: boolean;
+            /**
+             * Format: double
+             * @description Android's window, transition and animator duration scale; 0 turns animations off
+             */
+            animationScale: number;
             /** @description Android picks the brightness from the light sensor */
             autoBrightness: boolean;
             autoTime: boolean;

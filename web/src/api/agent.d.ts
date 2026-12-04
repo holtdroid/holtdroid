@@ -1636,6 +1636,11 @@ export interface components {
         };
         DeviceSettings: {
             airplaneMode?: boolean;
+            /**
+             * Format: double
+             * @description sets all three animation scales: 0 turns animations off, which saves CPU with software rendering
+             */
+            animationScale?: number;
             autoBrightness?: boolean;
             /** @description true syncs the clock with real time and keeps it synced */
             autoTime?: boolean;
@@ -1700,6 +1705,11 @@ export interface components {
         };
         DeviceState: {
             airplaneMode: boolean;
+            /**
+             * Format: double
+             * @description Android's window, transition and animator duration scale; 0 turns animations off
+             */
+            animationScale: number;
             /** @description Android picks the brightness from the light sensor */
             autoBrightness: boolean;
             autoTime: boolean;

@@ -111,6 +111,7 @@ echo "saver=$(settings get global low_power)"
 dumpsys battery | grep -E '^  (AC powered|USB powered|level):' | sed 's/^  /battery./; s/: /=/'
 echo "night=$(cmd uimode night)"
 echo "font=$(settings get system font_scale)"
+echo "animation=$(settings get global window_animation_scale)"
 echo "brightness=$(settings get system screen_brightness)"
 echo "autoBrightness=$(settings get system screen_brightness_mode)"
 echo "density=$(wm density | tr '\n' ' ')"
@@ -159,17 +160,18 @@ func (c *Controls) State(ctx context.Context) (contract.DeviceState, error) {
 	}
 	v := parseKV(out)
 	s := contract.DeviceState{
-		AirplaneMode: v["airplane"] == "1",
-		WiFi:         v["wifi"] == "1" || v["wifi"] == "2",
-		MobileData:   v["data"] != "0",
-		BatterySaver: v["saver"] == "1",
-		Charging:     v["battery.AC powered"] == "true" || v["battery.USB powered"] == "true",
-		DarkMode:     strings.Contains(v["night"], ": yes"),
-		FontScale:    1,
-		TimeZone:     cmp.Or(v["tz"], "UTC"),
-		Locale:       cmp.Or(v["locale"], v["productLocale"], "en-US"),
-		AutoTime:     v["autotime"] != "0",
-		CanSetTime:   true,
+		AirplaneMode:   v["airplane"] == "1",
+		WiFi:           v["wifi"] == "1" || v["wifi"] == "2",
+		MobileData:     v["data"] != "0",
+		BatterySaver:   v["saver"] == "1",
+		Charging:       v["battery.AC powered"] == "true" || v["battery.USB powered"] == "true",
+		DarkMode:       strings.Contains(v["night"], ": yes"),
+		FontScale:      1,
+		AnimationScale: 1,
+		TimeZone:       cmp.Or(v["tz"], "UTC"),
+		Locale:         cmp.Or(v["locale"], v["productLocale"], "en-US"),
+		AutoTime:       v["autotime"] != "0",
+		CanSetTime:     true,
 	}
 	for tag := range strings.SplitSeq(v["locales"], ",") {
 		if tag = strings.TrimSpace(tag); localeTagRe.MatchString(tag) && tag != "null" {
@@ -214,6 +216,9 @@ func (c *Controls) State(ctx context.Context) (contract.DeviceState, error) {
 	s.BatteryLevel, _ = strconv.Atoi(v["battery.level"])
 	if f, err := strconv.ParseFloat(v["font"], 64); err == nil && f > 0 {
 		s.FontScale = f
+	}
+	if f, err := strconv.ParseFloat(v["animation"], 64); err == nil && f >= 0 {
+		s.AnimationScale = f
 	}
 	if b, err := strconv.Atoi(v["brightness"]); err == nil {
 		low := brightnessMin(v)
@@ -501,6 +506,12 @@ func (c *Controls) Update(ctx context.Context, in contract.DeviceSettings) (cont
 	}
 	if in.FontScale != nil {
 		add("settings put system font_scale " + strconv.FormatFloat(*in.FontScale, 'f', -1, 64))
+	}
+	if in.AnimationScale != nil {
+		scale := strconv.FormatFloat(*in.AnimationScale, 'f', -1, 64)
+		for _, key := range []string{"window_animation_scale", "transition_animation_scale", "animator_duration_scale"} {
+			add("settings put global " + key + " " + scale)
+		}
 	}
 	if in.Density != nil {
 		if *in.Density == 0 {

@@ -541,6 +541,7 @@ type DeviceState struct {
 	Charging           bool                 `json:"charging"`
 	DarkMode           bool                 `json:"darkMode"`
 	FontScale          float64              `json:"fontScale"`
+	AnimationScale     float64              `json:"animationScale" doc:"Android's window, transition and animator duration scale; 0 turns animations off"`
 	Density            int                  `json:"density"`
 	DefaultDensity     int                  `json:"defaultDensity"`
 	Brightness         int                  `json:"brightness" minimum:"0" maximum:"100" doc:"the screen brightness setting, percent of the brightest"`
@@ -607,6 +608,7 @@ type DeviceSettings struct {
 	Charging       *bool                  `json:"charging,omitempty"`
 	DarkMode       *bool                  `json:"darkMode,omitempty"`
 	FontScale      *float64               `json:"fontScale,omitempty" minimum:"0.5" maximum:"3"`
+	AnimationScale *float64               `json:"animationScale,omitempty" minimum:"0" maximum:"10" doc:"sets all three animation scales: 0 turns animations off, which saves CPU with software rendering"`
 	Density        *int                   `json:"density,omitempty" minimum:"0" maximum:"1000" doc:"0 restores the default"`
 	Brightness     *int                   `json:"brightness,omitempty" minimum:"0" maximum:"100" doc:"sets the screen brightness and turns autoBrightness off unless it is set too"`
 	AutoBrightness *bool                  `json:"autoBrightness,omitempty"`
