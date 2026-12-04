@@ -103,6 +103,10 @@ the GPU and WebGL runs fast. Without one, devices fall back to software renderin
 animations and WebGL are slower. WebGPU is not
 available in WebView either way.
 
+Software rendering streams the screen through Android's software video encoder, which takes its buffers from the
+kernel's DMA-BUF system heap: the host needs `/dev/dma_heap/system` (`CONFIG_DMABUF_HEAPS_SYSTEM`, on by default in
+Ubuntu, Debian and Fedora kernels). Without it devices still boot, but the screen stays black.
+
 ## How many devices fit
 
 An idle device takes about **1 GB of memory and 0.05 of a core**. A device whose screen keeps changing costs about **one

@@ -290,8 +290,9 @@ Session Pod (rendered by `provider-emulator`, golden-tested; decision #82):
 without capabilities, the runtime's NRI socket mounted) is an NRI plugin:
 when the runtime creates the `android` container of an annotated session
 Pod in the provider's namespace it adds `/dev/fuse`, `/dev/net/tun`,
-`/dev/loop-control`, `/dev/loop0..511`, the render node and `/dev/kmsg` as
-`/dev/null`, and device cgroup rules for those plus every binder minor
+`/dev/loop-control`, `/dev/loop0..511`, the render node, the DMA-BUF
+system heap `/dev/dma_heap/system` when the node has it (#238) and
+`/dev/kmsg` as `/dev/null`, and device cgroup rules for those plus every binder minor
 (each container mounts its own binderfs) and every loop device. In the
 container holtdroid-redroid's init wrapper mounts a writable cgroup2 and
 makes `/sys/devices/virtual/block` writable under a read-only `/sys`.

@@ -43,7 +43,7 @@ type devicePlugin struct {
 	seccomp   *api.LinuxSeccomp
 }
 
-func newDevicePlugin(cfg DevicesConfig, procDevices io.Reader, gpu func(string) (int64, int64, error)) (*devicePlugin, error) {
+func newDevicePlugin(cfg DevicesConfig, procDevices io.Reader, stat func(string) (int64, int64, error)) (*devicePlugin, error) {
 	binder, err := session.CharMajor(procDevices, "binder")
 	if err != nil {
 		return nil, err
@@ -69,11 +69,14 @@ func newDevicePlugin(cfg DevicesConfig, procDevices io.Reader, gpu func(string) 
 	add("/dev/net/tun", "c", 10, 200)
 	add("/dev/loop-control", "c", 10, 237)
 	if cfg.GPU != "" {
-		major, minor, err := gpu(cfg.GPU)
+		major, minor, err := stat(cfg.GPU)
 		if err != nil {
 			return nil, fmt.Errorf("gpu %s: %w", cfg.GPU, err)
 		}
 		add(cfg.GPU, "c", major, minor)
+	}
+	if major, minor, err := stat(session.DMAHeap); err == nil {
+		add(session.DMAHeap, "c", major, minor)
 	}
 	for i := range cfg.Loops {
 		p.devices = append(p.devices, &api.LinuxDevice{

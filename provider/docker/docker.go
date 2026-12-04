@@ -1021,8 +1021,8 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 
 func (p *Provider) createAndStartAndroid(ctx context.Context, name string, run launch, netOwnerID string, binderMajor int64, id, slot string, req contract.CreateSession, dev session.Device, now time.Time) (string, error) {
 	redroid := p.cfg.Redroid
-	start := func(r session.Redroid) (string, error) {
-		androidHost, err := p.androidHostConfig(r, run, netOwnerID, binderMajor)
+	start := func(r session.Redroid, heap bool) (string, error) {
+		androidHost, err := p.androidHostConfig(r, run, netOwnerID, binderMajor, heap)
 		if err != nil {
 			return "", err
 		}
@@ -1045,11 +1045,15 @@ func (p *Provider) createAndStartAndroid(ctx context.Context, name string, run l
 		}
 		return androidID, nil
 	}
-	androidID, err := start(redroid)
+	androidID, err := start(redroid, redroid.GPU == "")
 	if err != nil && redroid.GPU != "" && isMissingDevice(err, redroid.GPU) {
 		p.log.Warn("GPU render node not found on Docker host; falling back to software rendering", "gpu", redroid.GPU)
 		redroid.GPU = ""
-		return start(redroid)
+		androidID, err = start(redroid, true)
+	}
+	if err != nil && redroid.GPU == "" && isMissingDevice(err, session.DMAHeap) {
+		p.log.Warn("DMA-BUF heap not found on Docker host; the screen stream needs it with software rendering", "heap", session.DMAHeap)
+		return start(redroid, false)
 	}
 	return androidID, err
 }
@@ -1059,7 +1063,7 @@ func isMissingDevice(err error, dev string) bool {
 	return strings.Contains(msg, dev) && strings.Contains(strings.ToLower(msg), "no such file or directory")
 }
 
-func (p *Provider) androidHostConfig(r session.Redroid, run launch, netOwnerID string, binderMajor int64) (HostConfig, error) {
+func (p *Provider) androidHostConfig(r session.Redroid, run launch, netOwnerID string, binderMajor int64, heap bool) (HostConfig, error) {
 	hc := HostConfig{
 		CgroupnsMode:  "private",
 		Mounts:        []Mount{{Type: "volume", Source: run.volume, Target: "/data"}},
@@ -1097,6 +1101,9 @@ func (p *Provider) androidHostConfig(r session.Redroid, run launch, netOwnerID s
 			PathInContainer:   r.GPU,
 			CgroupPermissions: "rwm",
 		})
+	}
+	if heap {
+		devices = append(devices, DeviceMapping{PathOnHost: session.DMAHeap, PathInContainer: session.DMAHeap, CgroupPermissions: "rwm"})
 	}
 	hc.CapDrop = []string{"ALL"}
 	hc.CapAdd = caps

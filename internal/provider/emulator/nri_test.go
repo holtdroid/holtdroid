@@ -3,6 +3,7 @@ package emulator
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,8 +22,45 @@ Block devices:
 247 binder
 `
 
+func statDevices(devices map[string][2]int64) func(string) (int64, int64, error) {
+	return func(path string) (int64, int64, error) {
+		d, ok := devices[path]
+		if !ok {
+			return 0, 0, fs.ErrNotExist
+		}
+		return d[0], d[1], nil
+	}
+}
+
+func TestDevicePluginDMAHeap(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		devices map[string][2]int64
+		want    string
+	}{
+		{"present", map[string][2]int64{"/dev/dri/renderD128": {226, 128}, "/dev/dma_heap/system": {249, 0}}, "/dev/kmsg /dev/fuse /dev/net/tun /dev/loop-control /dev/dri/renderD128 /dev/dma_heap/system"},
+		{"absent", map[string][2]int64{"/dev/dri/renderD128": {226, 128}}, "/dev/kmsg /dev/fuse /dev/net/tun /dev/loop-control /dev/dri/renderD128"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := DefaultDevicesConfig()
+			cfg.Loops = 0
+			p, err := newDevicePlugin(cfg, strings.NewReader(procDevices), statDevices(tt.devices))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var paths []string
+			for _, d := range p.devices {
+				paths = append(paths, d.Path)
+			}
+			if got := strings.Join(paths, " "); got != tt.want {
+				t.Errorf("devices = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDevicePlugin(t *testing.T) {
-	gpu := func(string) (int64, int64, error) { return 226, 128, nil }
+	gpu := statDevices(map[string][2]int64{"/dev/dri/renderD128": {226, 128}})
 	cfg := DefaultDevicesConfig()
 	cfg.Loops = 2
 	p, err := newDevicePlugin(cfg, strings.NewReader(procDevices), gpu)

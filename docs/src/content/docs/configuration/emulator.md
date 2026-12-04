@@ -195,8 +195,10 @@ Unless `redroid.privileged` is set, the Android container runs with:
   container is created: binder (any minor, since every container mounts its
   own binderfs), `/dev/loop-control` and `/dev/loop0`…`/dev/loop511` (APEX
   activation takes about 36 loop devices per session, numbered across the
-  node), `/dev/fuse`, `/dev/net/tun`, `redroid.gpu`, and `/dev/kmsg` pointed
-  at `/dev/null` so Android's logging stays out of the node's kernel log.
+  node), `/dev/fuse`, `/dev/net/tun`, `redroid.gpu`, the DMA-BUF system heap
+  `/dev/dma_heap/system` when the node has it (software rendering needs it
+  for the screen stream), and `/dev/kmsg` pointed at `/dev/null` so
+  Android's logging stays out of the node's kernel log.
 
 `holtdroid session-devices` is an [NRI](https://github.com/containerd/nri)
 plugin: the chart runs it as a DaemonSet on the session nodes, as root

@@ -42,6 +42,9 @@ Everything under `internal/` may change at any time.
 
 ### Public Go packages
 
+- `session.DMAHeap` is new; `provider/docker` passes it into the Android
+  container with software rendering when the Docker host has it
+  (decision #238).
 - The packages above moved out of `internal/` (decision #228). Imports
   change from `github.com/holtdroid/holtdroid/internal/<package>` to
   `github.com/holtdroid/holtdroid/<package>`.

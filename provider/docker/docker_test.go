@@ -64,8 +64,8 @@ type fakeDocker struct {
 	helperGate chan struct{} // closed to let a waiting snapshot helper finish
 	helperWait chan string   // receives the device of a helper that started waiting
 	pullHook   func(ctx context.Context, ref string) error
-	failStart  string // role whose StartContainer fails
-	missingGPU bool   // fail StartContainer when /dev/dri/renderD128 is requested
+	failStart  string   // role whose StartContainer fails
+	missing    []string // device paths missing on the host: StartContainer fails when one is requested
 	nextIP     int
 }
 
@@ -263,13 +263,11 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
 			return
 		}
-		if f.missingGPU {
-			for _, d := range c.spec.HostConfig.Devices {
-				if d.PathOnHost == "/dev/dri/renderD128" {
-					f.mu.Unlock()
-					http.Error(w, `{"message":"error gathering device information while adding custom device \"/dev/dri/renderD128\": no such file or directory"}`, http.StatusInternalServerError)
-					return
-				}
+		for _, d := range c.spec.HostConfig.Devices {
+			if slices.Contains(f.missing, d.PathOnHost) {
+				f.mu.Unlock()
+				http.Error(w, fmt.Sprintf(`{"message":"error gathering device information while adding custom device \"%s\": no such file or directory"}`, d.PathOnHost), http.StatusInternalServerError)
+				return
 			}
 		}
 		if f.failStart != "" && c.spec.Labels["holtdroid.role"] == f.failStart {
@@ -924,7 +922,7 @@ func TestDockerProviderRefreshRate(t *testing.T) {
 func TestDockerProviderARM64AndAutoGPUFallback(t *testing.T) {
 	fd := newFakeDocker()
 	fd.info.Architecture = "aarch64"
-	fd.missingGPU = true
+	fd.missing = []string{"/dev/dri/renderD128"}
 	p := newTestProvider(t, fd, nil)
 
 	caps, err := p.Capabilities(t.Context())
@@ -949,6 +947,43 @@ func TestDockerProviderARM64AndAutoGPUFallback(t *testing.T) {
 	android := fd.byRole(session.ContainerAndroid)
 	if android == nil || !slices.Contains(android.spec.Cmd, "androidboot.redroid_gpu_mode=guest") {
 		t.Fatalf("expected guest gpu fallback, got %+v", android)
+	}
+	if !slices.ContainsFunc(android.spec.HostConfig.Devices, func(d docker.DeviceMapping) bool { return d.PathOnHost == session.DMAHeap }) {
+		t.Fatalf("software rendering without the DMA-BUF heap: %+v", android.spec.HostConfig.Devices)
+	}
+}
+
+func TestDockerProviderDMAHeap(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		missing  []string
+		wantGPU  bool
+		wantHeap bool
+	}{
+		{name: "gpu", wantGPU: true},
+		{name: "no gpu", missing: []string{"/dev/dri/renderD128"}, wantHeap: true},
+		{name: "no gpu and no heap", missing: []string{"/dev/dri/renderD128", session.DMAHeap}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fd := newFakeDocker()
+			fd.missing = tc.missing
+			p := newTestProvider(t, fd, nil)
+			if _, err := p.Create(t.Context(), contract.CreateSession{
+				ArtifactURL: "http://api:8081/internal/artifacts/abc",
+				ArtifactRef: "local/app.apk@1",
+				Package:     "com.example.app",
+				Owner:       "local",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			devices := fd.byRole(session.ContainerAndroid).spec.HostConfig.Devices
+			has := func(path string) bool {
+				return slices.ContainsFunc(devices, func(d docker.DeviceMapping) bool { return d.PathOnHost == path })
+			}
+			if has("/dev/dri/renderD128") != tc.wantGPU || has(session.DMAHeap) != tc.wantHeap {
+				t.Fatalf("devices = %+v", devices)
+			}
+		})
 	}
 }
 

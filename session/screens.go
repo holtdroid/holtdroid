@@ -29,6 +29,7 @@ const (
 	ContainerVPN     = "vpn"
 	VPNConfigKey     = "config.json"
 	HostCgroup       = "/host/cgroup"
+	DMAHeap          = "/dev/dma_heap/system"
 )
 
 //go:embed devices.json

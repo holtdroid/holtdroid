@@ -7483,3 +7483,33 @@ not for Molo's devices, which may have no route back to the Molo server.
 **Consequences.** `contract.Agent` gains `UploadCamera` (CHANGELOG). A
 caller sends the file again to show it after another source, since
 `SetCamera` still needs a `fileUrl` for the file source.
+
+### #238 — Software rendering takes codec buffers from the DMA-BUF heap
+
+**Context.** On a host without a GPU (a VPS, `androidboot.redroid_gpu_mode=guest`)
+devices booted but the screen stream was empty: scrcpy's encoder
+`c2.android.avc.encoder` asks Codec2 for a linear output block, Codec2
+prefers the BLOB pool because redroid's `debug.stagefright.c2-poolmask`
+(`0xD0000`) includes it, and the BLOB pool allocates through guest mode's
+gralloc (`gralloc.redroid`), which can't allocate BLOB buffers
+(`fetch linear block err = 14`). With a render node minigbm allocates
+them, so host rendering never showed it. Tried on a 2-core x86_64 VPS:
+the mask without BLOB (`0x50000`) alone fails (no `/dev/ion`), the heap
+alone fails, both together encode.
+
+**Decision.**
+
+- holtdroid-redroid's `redroid.c2.sh` sets the mask to `0x50000` in guest
+  mode when `/dev/dma_heap/system` exists; the ION pool then allocates
+  from the DMA-BUF system heap. Host mode keeps the BLOB mask, which
+  minigbm serves.
+- `provider/docker` passes `/dev/dma_heap/system` with software rendering
+  and starts again without it when the Docker host lacks it, like the
+  render node's fallback; the session-devices NRI plugin adds it when the
+  node has it.
+
+**Consequences.** Software rendering needs a kernel with
+`CONFIG_DMABUF_HEAPS_SYSTEM` (on in the common distribution kernels) for
+the screen to show; without it devices still boot with a black screen and
+the provider logs a warning. The heap gives a container access to anonymous
+DMA-BUF allocations only, nothing of the host's.
