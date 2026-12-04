@@ -1050,3 +1050,29 @@ func TestComposeConfigsValidate(t *testing.T) {
 		t.Fatalf("validate provider-docker-config: %v", err)
 	}
 }
+
+func TestResourceSwapLimits(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		res   map[string]string
+		agent map[string]string
+		ok    bool
+	}{
+		{"swap on android", map[string]string{"memory": "2Gi", "swap": "2Gi"}, nil, true},
+		{"negative swap", map[string]string{"memory": "2Gi", "swap": "-1"}, nil, false},
+		{"swap on agent", nil, map[string]string{"memory": "1Gi", "swap": "1Gi"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := docker.DefaultConfig()
+			if tt.res != nil {
+				c.Resources.Limits = tt.res
+			}
+			if tt.agent != nil {
+				c.AgentResources.Limits = tt.agent
+			}
+			if err := c.Validate(); (err == nil) != tt.ok {
+				t.Fatalf("Validate() = %v", err)
+			}
+		})
+	}
+}

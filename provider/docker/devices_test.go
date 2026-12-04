@@ -41,7 +41,10 @@ func TestDockerDevicesRoundTrip(t *testing.T) {
 		t.Cleanup(srv.Close)
 		return contract.NewProviderClient(srv.URL, nil)
 	}
-	mutate := func(c *docker.Config) { c.StateFile = stateFile }
+	mutate := func(c *docker.Config) {
+		c.StateFile = stateFile
+		c.Resources.Limits = map[string]string{"memory": "3Gi", "swap": "1Gi"}
+	}
 	c := client(newTestProvider(t, fd, mutate, docker.WithHTTPClient(agentHC)))
 	ctx := t.Context()
 	volume := func() map[string]string {
@@ -71,8 +74,11 @@ func TestDockerDevicesRoundTrip(t *testing.T) {
 	firstRun := d.RunID
 	android, agent := fd.byRole(session.ContainerAndroid), fd.byRole(session.ContainerAgent)
 	hc := android.spec.HostConfig
-	if len(hc.Mounts) != 1 || hc.Mounts[0].Source != "holtdroid-device-pixel" || hc.Memory != 2<<30 || hc.NanoCPUs != 2e9 {
+	if len(hc.Mounts) != 1 || hc.Mounts[0].Source != "holtdroid-device-pixel" || hc.Memory != 2<<30 || hc.MemorySwap != 3<<30 || hc.NanoCPUs != 2e9 {
 		t.Fatalf("android host config = %+v", hc)
+	}
+	if ah := agent.spec.HostConfig; ah.MemorySwap != ah.Memory {
+		t.Fatalf("agent swap %d, memory %d", ah.MemorySwap, ah.Memory)
 	}
 	if android.spec.Labels["holtdroid.device"] != "pixel" || agent.spec.Labels["holtdroid.device"] != "pixel" {
 		t.Fatalf("labels = %v / %v", android.spec.Labels, agent.spec.Labels)

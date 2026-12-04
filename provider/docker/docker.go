@@ -170,11 +170,13 @@ func (c Config) Validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("imagePullPolicy %q must be Always, IfNotPresent or Never", c.ImagePullPolicy))
 	}
-	if _, _, err := c.Resources.parse(); err != nil {
+	if _, _, _, err := c.Resources.parse(); err != nil {
 		errs = append(errs, fmt.Errorf("resources: %w", err))
 	}
-	if _, _, err := c.AgentResources.parse(); err != nil {
+	if _, _, swap, err := c.AgentResources.parse(); err != nil {
 		errs = append(errs, fmt.Errorf("agentResources: %w", err))
+	} else if swap > 0 {
+		errs = append(errs, errors.New("agentResources: limits.swap applies to the Android container only; set it under resources"))
 	}
 	seen := map[string]bool{}
 	for _, n := range c.Names {
@@ -192,22 +194,34 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-func (r Resources) parse() (memBytes, nanoCPUs int64, err error) {
+func memorySwap(mem, swap int64) int64 {
+	if mem == 0 {
+		return 0
+	}
+	return mem + swap
+}
+
+func (r Resources) parse() (memBytes, nanoCPUs, swapBytes int64, err error) {
 	for k, v := range r.Limits {
 		q, err := resource.ParseQuantity(v)
 		if err != nil {
-			return 0, 0, fmt.Errorf("limits.%s: %w", k, err)
+			return 0, 0, 0, fmt.Errorf("limits.%s: %w", k, err)
 		}
 		switch k {
 		case "memory":
 			memBytes = q.Value()
 		case "cpu":
 			nanoCPUs = q.MilliValue() * 1_000_000
+		case "swap":
+			if q.Sign() < 0 {
+				return 0, 0, 0, fmt.Errorf("limits.swap %q is negative", v)
+			}
+			swapBytes = q.Value()
 		default:
-			return 0, 0, fmt.Errorf("limits.%s: unsupported resource (use memory or cpu)", k)
+			return 0, 0, 0, fmt.Errorf("limits.%s: unsupported resource (use memory, cpu or swap)", k)
 		}
 	}
-	return memBytes, nanoCPUs, nil
+	return memBytes, nanoCPUs, swapBytes, nil
 }
 
 type pendingSession struct {
@@ -239,6 +253,7 @@ type Provider struct {
 	hostName string
 	arch     string
 	memLimit int64
+	swap     int64
 	cpuLimit int64
 	agMem    int64
 	agCPU    int64
@@ -290,8 +305,8 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		return nil, err
 	}
 	cfg.Redroid = cfg.Redroid.Normalize()
-	mem, cpu, _ := cfg.Resources.parse()
-	agMem, agCPU, _ := cfg.AgentResources.parse()
+	mem, cpu, swap, _ := cfg.Resources.parse()
+	agMem, agCPU, _, _ := cfg.AgentResources.parse()
 	st, err := loadState(cfg.StateFile)
 	if err != nil {
 		return nil, err
@@ -310,6 +325,7 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		network:     cfg.Network,
 		hostName:    cfg.HostName,
 		memLimit:    mem,
+		swap:        swap,
 		cpuLimit:    cpu,
 		agMem:       agMem,
 		agCPU:       agCPU,
@@ -1068,7 +1084,7 @@ func (p *Provider) androidHostConfig(r session.Redroid, run launch, netOwnerID s
 		CgroupnsMode:  "private",
 		Mounts:        []Mount{{Type: "volume", Source: run.volume, Target: "/data"}},
 		Memory:        run.mem,
-		MemorySwap:    run.mem,
+		MemorySwap:    memorySwap(run.mem, p.swap),
 		NanoCPUs:      run.cpu,
 		RestartPolicy: RestartPolicy{Name: "no"},
 	}

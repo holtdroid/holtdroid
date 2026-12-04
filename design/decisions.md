@@ -7531,3 +7531,23 @@ and animator duration scales together (0 turns animations off), and
 
 **Consequences.** Callers such as Molo's economy mode turn animations off
 on small hosts. Apps under test still run their own non-system animations.
+
+### #240 — The Android container may swap on top of its memory limit
+
+**Context.** `provider/docker` created the Android and agent containers with
+`MemorySwap` equal to `Memory`, which forbids swap, so zram or a swap file on
+a small host never helped Android: at its limit the container hit its own
+OOM. Measured on a 2-core VPS with zram (zstd, half of RAM) and Android 15
+at 360×640 under a 900 MB limit, opening ten apps: without swap one OOM kill,
+an extra system_server restart, six apps started and 45 cached processes;
+with 900 MB of swap no OOM kill, seven apps, 57 cached processes, the same
+CPU (29% against 32%), and the 194 MB that went to zram took 38 MB of RAM.
+
+**Decision.** `resources.limits.swap` sets the swap the Android container may
+use on top of its memory limit (`MemorySwap = Memory + swap`). The agent
+container never swaps; `agentResources.limits.swap` is refused.
+
+**Consequences.** Without swap on the host the setting changes nothing.
+With a disk swap file instead of zram, swapped pages are slow to come back,
+so it suits as a guard against OOM rather than as extra memory.
+

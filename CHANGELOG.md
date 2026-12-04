@@ -42,6 +42,8 @@ Everything under `internal/` may change at any time.
 
 ### Public Go packages
 
+- `provider/docker` accepts `resources.limits.swap`: swap for the Android
+  container on top of its memory limit (decision #240).
 - `contract.DeviceState.AnimationScale` and `DeviceSettings.AnimationScale`
   are new (decision #239).
 - `session.DMAHeap` is new; `provider/docker` passes it into the Android
