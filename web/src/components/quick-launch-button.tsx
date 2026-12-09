@@ -11,14 +11,13 @@ import {
 } from "lucide-react"
 import { type ReactNode, useRef, useState } from "react"
 import type { ArtifactView } from "@/api/client"
-import { useAppData, useArtifacts } from "@/api/queries"
+import { useAppData } from "@/api/queries"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useBestVariant } from "@/hooks/use-best-variant"
 import { quickAppData, useLaunchTarget, useStartSession } from "@/hooks/use-launch-target"
-import { bestVariant, variantsOf } from "@/lib/abi"
 import { needsAndroid } from "@/lib/android"
-import { sameApp } from "@/lib/apps"
 import { formatRelative } from "@/lib/format"
 import { type QuickLaunchMode, quickLaunchMode, rememberQuickLaunchMode } from "@/lib/launch-prefs"
 import { locationLabel } from "@/lib/location"
@@ -47,9 +46,8 @@ export function QuickLaunchButton({
   )
   const launch = useStartSession()
   const appData = useAppData()
-  const builds = useArtifacts("").data?.items ?? []
-  const siblings = builds.filter((b) => sameApp(b, artifact))
-  const build = provider ? bestVariant(variantsOf(builds, artifact), provider.capabilities.abis, siblings) : artifact
+  const variant = useBestVariant(artifact, provider?.capabilities.abis)
+  const build = provider || !variant.loaded ? variant.build : artifact
   const [mode, setMode] = useState<QuickLaunchMode>(quickLaunchMode)
   const [open, setOpen] = useState(false)
   const closeTimer = useRef<number | undefined>(undefined)
@@ -60,15 +58,17 @@ export function QuickLaunchButton({
   const disabled = usable.length === 0 || blocked || !build
   const place = locations.find((l) => l.id === location)
   const where = `${provider?.name ?? "Any device"}${android ? ` · Android ${android}` : ""}${place ? ` · ${locationLabel(place)}` : ""}`
-  const hint = !build
-    ? `“${provider?.name}” doesn't run this build's native code (${artifact.app?.abis.join(", ")})`
-    : blocked
-      ? `${needsAndroid(artifact.minSdk ?? 0)}; ${provider ? `“${provider.name}” doesn't offer it` : "no device here offers it"}`
-      : usable.length === 0
-        ? "No providers available"
-        : free === 0
-          ? `${provider ? `All slots of “${provider.name}”` : "All devices"} are busy, launching waits in line`
-          : `Quick launch on ${where}`
+  const hint = !variant.loaded
+    ? "Loading builds…"
+    : !build
+      ? `“${provider?.name}” doesn't run this build's native code (${artifact.app?.abis.join(", ")})`
+      : blocked
+        ? `${needsAndroid(artifact.minSdk ?? 0)}; ${provider ? `“${provider.name}” doesn't offer it` : "no device here offers it"}`
+        : usable.length === 0
+          ? "No providers available"
+          : free === 0
+            ? `${provider ? `All slots of “${provider.name}”` : "All devices"} are busy, launching waits in line`
+            : `Quick launch on ${where}`
 
   const fire = (m: QuickLaunchMode) => {
     if (disabled || !build) return

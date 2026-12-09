@@ -5,6 +5,7 @@ import { useAppData } from "@/api/queries"
 import { AppIcon } from "@/components/app-icon"
 import { artifactTitle } from "@/components/artifact-list"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useBestVariant } from "@/hooks/use-best-variant"
 import { quickAppData, useLaunchTarget, useStartSession } from "@/hooks/use-launch-target"
 import { quickLaunchMode } from "@/lib/launch-prefs"
 import { locationLabel } from "@/lib/location"
@@ -24,17 +25,19 @@ export function QuickLauncher({ artifact, onFallback }: { artifact: ArtifactView
   )
   const launch = useStartSession()
   const appData = useAppData()
-  const ready = loaded && !appData.isPending
+  const variant = useBestVariant(artifact, provider?.capabilities.abis)
+  const build = provider ? variant.build : artifact
+  const ready = loaded && variant.loaded && !appData.isPending
   const fired = useRef(false)
   const place = locations.find((l) => l.id === location)
 
   const fire = useEffectEvent(() => {
-    if (usable.length === 0 || blocked) {
+    if (usable.length === 0 || blocked || !build) {
       onFallback()
       return
     }
     const choice = quickAppData(quickLaunchMode(), appData.data, artifact.app?.package)
-    launch(artifact, { provider: target, location, screen, android, webview }, choice)
+    launch(build, { provider: target, location, screen, android, webview }, choice)
   })
 
   useEffect(() => {

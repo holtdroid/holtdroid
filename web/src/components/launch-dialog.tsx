@@ -148,7 +148,8 @@ export function LaunchDialog({
 function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: (artifact: ArtifactView) => void }) {
   const providers = useProviders()
   const usable = useMemo(() => (providers.data ?? []).filter((p) => !p.error), [providers.data])
-  const builds = useArtifacts("").data?.items ?? []
+  const artifacts = useArtifacts("")
+  const builds = artifacts.data?.items ?? []
   const siblings = builds.filter((b) => sameApp(b, artifact))
   const variants = variantsOf(builds, artifact)
   const runsOn = (abis: string[] | undefined) => !!bestVariant(variants, abis, siblings)
@@ -198,7 +199,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
   )
   const launch = useStartSession()
   const abis = slot?.capabilities?.abis ?? provider?.capabilities.abis
-  const build = bestVariant(variants, abis, siblings)
+  const build = artifacts.data ? bestVariant(variants, abis, siblings) : undefined
   const shown = build ?? artifact
   const alternativeFor = (v: string) =>
     runs(v) || !artifact.app
@@ -596,7 +597,7 @@ function LaunchFlow({ artifact, onSwitch }: { artifact: ArtifactView; onSwitch: 
                   </AlertDescription>
                 </Alert>
               )}
-              {!build && (
+              {artifacts.data && !build && (
                 <Alert>
                   <AlertDescription>
                     {variants.length > 1 ? "These builds ship" : "This build ships"} native code only for{" "}
