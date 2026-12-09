@@ -582,6 +582,8 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 	}
 	if p.cfg.TunnelURL != "" {
 		s.TunnelURL = strings.TrimRight(p.cfg.TunnelURL, "/") + "/agents/" + id
+	} else if !p.cfg.Token.IsZero() {
+		s.TunnelURL = strings.TrimRight(p.cfg.PublicURL, "/") + "/tunnels/agents/" + id
 	}
 	sess := p.start(s, req.ArtifactURL, req.WebView, req.Recording, req.DarkMode, false, v)
 	if err := p.saveLocked(); err != nil {

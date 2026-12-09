@@ -124,12 +124,12 @@ func (a *fakeAgent) TunnelHandler() http.Handler {
 func newProvider(t *testing.T, host *fakeHost, state string, configure ...func(*Config)) (*Provider, *contract.ProviderClient) {
 	t.Helper()
 	cfg := DefaultConfig()
-	for _, f := range configure {
-		f(&cfg)
-	}
 	cfg.PublicURL = "http://phones"
 	cfg.TunnelURL = "http://phones:8081"
 	cfg.StateFile = state
+	for _, f := range configure {
+		f(&cfg)
+	}
 	if cfg.Phones == nil {
 		cfg.Phones = []Phone{{Serial: "A1"}, {Serial: "B2", Label: "Desk phone"}}
 	}
@@ -411,6 +411,24 @@ func TestValidateRemote(t *testing.T) {
 	cfg.TLS.KeyFile = "tls.key"
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTokenTunnelsUnderPublicURL(t *testing.T) {
+	host := &fakeHost{devices: map[string]string{"A1": "device"}}
+	p, c := newProvider(t, host, filepath.Join(t.TempDir(), "state.json"), func(cfg *Config) {
+		cfg.TunnelURL = ""
+		cfg.Token = "env:TOKEN"
+		cfg.Phones = []Phone{{Serial: "A1"}}
+	})
+	s, err := c.Create(t.Context(), contract.CreateSession{ArtifactURL: "http://api/x", ArtifactRef: "src/x@1", Package: "com.x", Owner: "otter"})
+	if err != nil || s.TunnelURL != "http://phones/tunnels/agents/"+s.ID {
+		t.Fatalf("create %+v, %v", s, err)
+	}
+	rec := httptest.NewRecorder()
+	http.StripPrefix("/tunnels", p.TunnelHandler()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tunnels/agents/"+s.ID+"/tunnel/adb", nil))
+	if rec.Body.String() != "tunnel /tunnel/adb" {
+		t.Fatalf("tunnel handler = %d %q", rec.Code, rec.Body.String())
 	}
 }
 

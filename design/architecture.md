@@ -944,7 +944,11 @@ route (Traefik `IngressRouteTCP` on a dedicated entrypoint). The chart
 reach every replica, the SSH Service, the api's `ssh` section, and a
 NetworkPolicy rule that lets only the gateway reach the agents' tunnel port.
 The emulator provider publishes that port as `tunnelPort` (default 18581, decision #161)
-and reports it as the session's `tunnelUrl`.
+and reports it as the session's `tunnelUrl`. A provider on a network the api
+doesn't trust (decision #242) serves the tunnel endpoints behind its token;
+the api gives the gateway its own `/internal/tunnels/{provider}/{id}` for
+them and proxies the WebSocket there, so the gateway needs no provider
+credentials and the provider still opens no connection (decision #244).
 
 ## ADB in the browser
 

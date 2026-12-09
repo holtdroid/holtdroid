@@ -68,6 +68,7 @@ type Server struct {
 	queue          *launchQueue
 	agentTransport http.RoundTripper
 	internalURLs   map[string]string
+	tunnelProxied  map[string]bool
 	relays         []relayTarget
 	frontend       *frontend.Cache
 	tmpDir         string
@@ -430,6 +431,7 @@ func (s *Server) InternalHandler() http.Handler {
 	s.registerAgentInternal(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	sshgw.RegisterSSHSessions(contract.NewAPI(mux, "Holtdroid api internal"), s)
+	mux.HandleFunc(tunnelProxyPath+"{provider}/{id}/", s.serveTunnelProxy)
 	return mux
 }
 

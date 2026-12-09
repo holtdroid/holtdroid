@@ -7614,8 +7614,8 @@ unauthenticated endpoints to a host running untrusted code.
 country with nothing but an inbound HTTPS port. A compromised host can
 still read an APK whose cache key it learns, read what its own sessions
 are handed, lie about its sessions and reuse its token against itself.
-SSH tunnels (`holtdroid connect`, SSH ADB) don't work on these providers
-yet. Relay connections from several api replicas are all kept; the newest
+SSH tunnels (`holtdroid connect`, SSH ADB) didn't work on these providers
+at first; decision #244 adds them. Relay connections from several api replicas are all kept; the newest
 live one carries new requests.
 
 provider-physical takes the same `token`, `tls` and `relay.listen`, so a
@@ -7638,3 +7638,30 @@ grouping. A build some candidate runs natively is launched as asked.
 **Consequences.** An ARM build can't be forced onto an x86 emulator while
 an x86 build of that version is listed; delete or rename the x86 one to
 test ARM translation.
+
+### #244 — SSH tunnels to a provider on an untrusted network go through the api
+
+**Context.** The ssh-gateway opened a session's tunnel endpoints at the
+`tunnelUrl` its provider reported, by Pod or container address. A provider
+under decision #242 reported none: its containers aren't reachable from the
+cluster, its listener wants a token the gateway doesn't have, and the
+provider must not open connections into the cluster.
+
+**Decision.** provider-docker with `publicURL` proxies `/tunnels/{id}/` to
+the container's tunnel port on its token listener and reports it as
+`tunnelUrl`; provider-physical with `token` and no `tunnelURL` serves its
+tunnel handler under `/tunnels/` the same way. For a provider with `token`
+or `ca` in `providers[]` the api reports
+`{internalURL}/internal/tunnels/{provider}/{id}` to the gateway and
+reverse-proxies it to the session's `tunnelUrl` through the transport that
+already adds the token and pins the CA. The route is on the internal port
+only, not on the relay's agent handler. The tunnel traffic rides the
+api → provider HTTPS connection the api opens, like the screen does.
+
+**Consequences.** `holtdroid connect`, SSH ADB and published ports work on
+such providers with no new port, no gateway configuration and no
+connection from the provider's side. Tunnel bytes take one more hop through
+an api replica, and a restart of that replica drops the tunnels open
+through it; the client reconnects. Anything that reaches the api's internal
+port can open tunnels into these sessions, as it already could into
+emulator Pods' tunnel ports.

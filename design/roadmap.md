@@ -432,7 +432,7 @@ Goal: several Android devices per node instead of one emulator per node.
 - [x] Spike: changing a device's refresh rate at runtime (Molo §12a) is a no-go below 20 Hz; idle devices turn the screen off instead (decision #234)
 - [x] Snapshot sizes, a disk guard and export/import (decision #236): `holtdroid.snapshot-size` measured before the copy, `snapshots.minFree`/`minFreePercent` → 507 (`contract.ErrNoSpace`), `GET …/snapshots/{snapshot}/export` and `POST …/snapshots/import` with a zstd tar and a manifest, checked on import; `provider/docker` through the Engine archive API, `provider/fake` in memory
 - [x] provider-docker on a network the api doesn't trust (decision #242): bearer token, TLS, agents proxied under `/agents/{id}`, and a relay over a connection the api opens for the agents' internal requests
-- [ ] SSH tunnels to agents of a provider with `publicURL`
+- [x] SSH tunnels to agents of a provider with `publicURL` (decision #244): the api proxies the ssh-gateway's tunnels to the provider's `/tunnels/{id}` with its token
 - [ ] Image updates with a health gate; reconcile of device runs after a Docker host reboot; btrfs/reflink snapshots of a running device; retention (Molo P2)
 - [ ] `doctor`
 - [ ] `contract/conformance` (also listed in Phase 1)

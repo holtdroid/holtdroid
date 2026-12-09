@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/holtdroid/holtdroid/contract"
+	"github.com/holtdroid/holtdroid/internal/contract/sshgw"
 	"github.com/holtdroid/holtdroid/internal/remote"
 	"github.com/holtdroid/holtdroid/provider/fake"
 )
@@ -37,9 +38,10 @@ func TestRemoteProvider(t *testing.T) {
 	srv := httptest.NewUnstartedServer(nil)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	rec := &recordingProvider{Provider: fake.New(fake.Config{Slots: 1, StepDelay: time.Hour, PublicURL: srv.URL})}
+	rec := &recordingProvider{Provider: fake.New(fake.Config{Slots: 1, StepDelay: time.Hour, PublicURL: srv.URL, TunnelURL: srv.URL + "/t"})}
 	contract.RegisterProvider(contract.NewAPI(mux, "remote"), rec)
 	mux.Handle("/agents/", rec.AgentHandler())
+	mux.Handle("/t/", http.StripPrefix("/t", rec.TunnelHandler()))
 	mux.HandleFunc("GET "+remote.RelayPath, relay.Accept)
 	srv.Config.Handler = remote.RequireToken("provider-token", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tokenSeen.Store(r.URL.Path, r.Header.Get("Cookie"))
@@ -102,7 +104,7 @@ func TestRemoteProvider(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	for _, path := range []string{"/healthz", "/internal/ssh/sessions"} {
+	for _, path := range []string{"/healthz", "/internal/ssh/sessions", tunnelProxyPath + "remote/" + v.ID + "/tunnel/adb"} {
 		resp, err := http.Get(agents.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -111,6 +113,42 @@ func TestRemoteProvider(t *testing.T) {
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s through the relay = %d, want 404", path, resp.StatusCode)
 		}
+	}
+
+	sessions, err := sshgw.NewSSHSessionsClient(h.cfg.InternalURL, nil).SSHUserSessions(ctx, h.srv.sshHandle("otter"))
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("ssh sessions %+v, %v", sessions, err)
+	}
+	if want := h.cfg.InternalURL + tunnelProxyPath + "remote/" + v.ID; sessions[0].TunnelURL != want {
+		t.Fatalf("tunnelUrl = %q, want %q", sessions[0].TunnelURL, want)
+	}
+	ys, err := sshgw.NewTunnelClient(sessions[0].TunnelURL, nil).Reverse(ctx, 3000, "otter")
+	if err != nil {
+		t.Fatalf("reverse tunnel through the api: %v", err)
+	}
+	defer ys.Close()
+	if _, ok := tokenSeen.Load("/t/agents/" + v.ID + "/tunnel/reverse/3000"); !ok {
+		t.Fatal("the tunnel didn't go through the provider's token check")
+	}
+	go func() {
+		stream, err := ys.Accept()
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(stream, stream)
+		stream.Close()
+	}()
+	conn, err := rec.DialDevice(ctx, v.ID, 3000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("echo through the tunnel = %q, %v", buf, err)
 	}
 }
 

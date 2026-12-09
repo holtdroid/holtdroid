@@ -605,7 +605,13 @@ seconds after boot (decision #231).
 Tunnel endpoints, served on the agent's **second port** (`tunnelListen`,
 `:8081`) at `Session.tunnelUrl`, reachable only by the ssh-gateway and never
 through the api proxy. The gateway's side is `sshgw.TunnelClient` (`internal/contract/sshgw`); the
-agent's is `agent.Tunnels`, which the fake provider reuses.
+agent's is `agent.Tunnels`, which the fake provider reuses. For a provider
+with `token` or `ca` in the api's `providers[]` the api hands the gateway
+`{internalURL}/internal/tunnels/{provider}/{id}` instead and proxies it,
+internal port only and never over a relay, to the session's `tunnelUrl` with
+the provider's token: provider-docker with `publicURL` serves it at
+`{publicURL}/tunnels/{id}`, provider-physical with `token` and no
+`tunnelURL` at `{publicURL}/tunnels/agents/{id}` (decision #244).
 
 | Method | Path                     | Notes                                                                                                                                                                                                                                                                                                                  |
 | ------ | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

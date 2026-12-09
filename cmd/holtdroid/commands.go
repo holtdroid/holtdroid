@@ -131,7 +131,9 @@ func providerDockerCmd(c *common) *cobra.Command {
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid docker provider"), p)
 			if cfg.PublicURL != "" {
-				mux.Handle("/agents/", p.AgentHandler())
+				agents := p.AgentHandler()
+				mux.Handle("/agents/", agents)
+				mux.Handle("/tunnels/", agents)
 			}
 			listeners, err := remoteListeners(cmd.Context(), rt, remoteServer{cfg.Listen, cfg.Token, cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.Relay.Listen}, mux)
 			if err != nil {
@@ -190,6 +192,9 @@ func providerPhysicalCmd(c *common) *cobra.Command {
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid physical provider"), p)
 			mux.Handle("/agents/", p.AgentHandler())
+			if cfg.TunnelURL == "" && !cfg.Token.IsZero() {
+				mux.Handle("/tunnels/", http.StripPrefix("/tunnels", p.TunnelHandler()))
+			}
 			listeners, err := remoteListeners(cmd.Context(), rt, remoteServer{cfg.Listen, cfg.Token, cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.Relay.Listen}, mux)
 			if err != nil {
 				return err

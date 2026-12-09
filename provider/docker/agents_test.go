@@ -4,11 +4,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/provider/docker"
+	"github.com/holtdroid/holtdroid/session"
 )
 
 func TestPublicURLProxiesAgents(t *testing.T) {
@@ -34,7 +36,7 @@ func TestPublicURLProxiesAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.AgentURL != "https://box.example:8443/agents/"+s.ID || s.TunnelURL != "" {
+	if s.AgentURL != "https://box.example:8443/agents/"+s.ID || s.TunnelURL != "https://box.example:8443/tunnels/"+s.ID {
 		t.Fatalf("session urls = %q %q", s.AgentURL, s.TunnelURL)
 	}
 	if got, err := p.Get(t.Context(), s.ID); err != nil || got.State != contract.StateReady {
@@ -54,9 +56,23 @@ func TestPublicURLProxiesAgents(t *testing.T) {
 		t.Fatalf("agent got headers %v", seen.Header)
 	}
 
+	req = httptest.NewRequest(http.MethodGet, "/tunnels/"+s.ID+"/tunnel/adb", nil)
+	req.Header.Set("Authorization", "Bearer provider-token")
+	req.Header.Set("X-Holtdroid-User", "user-otter")
 	rec = httptest.NewRecorder()
-	p.AgentHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agents/nope/v1/state", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unknown session = %d", rec.Code)
+	p.AgentHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), "agent 172.30.0.") || !strings.HasSuffix(rec.Body.String(), ":"+strconv.Itoa(session.DefaultTunnelPort)+"/tunnel/adb") {
+		t.Fatalf("tunnel proxy = %d %q", rec.Code, rec.Body.String())
+	}
+	if seen.Header.Get("Authorization") != "" || seen.Header.Get("X-Holtdroid-User") != "user-otter" {
+		t.Fatalf("tunnel got headers %v", seen.Header)
+	}
+
+	for _, path := range []string{"/agents/nope/v1/state", "/tunnels/nope/tunnel/adb"} {
+		rec = httptest.NewRecorder()
+		p.AgentHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s = %d", path, rec.Code)
+		}
 	}
 }

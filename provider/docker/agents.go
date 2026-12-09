@@ -10,6 +10,8 @@ import (
 	"github.com/holtdroid/holtdroid/contract"
 )
 
+type directAddr struct{ agent, tunnel string }
+
 // agentAddr is where the provider itself reaches a session's agent.
 func (p *Provider) agentAddr(s contract.Session) string {
 	if p.cfg.PublicURL == "" {
@@ -17,37 +19,41 @@ func (p *Provider) agentAddr(s contract.Session) string {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.direct[s.ID]
+	return p.direct[s.ID].agent
 }
 
-// AgentHandler serves every session's agent under /agents/{id}/ for an api
-// that can't reach container addresses (Config.PublicURL). The api's
-// X-Forwarded-Prefix passes through; Authorization and cookies don't.
+// AgentHandler serves every session's agent under /agents/{id}/ and its
+// tunnel endpoints under /tunnels/{id}/ for an api that can't reach
+// container addresses (Config.PublicURL). The api's X-Forwarded-Prefix
+// passes through; Authorization and cookies don't.
 func (p *Provider) AgentHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/agents/{id}/", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("/agents/{id}/", p.proxyDirect("/agents/", func(d directAddr) string { return d.agent }))
+	mux.Handle("/tunnels/{id}/", p.proxyDirect("/tunnels/", func(d directAddr) string { return d.tunnel }))
+	return mux
+}
+
+func (p *Provider) proxyDirect(root string, pick func(directAddr) string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		p.mu.Lock()
-		addr := p.direct[id]
+		addr := pick(p.direct[id])
 		p.mu.Unlock()
 		if addr == "" {
-			s, err := p.Get(r.Context(), id)
-			if err != nil {
+			if _, err := p.Get(r.Context(), id); err != nil {
 				http.NotFound(w, r)
 				return
 			}
-			addr = p.agentAddr(s)
-		}
-		if addr == "" {
-			http.Error(w, "device agent unavailable", http.StatusBadGateway)
-			return
+			p.mu.Lock()
+			addr = pick(p.direct[id])
+			p.mu.Unlock()
 		}
 		target, err := url.Parse(addr)
-		if err != nil {
+		if addr == "" || err != nil {
 			http.Error(w, "device agent unavailable", http.StatusBadGateway)
 			return
 		}
-		prefix := "/agents/" + id
+		prefix := root + id
 		(&httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
 				pr.SetURL(target)
@@ -63,5 +69,4 @@ func (p *Provider) AgentHandler() http.Handler {
 			},
 		}).ServeHTTP(w, r)
 	})
-	return mux
 }

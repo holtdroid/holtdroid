@@ -95,8 +95,9 @@ type Config struct {
 	HostCgroup string
 	Snapshots  SnapshotLimits
 	// PublicURL is the provider's own URL as the api reaches it. When set,
-	// sessions report their agents under PublicURL/agents/{id}, served by
-	// AgentHandler, instead of container addresses, and have no TunnelURL.
+	// sessions report their agents under PublicURL/agents/{id} and their
+	// tunnel endpoints under PublicURL/tunnels/{id}, served by AgentHandler,
+	// instead of container addresses.
 	PublicURL string
 	// Token, when set, is the bearer token every request to Listen needs.
 	Token secrets.Ref
@@ -299,7 +300,7 @@ type Provider struct {
 	mu      sync.Mutex
 	state   persistedState
 	pending map[string]*pendingSession
-	direct  map[string]string
+	direct  map[string]directAddr
 
 	devMu    sync.Mutex
 	devLocks map[string]*deviceLock
@@ -370,7 +371,7 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		agCPU:       agCPU,
 		state:       st,
 		pending:     map[string]*pendingSession{},
-		direct:      map[string]string{},
+		direct:      map[string]directAddr{},
 		devLocks:    map[string]*deviceLock{},
 	}
 	for _, opt := range opts {
@@ -677,8 +678,9 @@ func (p *Provider) groupSessionLocked(g *containerGroup) contract.Session {
 		agentURL = "http://" + net.JoinHostPort(ip, strconv.Itoa(agentPort))
 		tunnelURL = "http://" + net.JoinHostPort(ip, strconv.Itoa(tunnelPort))
 		if p.cfg.PublicURL != "" {
-			p.direct[g.id] = agentURL
-			agentURL, tunnelURL = strings.TrimRight(p.cfg.PublicURL, "/")+"/agents/"+g.id, ""
+			p.direct[g.id] = directAddr{agent: agentURL, tunnel: tunnelURL}
+			base := strings.TrimRight(p.cfg.PublicURL, "/")
+			agentURL, tunnelURL = base+"/agents/"+g.id, base+"/tunnels/"+g.id
 		}
 	}
 

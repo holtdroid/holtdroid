@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/holtdroid/holtdroid/agentproxy"
 	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/internal/remote"
 	"github.com/holtdroid/holtdroid/secrets"
@@ -21,6 +24,7 @@ type relayTarget struct {
 func (s *Server) connectProviders(ctx context.Context) error {
 	routes := map[string]http.RoundTripper{}
 	s.internalURLs = map[string]string{}
+	s.tunnelProxied = map[string]bool{}
 	for _, e := range s.cfg.Providers {
 		if _, ok := s.providers[e.Name]; ok {
 			continue
@@ -41,6 +45,7 @@ func (s *Server) connectProviders(ctx context.Context) error {
 			}
 			rt = telemetry.Transport(inner)
 			routes[origin] = rt
+			s.tunnelProxied[e.Name] = true
 		}
 		var hc *http.Client
 		if rt != nil {
@@ -113,4 +118,51 @@ func (s *Server) runRelays(ctx context.Context) {
 	for _, r := range s.relays {
 		go remote.KeepRelay(ctx, s.log.With("provider", r.name), r.url, r.hc, h)
 	}
+}
+
+const tunnelProxyPath = "/internal/tunnels/"
+
+// tunnelURL is where the ssh-gateway opens a session's tunnels. A provider
+// that wants a token or its own CA is reached through the api, which holds
+// them.
+func (s *Server) tunnelURL(provider string, sess contract.Session) string {
+	if sess.TunnelURL == "" || !s.tunnelProxied[provider] {
+		return sess.TunnelURL
+	}
+	return strings.TrimRight(s.cfg.InternalURL, "/") + tunnelProxyPath + url.PathEscape(provider) + "/" + url.PathEscape(sess.ID)
+}
+
+func (s *Server) serveTunnelProxy(w http.ResponseWriter, r *http.Request) {
+	name, id := r.PathValue("provider"), r.PathValue("id")
+	p, ok := s.providers[name]
+	if !ok || !s.tunnelProxied[name] {
+		http.NotFound(w, r)
+		return
+	}
+	sess, err := p.Get(r.Context(), id)
+	if err != nil || sess.TunnelURL == "" {
+		http.NotFound(w, r)
+		return
+	}
+	target, err := url.Parse(sess.TunnelURL)
+	if err != nil {
+		http.Error(w, "device tunnel unavailable", http.StatusBadGateway)
+		return
+	}
+	prefix := tunnelProxyPath + name + "/" + id
+	(&httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path = agentproxy.Join(target.Path, strings.TrimPrefix(pr.In.URL.Path, prefix))
+			pr.Out.URL.RawPath = ""
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Del("Cookie")
+		},
+		Transport:     s.agentTransport,
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			s.log.Debug("tunnel proxy", "provider", name, "id", id, "err", err)
+			http.Error(w, "device tunnel unavailable", http.StatusBadGateway)
+		},
+	}).ServeHTTP(w, r)
 }

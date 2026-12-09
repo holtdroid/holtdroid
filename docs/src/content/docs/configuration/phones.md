@@ -146,7 +146,7 @@ A phone host on a network the api must not trust takes the same `token`,
 [A provider on another network](/configuration/docker/#a-provider-on-another-network).
 The agents run inside the provider, so `internalURL` is the relay on the
 provider's loopback (`http://127.0.0.1:8082` for `relay.listen: ":8082"`).
-Leave `tunnelURL` empty there: the ssh-gateway can't reach that host.
+Leave `tunnelURL` and `tunnelListen` empty there: the tunnel endpoints are then served on `listen` under `/tunnels/` behind the token, and the ssh-gateway opens them through the api.
 
 | Key                    | Default                   | Meaning                                                                                                                                                      |
 | ---------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |

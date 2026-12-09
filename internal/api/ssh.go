@@ -119,7 +119,7 @@ func (s *Server) sshSession(ctx context.Context, slug string) (sshgw.SSHSession,
 		if err != nil {
 			return sshgw.SSHSession{}, err
 		}
-		return sshgw.SSHSession{Provider: name, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL}, nil
+		return sshgw.SSHSession{Provider: name, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: s.tunnelURL(name, sess)}, nil
 	}
 	return sshgw.SSHSession{}, fmt.Errorf("%w: session %q", contract.ErrNotFound, slug)
 }
@@ -147,7 +147,7 @@ func (s *Server) SSHUserSessions(ctx context.Context, handle string) ([]sshgw.SS
 		for _, sess := range all[provider] {
 			if sess.Owner != "" && s.sshHandle(sess.Owner) == handle {
 				ss := sshgw.SSHSession{
-					Provider: provider, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: sess.TunnelURL, Package: sess.Package,
+					Provider: provider, ID: sess.ID, Owner: sess.Owner, State: sess.State, TunnelURL: s.tunnelURL(provider, sess), Package: sess.Package,
 				}
 				srcName, key, rev := splitRef(sess.ArtifactRef)
 				if e, ok := s.cache.Lookup(ctx, srcName, key, rev); ok {
