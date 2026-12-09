@@ -72,6 +72,51 @@ snapshots:
 | `snapshots.minFree`, `snapshots.minFreePercent`                          | Disk guard for device snapshots and imports: one that would leave the filesystem holding Docker's volumes with less free space than the larger of the two, counting copies still running, is refused with `507`. Defaults `5Gi` and `10`; `0` turns a check off.                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `snapshots.maxImport`                                                    | Largest snapshot, uncompressed, that `POST /v1/devices/{id}/snapshots/import` accepts (`413` above it). Default `64Gi`; `0` turns the limit off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
+## A provider on another network
+
+By default the api reaches session agents by their container IPs and the
+agents fetch APKs, scripts, WebView builds and app data from the api's
+internal port, so both sides share one network. To run the Docker host
+somewhere the api's network must not trust, such as an isolated VM for
+untrusted apps, the provider can serve everything over its own listener
+and never open a connection to the api:
+
+```yaml
+# provider-docker
+listen: ":8443"
+publicURL: https://android-box.example.com:8443 # how the api reaches this provider
+token: file:/run/secrets/provider-token # bearer token every request needs
+tls:
+  certFile: /run/secrets/tls.crt
+  keyFile: /run/secrets/tls.key
+relay:
+  listen: ":8081" # agents reach the api through here, on the shared Docker network
+```
+
+```yaml
+# api
+providers:
+  - name: box
+    url: https://android-box.example.com:8443
+    token: env:BOX_PROVIDER_TOKEN
+    ca: env:BOX_PROVIDER_CA # PEM the provider's certificate chains to; empty: system roots
+    internalURL: http://holtdroid-provider:8081 # the relay, as session containers see it
+    relay: true
+```
+
+| Key                        | Meaning                                                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publicURL`                | Sessions report their agent as `<publicURL>/agents/<id>`, which the provider proxies to the container, instead of the container's IP. Requests reach the agent without `Authorization` and cookies. Such sessions have no tunnel URL: the [ssh-gateway](/concepts/ssh/) can't reach them, so `holtdroid connect` and SSH ADB don't work for them. |
+| `token`                    | Secret reference; every request but `GET /v1/health` needs `Authorization: Bearer <token>`. The api's `providers[].token` sends it, to the provider and to its agent proxy.                                                                                                                                                                       |
+| `tls.certFile`, `.keyFile` | Serve `listen` over HTTPS (TLS 1.3). The api checks the certificate against `providers[].ca`, or the system roots when that is empty.                                                                                                                                                                                                             |
+| `relay.listen`             | The api opens a WebSocket to `/v1/relay` and keeps it open; requests session agents send to this listener travel to the api over it. Only the endpoints agents use are reachable that way: no ssh-gateway or health endpoints. Needs `token`. Point the api's `providers[].internalURL` at it, by the provider container's name on `network`.     |
+
+The api never sends a browser's cookies or `Authorization` header to such a
+provider. What a compromised session host can still do: read any APK it
+learns the cache key of and every file a session of its own is handed,
+answer with false session data, and use its token against its own
+provider. It can't reach the api's network.
+
 ## Container layout
 
 Each session is a group of containers labelled `holtdroid.managed-by=holtdroid-provider-docker` and `holtdroid.session=<id>` plus a named `/data` volume `holtdroid-data-<id>`:

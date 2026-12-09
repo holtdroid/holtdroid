@@ -1131,7 +1131,9 @@ func (s *Server) startRecording(ctx context.Context, provider, id string, ev *au
 	}
 	ev.Details = map[string]string{"recording": m.ID}
 	ref := recordingRef{userDir(m.Owner), m.ID}
-	if _, err := c.StartRecording(ctx, *target); err != nil {
+	rebased := *target
+	rebased.URL = s.rebase(provider, rebased.URL)
+	if _, err := c.StartRecording(ctx, rebased); err != nil {
 		_ = s.recordings.remove(context.WithoutCancel(ctx), ref)
 		return RecordingView{}, err
 	}

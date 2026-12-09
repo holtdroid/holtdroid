@@ -18,6 +18,7 @@ func (s *Server) Run(ctx context.Context) {
 	defer reap.Stop()
 	defer flush.Stop()
 
+	s.runRelays(ctx)
 	go s.warmLoop(ctx)
 	go s.routesLoop(ctx)
 	go s.watchSources(ctx)

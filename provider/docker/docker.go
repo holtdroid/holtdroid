@@ -17,6 +17,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/holtdroid/holtdroid/contract"
 	"github.com/holtdroid/holtdroid/hostinfo"
+	"github.com/holtdroid/holtdroid/secrets"
 	"github.com/holtdroid/holtdroid/session"
 	"github.com/holtdroid/holtdroid/vpn"
 )
@@ -92,6 +94,28 @@ type Config struct {
 	// containers so device load metrics work; empty disables it.
 	HostCgroup string
 	Snapshots  SnapshotLimits
+	// PublicURL is the provider's own URL as the api reaches it. When set,
+	// sessions report their agents under PublicURL/agents/{id}, served by
+	// AgentHandler, instead of container addresses, and have no TunnelURL.
+	PublicURL string
+	// Token, when set, is the bearer token every request to Listen needs.
+	Token secrets.Ref
+	TLS   TLSConfig
+	// Relay serves the session agents the api's internal endpoints over a
+	// connection the api opens to /v1/relay.
+	Relay RelayConfig
+}
+
+// TLSConfig turns HTTPS on for Listen.
+type TLSConfig struct {
+	CertFile string
+	KeyFile  string
+}
+
+type RelayConfig struct {
+	// Listen is where agents reach the relay, on the shared network; the
+	// api's providers[].internalURL names it.
+	Listen string
 }
 
 // SnapshotLimits guard the Docker host's disk. A snapshot or an import that
@@ -193,6 +217,17 @@ func (c Config) Validate() error {
 	if _, _, err := c.Snapshots.parse(); err != nil {
 		errs = append(errs, err)
 	}
+	if c.PublicURL != "" {
+		if u, err := url.Parse(c.PublicURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, errors.New("publicURL must be an absolute http(s) URL"))
+		}
+	}
+	if (c.TLS.CertFile == "") != (c.TLS.KeyFile == "") {
+		errs = append(errs, errors.New("tls.certFile and tls.keyFile go together"))
+	}
+	if c.Relay.Listen != "" && c.Token.IsZero() {
+		errs = append(errs, errors.New("relay needs a token"))
+	}
 	return errors.Join(errs...)
 }
 
@@ -264,6 +299,7 @@ type Provider struct {
 	mu      sync.Mutex
 	state   persistedState
 	pending map[string]*pendingSession
+	direct  map[string]string
 
 	devMu    sync.Mutex
 	devLocks map[string]*deviceLock
@@ -334,6 +370,7 @@ func New(ctx context.Context, cfg Config, engine Engine, sec vpn.Secrets, opts .
 		agCPU:       agCPU,
 		state:       st,
 		pending:     map[string]*pendingSession{},
+		direct:      map[string]string{},
 		devLocks:    map[string]*deviceLock{},
 	}
 	for _, opt := range opts {
@@ -548,6 +585,11 @@ func (p *Provider) List(ctx context.Context) ([]contract.Session, error) {
 		raw = append(raw, p.groupSessionLocked(g))
 		seen[id] = true
 	}
+	for id := range p.direct {
+		if !seen[id] {
+			delete(p.direct, id)
+		}
+	}
 	pruned := false
 	for id := range p.state.Sessions {
 		if !seen[id] {
@@ -634,6 +676,10 @@ func (p *Provider) groupSessionLocked(g *containerGroup) contract.Session {
 	if ip := g.ip(p.network); ip != "" {
 		agentURL = "http://" + net.JoinHostPort(ip, strconv.Itoa(agentPort))
 		tunnelURL = "http://" + net.JoinHostPort(ip, strconv.Itoa(tunnelPort))
+		if p.cfg.PublicURL != "" {
+			p.direct[g.id] = agentURL
+			agentURL, tunnelURL = strings.TrimRight(p.cfg.PublicURL, "/")+"/agents/"+g.id, ""
+		}
 	}
 
 	s := contract.Session{
@@ -694,7 +740,7 @@ func (p *Provider) enrich(ctx context.Context, s contract.Session) contract.Sess
 	if s.State != contract.StateBooting || s.AgentURL == "" {
 		return s
 	}
-	ev, err := contract.NewAgentClient(s.AgentURL, p.agents).Status(ctx)
+	ev, err := contract.NewAgentClient(p.agentAddr(s), p.agents).Status(ctx)
 	if err != nil || ev.State == "" {
 		return s
 	}
@@ -1155,6 +1201,7 @@ func (p *Provider) Delete(ctx context.Context, id string) error {
 		delete(p.pending, id)
 	}
 	delete(p.state.Sessions, id)
+	delete(p.direct, id)
 	_ = saveState(p.cfg.StateFile, p.state)
 	p.mu.Unlock()
 
@@ -1231,7 +1278,7 @@ func (p *Provider) Install(ctx context.Context, id string, req contract.Install)
 	if s.State != contract.StateReady || s.AgentURL == "" {
 		return contract.Session{}, fmt.Errorf("%w: session %s is not ready", contract.ErrInvalid, id)
 	}
-	if err := contract.NewAgentClient(s.AgentURL, p.agents).Install(ctx, req); err != nil {
+	if err := contract.NewAgentClient(p.agentAddr(s), p.agents).Install(ctx, req); err != nil {
 		return contract.Session{}, err
 	}
 	p.mu.Lock()

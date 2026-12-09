@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -127,6 +128,7 @@ func (rt runtime) auditLogger(ctx context.Context, service string, opts ...audit
 type listener struct {
 	addr    string
 	handler http.Handler
+	tls     *tls.Config
 }
 
 // serve runs HTTP servers and background loops until ctx ends, then shuts the
@@ -146,7 +148,7 @@ func (rt runtime) serve(ctx context.Context, service string, listeners []listene
 		listeners[i].handler = telemetry.Handler(l.handler, service)
 	}
 	if addr := rt.telemetry.Metrics.Listen; addr != "" {
-		listeners = append(listeners, listener{addr, telemetry.MetricsHandler()})
+		listeners = append(listeners, listener{addr: addr, handler: telemetry.MetricsHandler()})
 	}
 	g, ctx := errgroup.WithContext(ctx)
 	for _, l := range listeners {
@@ -155,10 +157,17 @@ func (rt runtime) serve(ctx context.Context, service string, listeners []listene
 			Handler:           l.handler,
 			ReadHeaderTimeout: 10 * time.Second,
 			BaseContext:       func(net.Listener) context.Context { return ctx },
+			TLSConfig:         l.tls,
 		}
 		g.Go(func() error {
-			slog.Info("listening", "addr", l.addr)
-			if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			slog.Info("listening", "addr", l.addr, "tls", l.tls != nil)
+			var err error
+			if l.tls != nil {
+				err = srv.ListenAndServeTLS("", "")
+			} else {
+				err = srv.ListenAndServe()
+			}
+			if !errors.Is(err, http.ErrServerClosed) {
 				return err
 			}
 			return nil

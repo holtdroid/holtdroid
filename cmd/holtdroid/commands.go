@@ -27,6 +27,7 @@ import (
 	"github.com/holtdroid/holtdroid/internal/db"
 	emulatorprovider "github.com/holtdroid/holtdroid/internal/provider/emulator"
 	"github.com/holtdroid/holtdroid/internal/provider/physical"
+	"github.com/holtdroid/holtdroid/internal/remote"
 	"github.com/holtdroid/holtdroid/internal/source"
 	"github.com/holtdroid/holtdroid/internal/sshgateway"
 	"github.com/holtdroid/holtdroid/internal/users"
@@ -57,8 +58,8 @@ func apiCmd(c *common) *cobra.Command {
 			}
 			defer srv.Close()
 			return rt.serve(cmd.Context(), "api", []listener{
-				{cfg.Listen, srv.Handler()},
-				{cfg.InternalListen, srv.InternalHandler()},
+				{cfg.Listen, srv.Handler(), nil},
+				{cfg.InternalListen, srv.InternalHandler(), nil},
 			}, srv.Run)
 		},
 	}
@@ -78,7 +79,7 @@ func providerFakeCmd(c *common) *cobra.Command {
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid fake provider"), p)
 			mux.Handle("/agents/", p.AgentHandler())
-			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux}, {cfg.TunnelListen, p.TunnelHandler()}})
+			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux, nil}, {cfg.TunnelListen, p.TunnelHandler(), nil}})
 		},
 	}
 }
@@ -103,7 +104,7 @@ func providerEmulatorCmd(c *common) *cobra.Command {
 			}
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid emulator provider"), p)
-			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux}}, p.RefreshPrepull)
+			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux, nil}}, p.RefreshPrepull)
 		},
 	}
 }
@@ -128,9 +129,39 @@ func providerDockerCmd(c *common) *cobra.Command {
 			}
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid docker provider"), p)
-			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux}})
+			if cfg.PublicURL != "" {
+				mux.Handle("/agents/", p.AgentHandler())
+			}
+			listeners, err := dockerListeners(cmd.Context(), rt, cfg, mux)
+			if err != nil {
+				return err
+			}
+			return rt.serve(cmd.Context(), "provider", listeners)
 		},
 	}
+}
+
+func dockerListeners(ctx context.Context, rt runtime, cfg dockerprovider.Config, mux *http.ServeMux) ([]listener, error) {
+	tlsCfg, err := remote.ServerTLS(cfg.TLS.CertFile, cfg.TLS.KeyFile)
+	if err != nil {
+		return nil, err
+	}
+	var token string
+	if !cfg.Token.IsZero() {
+		if token, err = rt.secrets.Resolve(ctx, cfg.Token); err != nil {
+			return nil, err
+		}
+	}
+	var relay *remote.Relay
+	if cfg.Relay.Listen != "" {
+		relay = remote.NewRelay(slog.Default().With("component", "relay"))
+		mux.HandleFunc("GET "+remote.RelayPath, relay.Accept)
+	}
+	out := []listener{{addr: cfg.Listen, handler: remote.RequireToken(token, mux), tls: tlsCfg}}
+	if relay != nil {
+		out = append(out, listener{addr: cfg.Relay.Listen, handler: relay.Handler()})
+	}
+	return out, nil
 }
 
 func providerPhysicalCmd(c *common) *cobra.Command {
@@ -150,7 +181,7 @@ func providerPhysicalCmd(c *common) *cobra.Command {
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid physical provider"), p)
 			mux.Handle("/agents/", p.AgentHandler())
-			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux}, {cfg.TunnelListen, p.TunnelHandler()}}, p.Run)
+			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux, nil}, {cfg.TunnelListen, p.TunnelHandler(), nil}}, p.Run)
 		},
 	}
 }
@@ -171,7 +202,7 @@ func nodeInfoCmd(c *common) *cobra.Command {
 			}
 			mux := http.NewServeMux()
 			contract.RegisterNode(contract.NewAPI(mux, "Holtdroid node info"), hostinfo.Node{Root: os.DirFS("/")})
-			return rt.serve(cmd.Context(), "node-info", []listener{{cfg.Listen, mux}})
+			return rt.serve(cmd.Context(), "node-info", []listener{{cfg.Listen, mux, nil}})
 		},
 	}
 }
@@ -212,7 +243,7 @@ func agentCmd(c *common) *cobra.Command {
 			adb := agent.ADB{Bin: cfg.ADB, Serial: cfg.Serial}
 			cfg.Redroid.Home = cfg.PlacesHome()
 			a := agent.New(cfg, adb, inst, redroid.New(cfg.Redroid, adb, log).Run, log)
-			return rt.serve(cmd.Context(), "agent", []listener{{cfg.Listen, a.Handler()}, {cfg.TunnelListen, a.TunnelHandler()}}, a.Run)
+			return rt.serve(cmd.Context(), "agent", []listener{{cfg.Listen, a.Handler(), nil}, {cfg.TunnelListen, a.TunnelHandler(), nil}}, a.Run)
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -264,7 +295,7 @@ func sshGatewayCmd(c *common) *cobra.Command {
 			}
 			mux := http.NewServeMux()
 			sshgw.RegisterSSHGateway(contract.NewAPI(mux, "Holtdroid ssh-gateway"), g)
-			return rt.serve(cmd.Context(), "ssh-gateway", []listener{{cfg.HTTPListen, mux}}, func(ctx context.Context) { g.Serve(ctx, ln) })
+			return rt.serve(cmd.Context(), "ssh-gateway", []listener{{cfg.HTTPListen, mux, nil}}, func(ctx context.Context) { g.Serve(ctx, ln) })
 		},
 	}
 }
@@ -372,11 +403,11 @@ func devCmd() *cobra.Command {
 			gateway := http.NewServeMux()
 			sshgw.RegisterSSHGateway(contract.NewAPI(gateway, "Holtdroid ssh-gateway"), g)
 			return rt.serve(cmd.Context(), "dev", []listener{
-				{cfg.Listen, srv.Handler()},
-				{cfg.InternalListen, srv.InternalHandler()},
-				{agents, provider.AgentHandler()},
-				{tunnels, provider.TunnelHandler()},
-				{sshAPI, gateway},
+				{cfg.Listen, srv.Handler(), nil},
+				{cfg.InternalListen, srv.InternalHandler(), nil},
+				{agents, provider.AgentHandler(), nil},
+				{tunnels, provider.TunnelHandler(), nil},
+				{sshAPI, gateway, nil},
 			}, srv.Run, func(ctx context.Context) { g.Serve(ctx, sshLn) })
 		},
 	}

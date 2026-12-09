@@ -67,6 +67,8 @@ type Server struct {
 	launches       *launches
 	queue          *launchQueue
 	agentTransport http.RoundTripper
+	internalURLs   map[string]string
+	relays         []relayTarget
 	frontend       *frontend.Cache
 	tmpDir         string
 	now            func() time.Time
@@ -124,14 +126,14 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 	if country, asn := geo.Missing(); country || asn {
 		s.log.Info("an IP geolocation database is missing: the Routes tab lacks countries or networks", "countryMissing", country, "asnMissing", asn)
 	}
-	for _, e := range cfg.Providers {
-		WithProvider(e.Name, contract.NewProviderClient(e.URL, nil))(s)
-	}
 	for _, opt := range opts {
 		opt(s)
 	}
 	if s.secrets == nil {
 		s.secrets = secrets.NewRegistry()
+	}
+	if err := s.connectProviders(ctx); err != nil {
+		return nil, err
 	}
 	for _, sc := range cfg.Sources {
 		store, err := storage.New(ctx, sc.Storage(), s.secrets)
@@ -425,6 +427,13 @@ func (s *Server) Handler() http.Handler {
 // exposed through the ingress.
 func (s *Server) InternalHandler() http.Handler {
 	mux := http.NewServeMux()
+	s.registerAgentInternal(mux)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	sshgw.RegisterSSHSessions(contract.NewAPI(mux, "Holtdroid api internal"), s)
+	return mux
+}
+
+func (s *Server) registerAgentInternal(mux *http.ServeMux) {
 	mux.HandleFunc("GET /internal/artifacts/{key}", func(w http.ResponseWriter, r *http.Request) {
 		rc, size, err := s.cache.OpenAPK(r.Context(), r.PathValue("key"))
 		if errors.Is(err, storage.ErrNotExist) {
@@ -448,13 +457,18 @@ func (s *Server) InternalHandler() http.Handler {
 	}
 	mux.HandleFunc("GET /internal/media/{user}/{id}", s.serveInternalMedia)
 	mux.HandleFunc("PUT /internal/recordings/{user}/{id}/{secret}/{file}", s.serveRecordingUpload)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	sshgw.RegisterSSHSessions(contract.NewAPI(mux, "Holtdroid api internal"), s)
-	return mux
 }
 
 func (s *Server) artifactURL(key string) string {
 	return strings.TrimRight(s.cfg.InternalURL, "/") + "/internal/artifacts/" + key
+}
+
+// AgentInternalHandler is the part of InternalHandler session agents use,
+// the only part a provider's relay reaches.
+func (s *Server) AgentInternalHandler() http.Handler {
+	mux := http.NewServeMux()
+	s.registerAgentInternal(mux)
+	return mux
 }
 
 // OpenAPI returns the UI API description, used to generate the web client.

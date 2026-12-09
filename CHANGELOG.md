@@ -42,6 +42,10 @@ Everything under `internal/` may change at any time.
 
 ### Public Go packages
 
+- `docker.Config.PublicURL`, `Token`, `TLS` (`docker.TLSConfig`) and
+  `Relay` (`docker.RelayConfig`) and `(*docker.Provider).AgentHandler` are
+  new: a provider on a network the api doesn't trust, with agents proxied
+  under `/agents/{id}` (decision #242).
 - `provider/docker` accepts `resources.limits.swap`: swap for the Android
   container on top of its memory limit (decision #240); it needs
   `resources.limits.memory`.

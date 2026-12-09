@@ -1293,7 +1293,7 @@ one Linux x86_64 host (decision #207):
 | Without VPN        | Pod netns                        | `android` container owns netns; `agent` joins it with `network_mode: container:<android>`                     |
 | Per-session secret | Secret with ownerReference       | `config.json` uploaded into `vpn` container via `PUT /containers/{id}/archive` before start                   |
 | Devices & seccomp  | `session-devices` NRI plugin     | `CapAdd`, `SecurityOpt` (`seccomp=<json>`, `apparmor=unconfined`), `Devices` and `DeviceCgroupRules` directly |
-| Agent reachability | Pod IP                           | Container IP on the shared Docker bridge network (`network`, auto-detected when empty)                        |
+| Agent reachability | Pod IP                           | Container IP on the shared Docker bridge network (`network`, auto-detected when empty); with `publicURL`, the provider's `/agents/{id}` proxy |
 | Cleanup            | Owner references                 | Remove all containers and `/data` volume carrying the session label                                           |
 | Persistent devices | not offered (501)                | Volume `holtdroid-device-{id}` outlives runs; a run's containers carry `holtdroid.device={id}` and mount it    |
 
@@ -1306,6 +1306,23 @@ simply several providers in the api's `providers` list. Ready-to-run Compose
 setup: `deploy/docker/compose.yaml`. Caveat: the provider needs the Docker
 socket, i.e. root on that host — documented next to the privileged-pod warning.
 Remaining macOS and arm64 questions: [docker-compose.md](docker-compose.md).
+
+### A provider on another network
+
+A Docker host the api's network must not trust (decision #242) runs
+provider-docker with `publicURL`, `token`, `tls` and `relay.listen`. The api
+reaches it only over HTTPS with a bearer token: the provider API, agents
+through `/agents/{id}` (the provider strips `Authorization` and cookies),
+and `GET /v1/relay`, a WebSocket the api opens and keeps (backoff up to
+30 s). Agents fetch the api's internal endpoints from the relay listener,
+which sends each request over the newest api connection as a yamux stream;
+the api answers with `AgentInternalHandler`, never the ssh-gateway's
+endpoints. The api rewrites its `internalURL` to the provider's
+`internalURL` in every URL it hands that provider's agents
+(`rebaseCreate`, installs, media, recordings, chromedriver) and drops
+browsers' cookies and `Authorization` on the way out (`internal/remote`).
+No connection ever starts on the provider's side. Tunnels are not offered
+there: the ssh-gateway can't reach such agents.
 
 ### Persistent devices
 

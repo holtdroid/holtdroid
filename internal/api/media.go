@@ -251,7 +251,7 @@ func (s *Server) setSessionMicrophone(ctx context.Context, in *sessionMicrophone
 			return contract.Microphone{}, fmt.Errorf("%w: %s is an image, not a sound", contract.ErrInvalid, m.Name)
 		}
 		req.MediaID, req.File = m.ID, m.Name
-		req.FileURL = s.mediaURL(user, m.ID)
+		req.FileURL = s.rebase(in.Provider, s.mediaURL(user, m.ID))
 	}
 	c, err := s.agentClient(ctx, in.Provider, sess.ID)
 	if err != nil {
@@ -290,7 +290,7 @@ func (s *Server) setSessionCamera(ctx context.Context, in *sessionCameraInput) (
 		if strings.HasPrefix(m.ContentType, "audio/") {
 			return contract.Camera{}, fmt.Errorf("%w: %s is a sound, not a picture", contract.ErrInvalid, m.Name)
 		}
-		req.MediaID, req.File, req.FileURL = m.ID, m.Name, s.mediaURL(user, m.ID)
+		req.MediaID, req.File, req.FileURL = m.ID, m.Name, s.rebase(in.Provider, s.mediaURL(user, m.ID))
 		req.Image = strings.HasPrefix(m.ContentType, "image/")
 	}
 	c, err := s.agentClient(ctx, in.Provider, sess.ID)

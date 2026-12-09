@@ -23,6 +23,18 @@ import (
 type Endpoint struct {
 	Name string
 	URL  string
+	// Token is sent as a bearer token to the provider and its agent proxy.
+	Token secrets.Ref
+	// CA is a PEM certificate the provider's TLS certificate must chain to,
+	// instead of the system roots.
+	CA secrets.Ref
+	// InternalURL replaces the api's internalURL in the URLs this
+	// provider's agents fetch, for agents that reach the api another way.
+	InternalURL string
+	// Relay has the api connect to the provider and carry its agents'
+	// internal requests over that connection; InternalURL then names the
+	// provider's relay listener as the agents see it.
+	Relay bool
 }
 
 type SessionsConfig struct {
@@ -360,6 +372,14 @@ func (c Config) Validate() error {
 		}
 		if e.Name+"-" == sshgw.HandlePrefix {
 			errs = append(errs, errors.New(`provider name "user" is reserved for SSH`))
+		}
+		if e.InternalURL != "" {
+			if u, err := url.Parse(e.InternalURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				errs = append(errs, fmt.Errorf("provider %q: internalURL must be an absolute http(s) URL", e.Name))
+			}
+		}
+		if e.Relay && (e.InternalURL == "" || e.Token.IsZero()) {
+			errs = append(errs, fmt.Errorf("provider %q: relay needs internalURL and token", e.Name))
 		}
 		seen[e.Name] = true
 	}

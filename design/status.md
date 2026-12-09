@@ -4,12 +4,14 @@ Snapshot for whoever continues the work — human or agent. Update the
 "Where things stand" and "Next steps" sections whenever a phase moves; the
 rest changes rarely.
 
-_Last updated: 2026-12-04._
+_Last updated: 2026-12-09._
 
 ## Where things stand
 
 **Works today** (deployed at https://holtdroid.homelab.example, see "Maintainer's
 deployment"):
+
+- **provider-docker on an untrusted network** (decision #242, 2026-12-09, unit and end-to-end tests through `httptest` TLS servers): provider-docker's `publicURL` (agents proxied under `/agents/{id}`), `token`, `tls` and `relay.listen`; the api's `providers[].token`, `ca`, `internalURL` and `relay` (a WebSocket with yamux the api keeps open, carrying agents' internal requests back). No connection starts on the provider's side; browsers' cookies and tokens never reach it. No SSH tunnels on such providers yet.
 
 - **Public Go packages for Molo** (decision #228, 2026-12-03, phase E wave 1): `contract`, `session`, `provider/docker`, `provider/fake`, `vpn`, `hostinfo`, `secrets`, `storage`, `telemetry`, `audit`, `mcpfmt` and `apk` live at the module root and can be imported by other modules; the ssh-gateway APIs and the agent tunnel protocol moved to `internal/contract/sshgw`, `ShellPolicy` to `contract`, `ValidDexopt` to `session`. `internal/publicapi` fails `make test` when a public package exposes an internal type; `CHANGELOG.md` holds the versioning rule. No behaviour change. Next in the phase: `apidiff` in CI, `doc.go` files, `doctor`, `contract/conformance`.
 - **Device screen package** (decision #230, 2026-12-03, phase E): the scrcpy player, input, audio and stream helpers are the bun workspace package `@holtdroid/device-screen` in `web/packages/device-screen` (headless hook `useDeviceScreen`, bare `DeviceScreen` canvas with an imperative handle, `LiveScreen`); the portal consumes it as `workspace:*` with no behaviour change. No npm release: Molo takes the sources from the Go module of the same version.

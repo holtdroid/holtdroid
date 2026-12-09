@@ -400,7 +400,9 @@ sshGateway:
   tolerations: []
   affinity: {}
 
-# Additional out-of-tree providers: [{name, url}]
+# Additional out-of-tree providers: [{name, url}], plus token, ca, internalURL
+# and relay for one on another network (secret references such as env:X from
+# existingSecret)
 extraProviders: []
 
 ingress:

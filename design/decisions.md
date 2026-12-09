@@ -7585,3 +7585,35 @@ and the device card a Swap tile beside the container's memory. "No swap"
 holds only where Docker can limit swap; on a daemon without swap accounting
 the startup warning is the only signal.
 Recordings still summarise only memory.
+
+### #242 — A provider-docker on a network the api doesn't trust
+
+**Context.** The maintainer runs untrusted apps on a Docker host in its own
+zone, a VM whose network may not open connections to the cluster's. Until
+now the api reached agents by container IP and agents fetched everything
+from the api's internal port, so api and provider had to share a network,
+and the api sent browsers' cookies and access tokens on to agents.
+
+**Decision.** provider-docker gets `publicURL` (agents proxied under
+`/agents/{id}`, no tunnel URL), `token` (bearer on every request but
+`GET /v1/health`), `tls` and `relay.listen`. The api's `providers[]` get
+`token`, `ca`, `internalURL` and `relay`. With `relay` the api dials the
+provider's `GET /v1/relay` WebSocket and serves only the agent part of its
+internal handler over yamux on it; the provider forwards what agents send
+to its relay listener over the newest live connection. The api rewrites
+its own `internalURL` prefix to the provider's in the URLs that provider's
+agents get, at the few places a request leaves for it, instead of threading
+the provider through every URL builder. The provider transport drops
+`Cookie` and `Authorization` before setting the token, and the provider's
+agent proxy drops them again. HTTP/2 is off on that transport so
+WebSockets work over TLS. A reverse connection was chosen over letting the
+provider's network reach the api, which would expose the internal port's
+unauthenticated endpoints to a host running untrusted code.
+
+**Consequences.** Such providers can live in another zone or another
+country with nothing but an inbound HTTPS port. A compromised host can
+still read an APK whose cache key it learns, read what its own sessions
+are handed, lie about its sessions and reuse its token against itself.
+SSH tunnels (`holtdroid connect`, SSH ADB) don't work on these providers
+yet. Relay connections from several api replicas are all kept; the newest
+live one carries new requests.

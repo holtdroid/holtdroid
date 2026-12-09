@@ -546,7 +546,7 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 		if target, err = s.pickSlot(ctx, candidates, req.slot, restore != nil, entry.Meta.ABIs); err != nil {
 			return err
 		}
-		sess, err = s.providers[target.provider].Create(context.WithoutCancel(ctx), contract.CreateSession{
+		sess, err = s.providers[target.provider].Create(context.WithoutCancel(ctx), s.rebaseCreate(target.provider, contract.CreateSession{
 			ArtifactURL:  s.artifactURL(entry.Key),
 			ArtifactRef:  ref,
 			Package:      entry.Meta.Package,
@@ -566,7 +566,7 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 			DarkMode:     req.darkMode,
 			Scripts:      scriptsURL,
 			InspectHTTPS: req.inspectHTTPS,
-		})
+		}))
 		return err
 	})
 	if err != nil {
@@ -712,7 +712,7 @@ func (s *Server) installArtifact(ctx context.Context, providerName, id, srcName,
 	}
 	ref := artifactRef(srcName, artifact.ID, artifact.Revision)
 	s.activity.Mark(sessionKey{providerName, id})
-	updated, err := p.Install(ctx, id, contract.Install{ArtifactURL: s.artifactURL(entry.Key), ArtifactRef: ref, KeepData: keepData})
+	updated, err := p.Install(ctx, id, contract.Install{ArtifactURL: s.rebase(providerName, s.artifactURL(entry.Key)), ArtifactRef: ref, KeepData: keepData})
 	if err != nil {
 		return SessionView{}, err
 	}

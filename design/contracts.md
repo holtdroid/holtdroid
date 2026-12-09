@@ -860,7 +860,21 @@ uploads:
 providers:
   - name: emulator
     url: http://holtdroid-provider-emulator:8080
+  - name: box # a provider-docker on another network (decision #242)
+    url: https://android-box.example.com:8443
+    token: env:BOX_PROVIDER_TOKEN # bearer token for the provider and its /agents proxy
+    ca: env:BOX_PROVIDER_CA # PEM; empty uses the system roots
+    internalURL: http://holtdroid-provider:8081 # replaces internalURL in this provider's agent URLs
+    relay: true # the api dials /v1/relay and serves agents' internal requests over it
 ```
+
+A provider-docker with `publicURL` reports agents as
+`{publicURL}/agents/{id}` and proxies them; with `relay.listen` it accepts
+the api's WebSocket on `GET /v1/relay` (yamux inside, the provider opens
+streams, the api answers them with the agent part of its internal handler:
+artifacts, app data, WebView builds, scripts, chromedriver, media and
+recording uploads). With `token` every request but `GET /v1/health` needs
+`Authorization: Bearer`.
 
 Secret values are references resolved through `secrets`:
 
