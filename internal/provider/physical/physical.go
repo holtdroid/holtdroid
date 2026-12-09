@@ -63,6 +63,24 @@ type Config struct {
 	// not resolve (see decision #80). The default gives rooted phones the
 	// VpnService tunnel with a Frida Wi-Fi relabel instead.
 	TransparentTunnel bool
+	// Token, when set, is the bearer token every request to Listen needs.
+	Token secrets.Ref
+	TLS   TLSConfig
+	// Relay serves the session agents the api's internal endpoints over a
+	// connection the api opens to /v1/relay.
+	Relay RelayConfig
+}
+
+// TLSConfig turns HTTPS on for Listen.
+type TLSConfig struct {
+	CertFile string
+	KeyFile  string
+}
+
+type RelayConfig struct {
+	// Listen is where this provider's agents reach the relay; the api's
+	// providers[].internalURL names it.
+	Listen string
 }
 
 // TunnelConfig is the Holtdroid Tunnel app that carries a phone's traffic
@@ -150,6 +168,12 @@ func (c Config) Validate() error {
 	}
 	if c.StateFile == "" {
 		errs = append(errs, errors.New("stateFile is required"))
+	}
+	if (c.TLS.CertFile == "") != (c.TLS.KeyFile == "") {
+		errs = append(errs, errors.New("tls.certFile and tls.keyFile go together"))
+	}
+	if c.Relay.Listen != "" && c.Token.IsZero() {
+		errs = append(errs, errors.New("relay needs a token"))
 	}
 	if err := c.VPN.Validate(); err != nil {
 		errs = append(errs, err)

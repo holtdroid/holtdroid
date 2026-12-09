@@ -397,6 +397,23 @@ func TestValidateADB(t *testing.T) {
 	}
 }
 
+func TestValidateRemote(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Relay.Listen = ":8082"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "relay needs a token") {
+		t.Fatalf("relay without token: %v", err)
+	}
+	cfg.Token = "env:TOKEN"
+	cfg.TLS.CertFile = "tls.crt"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "go together") {
+		t.Fatalf("cert without key: %v", err)
+	}
+	cfg.TLS.KeyFile = "tls.key"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTunnelAPKMustBeTheTunnel(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.StateFile = filepath.Join(t.TempDir(), "state.json")

@@ -33,6 +33,7 @@ import (
 	"github.com/holtdroid/holtdroid/internal/users"
 	dockerprovider "github.com/holtdroid/holtdroid/provider/docker"
 	"github.com/holtdroid/holtdroid/provider/fake"
+	"github.com/holtdroid/holtdroid/secrets"
 	"github.com/holtdroid/holtdroid/storage"
 	"github.com/holtdroid/holtdroid/web"
 )
@@ -132,7 +133,7 @@ func providerDockerCmd(c *common) *cobra.Command {
 			if cfg.PublicURL != "" {
 				mux.Handle("/agents/", p.AgentHandler())
 			}
-			listeners, err := dockerListeners(cmd.Context(), rt, cfg, mux)
+			listeners, err := remoteListeners(cmd.Context(), rt, remoteServer{cfg.Listen, cfg.Token, cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.Relay.Listen}, mux)
 			if err != nil {
 				return err
 			}
@@ -141,25 +142,33 @@ func providerDockerCmd(c *common) *cobra.Command {
 	}
 }
 
-func dockerListeners(ctx context.Context, rt runtime, cfg dockerprovider.Config, mux *http.ServeMux) ([]listener, error) {
-	tlsCfg, err := remote.ServerTLS(cfg.TLS.CertFile, cfg.TLS.KeyFile)
+type remoteServer struct {
+	listen      string
+	token       secrets.Ref
+	certFile    string
+	keyFile     string
+	relayListen string
+}
+
+func remoteListeners(ctx context.Context, rt runtime, cfg remoteServer, mux *http.ServeMux) ([]listener, error) {
+	tlsCfg, err := remote.ServerTLS(cfg.certFile, cfg.keyFile)
 	if err != nil {
 		return nil, err
 	}
 	var token string
-	if !cfg.Token.IsZero() {
-		if token, err = rt.secrets.Resolve(ctx, cfg.Token); err != nil {
+	if !cfg.token.IsZero() {
+		if token, err = rt.secrets.Resolve(ctx, cfg.token); err != nil {
 			return nil, err
 		}
 	}
 	var relay *remote.Relay
-	if cfg.Relay.Listen != "" {
+	if cfg.relayListen != "" {
 		relay = remote.NewRelay(slog.Default().With("component", "relay"))
 		mux.HandleFunc("GET "+remote.RelayPath, relay.Accept)
 	}
-	out := []listener{{addr: cfg.Listen, handler: remote.RequireToken(token, mux), tls: tlsCfg}}
+	out := []listener{{addr: cfg.listen, handler: remote.RequireToken(token, mux), tls: tlsCfg}}
 	if relay != nil {
-		out = append(out, listener{addr: cfg.Relay.Listen, handler: relay.Handler()})
+		out = append(out, listener{addr: cfg.relayListen, handler: relay.Handler()})
 	}
 	return out, nil
 }
@@ -181,7 +190,14 @@ func providerPhysicalCmd(c *common) *cobra.Command {
 			mux := http.NewServeMux()
 			contract.RegisterProvider(contract.NewAPI(mux, "Holtdroid physical provider"), p)
 			mux.Handle("/agents/", p.AgentHandler())
-			return rt.serve(cmd.Context(), "provider", []listener{{cfg.Listen, mux, nil}, {cfg.TunnelListen, p.TunnelHandler(), nil}}, p.Run)
+			listeners, err := remoteListeners(cmd.Context(), rt, remoteServer{cfg.Listen, cfg.Token, cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.Relay.Listen}, mux)
+			if err != nil {
+				return err
+			}
+			if cfg.TunnelListen != "" {
+				listeners = append(listeners, listener{cfg.TunnelListen, p.TunnelHandler(), nil})
+			}
+			return rt.serve(cmd.Context(), "provider", listeners, p.Run)
 		},
 	}
 }

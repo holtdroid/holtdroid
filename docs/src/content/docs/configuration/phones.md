@@ -140,6 +140,14 @@ providers:
     url: http://phones.homelab.example:8080
 ```
 
+A phone host on a network the api must not trust takes the same `token`,
+`tls` and `relay.listen` keys as provider-docker, with the api's
+`providers[]` `token`, `ca`, `internalURL` and `relay`: see
+[A provider on another network](/configuration/docker/#a-provider-on-another-network).
+The agents run inside the provider, so `internalURL` is the relay on the
+provider's loopback (`http://127.0.0.1:8082` for `relay.listen: ":8082"`).
+Leave `tunnelURL` empty there: the ssh-gateway can't reach that host.
+
 | Key                    | Default                   | Meaning                                                                                                                                                      |
 | ---------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `adb.bin`              | `adb`                     | The adb CLI the provider runs                                                                                                                                |

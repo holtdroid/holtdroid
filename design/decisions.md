@@ -7617,3 +7617,7 @@ are handed, lie about its sessions and reuse its token against itself.
 SSH tunnels (`holtdroid connect`, SSH ADB) don't work on these providers
 yet. Relay connections from several api replicas are all kept; the newest
 live one carries new requests.
+
+provider-physical takes the same `token`, `tls` and `relay.listen`, so a
+phone host can sit in that zone too; its agents run in the provider
+process and reach the relay on its loopback.
