@@ -7621,3 +7621,20 @@ live one carries new requests.
 provider-physical takes the same `token`, `tls` and `relay.listen`, so a
 phone host can sit in that zone too; its agents run in the provider
 process and reach the relay on its loopback.
+
+### #243 — The api launches the native variant of a build
+
+**Context.** A version often ships as one APK per ABI. The portal picks the
+variant the device runs natively, but a launch link, a stale tab or an API
+or MCP call names one APK, and an `arm64-v8a` build then ran through ARM
+translation on an x86 emulator next to an `x86_64` build of the same version.
+Chromium's GPU process crashed in a loop there.
+
+**Decision.** When no candidate provider runs the requested APK natively,
+the api launches a cached build of the same source, package and title (or
+version name) that every candidate runs natively, like the portal's variant
+grouping. A build some candidate runs natively is launched as asked.
+
+**Consequences.** An ARM build can't be forced onto an x86 emulator while
+an x86 build of that version is listed; delete or rename the x86 one to
+test ARM translation.

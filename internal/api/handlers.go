@@ -517,6 +517,11 @@ func (s *Server) createSession(ctx context.Context, who auth.Identity, req launc
 	if err != nil {
 		return SessionView{}, err
 	}
+	if native, ok := s.nativeVariant(ctx, who, req.source, src, artifact, entry.Meta, candidates); ok {
+		if e, err := s.cache.Ensure(ctx, req.source, native); err == nil {
+			artifact, entry = native, e
+		}
+	}
 	if need, level := requiredSDK(entry.Meta.MinSDK, artifact.Meta.Tags), apiLevels[req.android]; level > 0 && need > level {
 		return SessionView{}, fmt.Errorf("%w: %s needs Android API level %d, Android %s is %d", contract.ErrInvalid, artifact.FileName, need, req.android, level)
 	}

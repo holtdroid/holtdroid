@@ -162,7 +162,9 @@ Ask for a build that includes `arm64-v8a` (or `x86_64` on `x86_64` hosts).
 - ARM-only native libraries run through Android's ARM translation layer;
   a few libraries (heavy NEON assembly, JIT engines, some DRM) don't work
   under it. `adb logcat` from your [connected computer](/concepts/ssh/)
-  shows `libndk_translation` in the crash's backtrace.
+  shows `libndk_translation` in the crash's backtrace. When the same
+  version is also listed as an `x86_64` build, Holtdroid launches that one
+  on `x86_64` emulators instead, whichever APK you picked.
 - The app may detect root, an emulator or Frida and exit. The agent log shows
   the Frida spawn and the app's exit. Holtdroid never repackages an APK, so
   such apps need a build without the checks.

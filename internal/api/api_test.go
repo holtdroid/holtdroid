@@ -436,6 +436,37 @@ func TestLaunchABIs(t *testing.T) {
 	}
 }
 
+func TestLaunchNativeVariant(t *testing.T) {
+	h := newHarness(t, 3)
+	h.srv.providers["phone"] = armPhone{fake.New(fake.Config{Slots: 1, StepDelay: time.Hour, PublicURL: "http://agents"})}
+	h.srv.provOrder = []string{"phone", "fake"}
+	for _, abi := range []string{"x86_64", "arm64-v8a"} {
+		withNativeCode(t, filepath.Join(h.apks, abi+".apk"), abi)
+		a, err := h.srv.sources["local"].Get(t.Context(), abi+".apk")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.srv.cache.Ensure(t.Context(), "local", a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	steps := []struct{ name, provider, want string }{
+		{"ARM on the x86 emulator takes the x86 build", "fake", "x86_64.apk"},
+		{"ARM on the phone stays ARM", "phone", "arm64-v8a.apk"},
+		{"ARM on any provider stays ARM", "", "arm64-v8a.apk"},
+	}
+	for _, st := range steps {
+		body := map[string]string{"source": "local", "artifactId": encodeID("arm64-v8a.apk"), "provider": st.provider}
+		rec := h.do(http.MethodPost, "/api/v1/sessions", "otter", "", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s: code = %d %s", st.name, rec.Code, rec.Body.String())
+		}
+		if v := decode[SessionView](t, rec); v.ArtifactID != encodeID(st.want) {
+			t.Fatalf("%s: launched %s, want %s", st.name, v.ArtifactID, encodeID(st.want))
+		}
+	}
+}
+
 func TestLaunchQueue(t *testing.T) {
 	h := newHarness(t, 1)
 	h.srv.queue.poll = time.Millisecond
