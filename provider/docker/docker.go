@@ -1019,11 +1019,11 @@ func (p *Provider) startContainers(ctx context.Context, id, slot string, req con
 		if err != nil {
 			return fmt.Errorf("create vpn container: %w", err)
 		}
-		archive, err := singleFileTar(session.VPNConfigKey, vpnConfig, 0o600)
+		archive, err := singleFileTar("sing-box/"+session.VPNConfigKey, vpnConfig, 0o600)
 		if err != nil {
 			return fmt.Errorf("pack vpn config: %w", err)
 		}
-		if err := p.engine.PutArchive(ctx, vpnID, "/etc/sing-box", archive); err != nil {
+		if err := p.engine.PutArchive(ctx, vpnID, "/etc", archive); err != nil {
 			return fmt.Errorf("copy vpn config: %w", err)
 		}
 		if err := p.engine.StartContainer(ctx, vpnID); err != nil {

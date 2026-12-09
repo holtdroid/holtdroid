@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -478,11 +479,16 @@ func (c *Client) ListVolumes(ctx context.Context, labels map[string]string) ([]V
 	return resp.Volumes, err
 }
 
-// singleFileTar builds an in-memory tar archive holding one file, for
-// PutArchive.
+// singleFileTar builds an in-memory tar archive holding one file and its
+// parent directory, for PutArchive.
 func singleFileTar(name string, data []byte, mode int64) ([]byte, error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
+	if dir := path.Dir(name); dir != "." {
+		if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: dir + "/", Mode: 0o755}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tw.WriteHeader(&tar.Header{
 		Name: name,
 		Mode: mode,

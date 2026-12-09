@@ -763,13 +763,16 @@ func TestDockerProviderVPN(t *testing.T) {
 	if !strings.Contains(s.AgentURL, vpnCtr.ip) {
 		t.Fatalf("agentURL = %q, want vpn ip %s", s.AgentURL, vpnCtr.ip)
 	}
-	rawTar := vpnCtr.archives["/etc/sing-box"]
+	rawTar := vpnCtr.archives["/etc"]
 	if len(rawTar) == 0 {
 		t.Fatal("vpn config archive was not uploaded")
 	}
 	tr := tar.NewReader(bytes.NewReader(rawTar))
+	if dir, err := tr.Next(); err != nil || dir.Typeflag != tar.TypeDir || dir.Name != "sing-box/" {
+		t.Fatalf("archive dir header = %+v, %v", dir, err)
+	}
 	hdr, err := tr.Next()
-	if err != nil || hdr.Name != session.VPNConfigKey || hdr.Mode != 0o600 {
+	if err != nil || hdr.Name != "sing-box/"+session.VPNConfigKey || hdr.Mode != 0o600 {
 		t.Fatalf("archive header = %+v, %v", hdr, err)
 	}
 	cfgBytes, _ := io.ReadAll(tr)

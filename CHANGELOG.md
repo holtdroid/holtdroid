@@ -46,6 +46,9 @@ Everything under `internal/` may change at any time.
   `Relay` (`docker.RelayConfig`) and `(*docker.Provider).AgentHandler` are
   new: a provider on a network the api doesn't trust, with agents proxied
   under `/agents/{id}` (decision #242).
+- `provider/docker` creates `/etc/sing-box` in the VPN sidecar itself:
+  sessions with VPN locations failed to start on the stock sing-box image,
+  which lacks it.
 - `provider/docker` accepts `resources.limits.swap`: swap for the Android
   container on top of its memory limit (decision #240); it needs
   `resources.limits.memory`.
