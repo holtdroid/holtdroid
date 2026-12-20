@@ -24,6 +24,25 @@ apply to humans and coding agents alike.
 - **Security issues** never go into a public issue: see
   [`SECURITY.md`](SECURITY.md).
 
+### Wanted
+
+Bigger pieces nobody has started yet. Open an issue to agree on the approach
+before writing code.
+
+- **NFC in both directions.** The device as a reader: an emulated tag
+  (NDEF, MIFARE, ISO-DEP) brought into the field from the session page or
+  a script, so tag-reading flows can be tested. And the device as a card:
+  an app's host card emulation (HCE) service answering APDUs from an
+  emulated reader driven the same way, for payment, transit and access
+  flows. Today sessions have no NFC at all.
+- **System pressure on demand.** Ways to put the app under test through
+  what Android does to it on a real phone: memory pressure (each
+  `onTrimMemory` level, the low-memory killer taking a background process,
+  process death and state restore), the cached-app freezer, background
+  execution limits and restricted background usage, and an app sent to the
+  background and left there. Doze and standby buckets are already in the
+  device card; these would sit next to them, in the UI, the API and MCP.
+
 ## Before you start
 
 - Read [`design/status.md`](design/status.md) and

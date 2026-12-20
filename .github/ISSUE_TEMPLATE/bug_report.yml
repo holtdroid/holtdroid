@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in a running Holtdroid doesn't work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch a session on Android 15
+        2. Install the app from the catalog
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Session screen and controls
+        - App install and launch
+        - WebView and Chromium debugging
+        - Network, VPN, MITM or DNS
+        - Frida and automation scripts
+        - MCP and AI agents
+        - Recordings
+        - Physical phones
+        - Sign-in, users and sources
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Holtdroid version
+      description: The image tag or commit of ghcr.io/holtdroid/holtdroid you run.
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version and device
+      placeholder: Android 15 emulator, or Pixel 7 on Android 14
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or a session recording
+      description: Logs of the holtdroid containers or Pods, logcat, or a recording link. Remove secrets first.
+      render: text

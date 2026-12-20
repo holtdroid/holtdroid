@@ -1,0 +1,53 @@
+name: Setup problem
+description: Holtdroid or its first session doesn't start on your host.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: A failed first start is the most valuable report we can get. Check the [troubleshooting page](https://holtdroid.dev/operations/troubleshooting/) first.
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - Docker Compose
+        - Kubernetes (Helm)
+        - Lima VM on a Mac
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host
+      description: Distribution, kernel (`uname -r`), architecture, Docker or Kubernetes version.
+    validations:
+      required: true
+  - type: textarea
+    id: binder
+    attributes:
+      label: Binder
+      description: Output of `grep -w binder /proc/devices` on the host.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version you launched
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Logs of the holtdroid containers or Pods and of the session's emulator container. Remove secrets first.
+      render: text
+    validations:
+      required: true

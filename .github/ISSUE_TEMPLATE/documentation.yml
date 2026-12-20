@@ -1,0 +1,17 @@
+name: Documentation
+description: Something on holtdroid.dev is missing, wrong or unclear.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      placeholder: https://holtdroid.dev/start/docker/
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What's missing, wrong or unclear
+    validations:
+      required: true

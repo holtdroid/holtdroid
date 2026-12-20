@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/holtdroid/holtdroid/security/advisories/new
+    about: Report it privately, never in a public issue. See SECURITY.md.
+  - name: Documentation
+    url: https://holtdroid.dev/
+    about: Setup guides, configuration and troubleshooting.
