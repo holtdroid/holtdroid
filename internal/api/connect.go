@@ -198,6 +198,13 @@ func (s *Server) registerConnect(api huma.API) {
 		if err != nil || key.Fingerprint != claims.Key {
 			return nil, huma.Error401Unauthorized("the key doesn't match this computer's enrollment")
 		}
+		if s.users != nil {
+			who, err := s.users.LookupUnattended(ctx, claims.Subject)
+			if err != nil || who.Pending {
+				return nil, huma.Error401Unauthorized("sign in to the portal again to keep this computer connected")
+			}
+			claims.Admin = who.Admin
+		}
 		claims.Gen++
 		creds, err := s.issueCredentials(ctx, claims, key, now)
 		if err != nil {

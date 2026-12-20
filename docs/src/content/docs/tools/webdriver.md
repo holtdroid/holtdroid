@@ -28,7 +28,7 @@ On top of plain WebDriver a test can:
   ([configuration](/configuration/overview/#webdriver)) and the `users`
   sign-in mode.
 - Tests sign in with an **access token** with the `webdriver` scope: under
-  **Account and passkeys → Access tokens**, create one and keep it in your
+  **Account → Access tokens**, create one and keep it in your
   CI secrets ([access tokens](/configuration/authentication/#access-tokens)).
   A dedicated account for CI, with a device limit that covers the suite's
   parallelism, keeps test devices apart from people's.

@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: Sign-in modes — anonymous names, a shared password, OIDC, a forward-auth proxy, or users with passkeys and invite links.
+description: Sign-in modes — anonymous names, a shared password, OIDC, a forward-auth proxy, or a user directory with Slack, GitLab and other SSO sign-ins.
 sidebar:
   order: 4
 ---
@@ -10,14 +10,14 @@ import { Tabs, TabItem } from "@astrojs/starlight/components"
 Holtdroid always knows _who_ owns a session, but how people sign in is up to
 you. Pick one mode with `auth.mode`.
 
-| Mode        | Who gets in                              | Identity                                      |
-| ----------- | ---------------------------------------- | --------------------------------------------- |
-| `anonymous` | Everyone who can reach the URL (default) | A random name like `big-cute-otter`           |
-| `password`  | Everyone who knows one shared password   | A random name, assigned after the password    |
-| `oidc`      | Users of your identity provider          | Username, name, email and groups from the IdP |
-| `users`     | People with an invite link and a passkey | A user in the api's database, with a role     |
-| `header`    | Whoever your forward-auth proxy lets in  | Taken from headers the proxy sets             |
-| `none`      | Everyone, as one local admin             | `local` — for development only                |
+| Mode        | Who gets in                                          | Identity                                      |
+| ----------- | ---------------------------------------------------- | --------------------------------------------- |
+| `anonymous` | Everyone who can reach the URL (default)             | A random name like `big-cute-otter`           |
+| `password`  | Everyone who knows one shared password               | A random name, assigned after the password    |
+| `oidc`      | Users of your identity provider                      | Username, name, email and groups from the IdP |
+| `users`     | Members of your Slack workspace, GitLab group or IdP | A user in the api's database, with a role     |
+| `header`    | Whoever your forward-auth proxy lets in              | Taken from headers the proxy sets             |
+| `none`      | Everyone, as one local admin                         | `local` — for development only                |
 
 ## Which mode should I use?
 
@@ -26,7 +26,7 @@ you. Pick one mode with `auth.mode`.
 | Trying Holtdroid out, or a trusted private network where names are enough                    | `anonymous` (default) |
 | A small team without an identity provider, and one secret is enough                          | `password`            |
 | Your company already has Google, Keycloak, Entra ID, Okta or another OIDC IdP                | `oidc`                |
-| No identity provider, but you want accounts, roles, per-user limits and access tokens for CI | `users`               |
+| You want accounts, roles, per-user limits and access tokens, or sign-in with Slack or GitLab | `users`               |
 | A forward-auth proxy (Authelia, oauth2-proxy) already guards your other apps                 | `header`              |
 | Working on Holtdroid itself on your own machine                                              | `none`                |
 
@@ -34,7 +34,7 @@ Some things to weigh:
 
 - **Access tokens** for CI, [WebDriver](/tools/webdriver/) and scripts exist
   only in the `users` mode. With an identity provider, use `users` with
-  [SSO](#users-and-passkeys) instead of `oidc` to get them.
+  [SSO](#users) instead of `oidc` to get them.
 - **Per-user limits** (devices at once, recording quota, media quota) are
   set per user only in the `users` mode. The other modes use the server-wide
   settings for everyone.
@@ -170,7 +170,7 @@ auth:
 Google sends no groups, so `allowedGroups` and `adminGroups` don't work with
 it. To keep strangers with a Google account out, set the OAuth consent
 screen's user type to **Internal** (Google Workspace only), or use the
-`users` mode with [SSO](#users-and-passkeys) and
+`users` mode with [an OIDC provider](#users) and
 `auth.users.allowedDomains`.
 
 </TabItem>
@@ -342,121 +342,154 @@ this section, with `issuer` set to your Authelia URL.
 If sign-in fails, the api logs `oidc callback failed` with the reason, and
 the browser shows the provider's error when it sends one back.
 
-## Users and passkeys
+## Users
 
 The `users` mode keeps its own user directory in the api's
-[database](/configuration/database/). People sign up through an
-invite link with their name and email and sign in with a **passkey** (Touch
-ID, Face ID, Windows Hello, a security key or a password manager); there are
-no passwords. Admins get a **Users** page: everyone's role, limits and
-passkeys, invite links, recovery links, and the people waiting for approval.
+[database](/configuration/database/), with roles and limits. People sign in
+through identity providers you list: Slack, GitLab or any OpenID Connect
+provider. Holtdroid stores no passwords. The first sign-in creates the
+account.
 
 ```yaml
-publicURL: https://android.example.com # passkeys are bound to this host
+publicURL: https://android.example.com
 database:
   type: sqlite # users must survive restarts
 auth:
   mode: users
   sessionKey: env:SESSION_KEY
+  sessionTTL: 168h # how long before people sign in again
   users:
-    allowedDomains: [example.com, example.org] # optional: who may sign up
-    oidcRole: "" # role for new SSO sign-ins: "" waits for approval, or user
+    admins: [you@example.com] # become admins when they sign in
+    oidcRole: user # role of new people: user, or "" to wait for approval
+    signInEvery: 720h # optional: pause tokens of people who stopped signing in
+    providers:
+      - id: slack
+        type: slack
+        team: T0123ABC456
+        clientID: "1234567890.1234567890"
+        clientSecret: env:SLACK_CLIENT_SECRET
+      - id: gitlab
+        type: gitlab
+        groups: [acme]
+        clientID: 0123456789abcdef
+        clientSecret: env:GITLAB_CLIENT_SECRET
     limits: # optional defaults per role
       user: { maxSessions: 2, maxSessionTTL: 4h, recordingsQuota: 20GiB, appDataMaxSize: 512MiB }
       admin: { maxSessions: 0 }
 ```
 
+| Key                        | Applies to | Meaning                                                                             |
+| -------------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| `providers[].id`           | all        | Lowercase letters, digits and dashes; part of the redirect URL, so keep it          |
+| `providers[].type`         | all        | `slack`, `gitlab` or `oidc`                                                         |
+| `providers[].name`         | all        | The label on the sign-in button                                                     |
+| `providers[].clientID`     | all        | The client ID of the app you registered                                             |
+| `providers[].clientSecret` | all        | A [secret reference](/configuration/secrets/) to its secret                         |
+| `providers[].team`         | `slack`    | Required. The workspace ID (`T…`); everyone else is turned away                     |
+| `providers[].groups`       | `gitlab`   | Required. Group paths whose members get in; `acme/*` means members of its subgroups |
+| `providers[].issuer`       | all        | Required for `oidc`; for `gitlab`, the URL of a self-managed instance               |
+| `users.admins`             |            | Emails that get the admin role on every sign-in, also to get back in                |
+| `users.oidcRole`           |            | Role of new people; empty means waiting for approval                                |
+| `users.allowedDomains`     | `oidc`     | Email domains that may sign in                                                      |
+| `users.signInEvery`        |            | Pause access tokens and connected computers of people without a recent sign-in      |
+
+The redirect URL to register is
+`<publicURL>/api/v1/auth/oidc/<id>/callback`, for example
+`https://android.example.com/api/v1/auth/oidc/slack/callback`.
+
 :::caution
-With the in-memory database every restart forgets all users and passkeys.
+With the in-memory database every restart forgets all users.
 Use `database.type: sqlite`, ideally with a replica.
 :::
 
-**The first admin.** While there is no admin, the api logs a single-use
-invite link with the admin role at startup, valid for 24 hours. Open it, enter
-your name and email and register a passkey. Every restart replaces the link
-until the first admin exists:
+<Tabs syncKey="users-provider">
+<TabItem label="Slack">
 
-```sh
-kubectl -n holtdroid logs deploy/holtdroid-api | grep "first admin"
-```
+1. On [api.slack.com/apps](https://api.slack.com/apps), create an app in your
+   workspace.
+2. Under **OAuth & Permissions**, add the redirect URL.
+3. Copy the client ID and secret from **Basic Information**.
+4. Find the workspace ID: open Slack in a browser; it is the `T…` part of
+   `app.slack.com/client/T0123ABC456/…`.
+
+Holtdroid checks the workspace ID in the signed ID token, so people from other
+workspaces are refused. Slack doesn't tell guests from full members there:
+guests of the workspace can sign in too.
+
+</TabItem>
+<TabItem label="GitLab">
+
+1. In your group, open **Settings → Applications** and add an application.
+2. Set the redirect URL, keep **Confidential** on, and choose the scopes
+   `openid`, `profile` and `email`.
+3. Copy the application ID and the secret.
+
+Holtdroid asks GitLab for the person's groups and lets in members of the
+listed ones. `acme` alone doesn't cover people who were added only to a
+subgroup; add `acme/*` for them. GitLab shares an email only when the person
+made it public in their profile.
+
+</TabItem>
+</Tabs>
 
 **Roles.** `admin` manages users and sees the inventory and the audit log,
 `user` launches devices, and an empty role means _waiting for approval_: the
 person is signed in but sees only a waiting screen until an admin gives them a
-role. Holtdroid keeps at least one admin.
+role. Holtdroid keeps at least one admin. Roles are changed on the **Users**
+page.
 
-**Invite links.** An admin creates them on the Users page with a role,
-single-use or reusable, expiring after a day, a week, a month or never, and
-optionally limited to some email domains (on top of `allowedDomains`). A
-reusable link with the _waiting for approval_ role is an open sign-up page
-whose newcomers you approve by hand. Each link stays in the list with a copy
-button until it expires or is used up; revoke it there when it leaks.
+**Connected accounts.** A provider account is remembered by its ID, not its
+email. Someone who signs in with a second provider lands in the same profile
+when both report the same verified email. Otherwise they sign in the usual way
+first and press **Connect** next to the other provider under **Account**.
 
-**Creating users.** Instead of an invite, an admin can add someone directly
-with **New user** on the Users page: name, email and role. The account starts
-without a passkey, and the dialog shows a single-use link, valid for an hour
-to 30 days (a week by default), that you send them; opening it registers their
-first passkey and signs them in. It is a recovery link, so a lost one is
-replaced from the user's page.
+**When people leave.** Membership is checked at sign-in, and a session ends
+after `auth.sessionTTL` without being extended, so people who left the
+organization are out after that time at the latest. Their access tokens and
+connected computers stop after `signInEvery`. To cut someone off at once,
+remove them at the provider and delete them on the Users page.
+
+**Adding people beforehand.** **New user** on the Users page creates an account
+with a role and limits before the first sign-in, which finds it by verified
+email. It doesn't let in anyone the provider check refuses.
 
 **Technical accounts.** For CI suites and WebDriver runs, an admin creates a
 technical account on the **Technical accounts** tab of the Users page: a name, the
 `user` or `admin` role and optionally how many devices it may run at once.
-It has no email and no passkey and never signs in: no invite, recovery link,
-SSO or `holtdroid users session` reaches it. It works only through
+It has no email and never signs in. It works only through
 [access tokens](#access-tokens) that admins issue, list and revoke on its
 page; each token is shown once, so put it straight into the CI secrets. Its
 devices, recordings and audit events carry the account's name, and its
 limits are edited like anyone's. Technical admins don't count towards
 "at least one admin": Holtdroid keeps a person who can sign in.
 
-**Domains.** `allowedDomains` and an invite's domains check the email's
-domain when someone signs up, but nothing sends mail to verify the address:
-treat the check as a guard against typos and the wrong people using a shared
-link, not as proof of who someone is.
-
-**Passkeys and recovery.** Under **Account and passkeys** in the user menu,
-people add more passkeys, rename them and remove them; the last one stays. An
-admin can remove any passkey and create a **recovery link**, single-use and
-valid for up to 30 days, with which the user registers a new passkey on a new
-device. Creating one cancels earlier recovery links.
-
-**From the command line.** `holtdroid users` runs in the api's container,
-writes to the api's database file and leaves replicating the change to the
-running api. It is for operators who can already exec into the api:
+**From the command line.** `holtdroid users` runs in the api's container and
+writes to the api's database file:
 
 ```sh
 alias hd='kubectl -n holtdroid exec deploy/holtdroid-api -- holtdroid --config /etc/holtdroid/config.yaml'
 hd users list                                   # id, role, email, name
-hd users recover --email you@example.com        # locked out: a recovery link
 hd users create --email bot@example.com --name "CI bot" --max-sessions 0
 hd users session --email bot@example.com        # a session cookie value
 ```
 
-`create` adds a user without a passkey, such as a bot or an AI agent. It can
-call the API with a cookie from `session`, though a
-[technical account](#users-and-passkeys) with an
-[access token](#access-tokens) is easier to rotate:
+A bot can call the API with a cookie from `session`, though a technical
+account with an [access token](#access-tokens) is easier to rotate:
 
 ```sh
 curl -b "holtdroid_session=$(hd users session --email bot@example.com)" \
   https://android.example.com/api/v1/sessions
 ```
 
-A session lasts `auth.sessionTTL` (`--ttl` to change it) and ends early when
-the user is deleted.
-
-**Signing in with SSO as well.** Set `auth.oidc` as for the `oidc` mode and
-the sign-in page also offers **Sign in with SSO**. The provider's email finds
-the user; an unknown email signs up with `auth.users.oidcRole`, or as admin
-when the user is in one of `auth.adminGroups`. `allowedDomains` applies to
-SSO sign-ups too. After that the role comes from the Users page, not from the
-provider's groups.
+**Coming from passkeys.** Earlier versions signed people in with passkeys and
+invite links; upgrading removes both. Accounts stay, and the first sign-in
+through a provider finds them by verified email. Set `auth.users.providers`
+before upgrading: without a provider the api refuses to start.
 
 ### Access tokens
 
 Test runs, CI jobs and scripts call Holtdroid without a browser. Under
-**Account and passkeys → Access tokens** a user creates a token with a name,
+**Account → Access tokens** a user creates a token with a name,
 scopes and an expiry (30, 90 or 365 days, or never). The token (`hd_…`) is
 shown once; Holtdroid keeps only its hash. For a shared CI pipeline, issue the
 token for a technical account instead, so it doesn't stop working when a
@@ -480,7 +513,7 @@ curl -u "ci:$HOLTDROID_TOKEN" https://android.example.com/api/v1/sessions
 
 A token acts with the user's current role, so taking the role away or
 deleting the user stops it at once, and so does revoking it. Whatever its
-scopes, a token can't open account settings (passkeys, other tokens),
+scopes, a token can't open account settings (connected accounts, other tokens),
 create enrollment codes for computers, or open the ADB shell in the browser.
 A user keeps at most 50 tokens. Creating and revoking one are
 [audit events](/operations/monitoring/#audit-log); when an admin does it for
@@ -502,7 +535,7 @@ without one uses the server-wide setting.
 | `referencesQuota` | `pixelPerfect.quota`  | Storage for the user's Pixel perfect references; 0 for no limit |
 | `mediaQuota`      | `media.quota`         | Storage for the user's media library; 0 for no limit            |
 
-Deleting a user signs them out at once and removes their passkeys and access
+Deleting a user signs them out at once and removes their connected accounts and access
 tokens. Devices
 they run keep going until stopped or reaped, and their recordings, app data
 and references stay until they expire; their media library stays until an
@@ -607,7 +640,7 @@ NetworkPolicy that only lets the ingress controller reach the api's port 8080.
 | `auth.adminGroups`   | `oidc`, `header` | Members can stop and extend anyone's sessions |
 
 In the `users` mode roles come from the directory instead; `adminGroups` only
-decides the role of a first SSO sign-in.
+decides the role of a first sign-in. GitLab group paths count as groups there.
 
 Everyone can see all sessions. Only the owner or an admin can stop or extend
 one.

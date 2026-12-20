@@ -1,3 +1,4 @@
+import type { components } from "./schema"
 import type { ScriptChoice } from "./scripts"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useTheme } from "next-themes"
@@ -130,6 +131,7 @@ export function useUploads() {
   })
 }
 
+export type Provider = components["schemas"]["Provider"]
 export type UploadInput = { file: File; visibility: Visibility; temporary: boolean; note?: string; changelog?: string }
 
 export function useUpload() {

@@ -1,40 +1,31 @@
-import { CloudIcon, FingerprintIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import { UnplugIcon } from "lucide-react"
 import { type FormEvent, useState } from "react"
 import { toast } from "sonner"
+import { type Provider, useAuth } from "@/api/queries"
 import {
+  type ConnectedAccount,
   type EffectiveLimits,
-  type Passkey,
-  passkeyError,
   roleLabel,
   useAccount,
-  useAddPasskey,
-  useDeletePasskey,
+  useDisconnectAccount,
   useRenameAccount,
-  useRenamePasskey,
 } from "@/api/users"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Spinner } from "@/components/ui/spinner"
 import { AccessTokensSection } from "@/components/access-tokens"
 import { ListPanel, PageHeader, Panel, SectionLabel } from "@/components/page"
+import { ProviderIcon } from "@/components/provider-icon"
 import { UserAvatar } from "@/components/user-avatar"
 import { useNow } from "@/hooks/use-now"
 import { formatBytes, formatRelative, formatSpan } from "@/lib/format"
 
 export function AccountPage() {
   const account = useAccount()
+  const providers = useAuth().data?.providers ?? []
   const now = useNow(30_000)
   const data = account.data
   const user = data?.user
@@ -44,7 +35,7 @@ export function AccountPage() {
       <div className="mx-auto grid max-w-3xl content-start gap-6 p-4 lg:px-8 lg:py-7">
         <PageHeader
           title="Account"
-          description="Your profile, the passkeys you sign in with, and access tokens for tests."
+          description="Your profile, the accounts you sign in with, and access tokens for tests."
         />
         {account.isError && (
           <Alert variant="destructive">
@@ -78,19 +69,24 @@ export function AccountPage() {
               </div>
             </Panel>
             <section className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <SectionLabel>Passkeys</SectionLabel>
-                <AddPasskey />
-              </div>
+              <SectionLabel>Connected accounts</SectionLabel>
               <ListPanel>
-                {data.passkeys.map((p) => (
-                  <PasskeyRow key={p.id} passkey={p} now={now} last={data.passkeys.length === 1} />
+                {data.connected.map((c) => (
+                  <ConnectedRow
+                    key={c.provider}
+                    account={c}
+                    provider={providers.find((p) => p.id === c.provider)}
+                    now={now}
+                    last={data.connected.length === 1}
+                  />
                 ))}
+                {providers
+                  .filter((p) => !data.connected.some((c) => c.provider === p.id))
+                  .map((p) => (
+                    <ConnectRow key={p.id} provider={p} />
+                  ))}
               </ListPanel>
-              <p className="text-muted-foreground text-xs">
-                Keep at least two, e.g. one synced by your password manager and a security key, so losing a device
-                doesn&apos;t lock you out. If it does, an admin can send you a recovery link.
-              </p>
+              <p className="text-muted-foreground text-xs">Any connected account signs you in to this same profile.</p>
             </section>
             <AccessTokensSection now={now} />
           </>
@@ -145,116 +141,52 @@ function Limit({ label, value }: { label: string; value: string }) {
   )
 }
 
-function AddPasskey() {
-  const add = useAddPasskey()
-  const [open, setOpen] = useState(false)
-  const [name, setName] = useState("")
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    add.mutate(name, {
-      onSuccess: () => {
-        setOpen(false)
-        setName("")
-        toast.success("Passkey added")
-      },
-    })
-  }
+function ConnectRow({ provider: p }: { provider: Provider }) {
   return (
-    <>
-      <Button size="sm" onClick={() => setOpen(true)}>
-        <PlusIcon />
-        Add passkey
+    <li className="flex items-center gap-3 px-4 py-3">
+      <ProviderIcon type={p.type} className="text-muted-foreground size-4 shrink-0" />
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-sm font-medium">{p.name}</span>
+        <span className="text-muted-foreground text-xs">Not connected</span>
+      </div>
+      <Button asChild size="sm" variant="outline">
+        <a href={`${p.loginUrl}?link=1&redirect=${encodeURIComponent("/account")}`}>Connect</a>
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <form onSubmit={submit} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>Add a passkey</DialogTitle>
-              <DialogDescription>Your browser asks which device or password manager should keep it.</DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-2">
-              <Label htmlFor="new-key-name">Name</Label>
-              <Input
-                id="new-key-name"
-                placeholder="e.g. MacBook, iPhone, YubiKey"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={100}
-                autoFocus
-              />
-            </div>
-            {add.isError && <p className="text-destructive text-sm">{passkeyError(add.error)}</p>}
-            <DialogFooter>
-              <Button type="submit" disabled={add.isPending}>
-                {add.isPending ? <Spinner /> : <FingerprintIcon />}
-                Continue
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
+    </li>
   )
 }
 
-function PasskeyRow({ passkey: p, now, last }: { passkey: Passkey; now: number; last: boolean }) {
-  const rename = useRenamePasskey()
-  const remove = useDeletePasskey()
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(p.name)
-
-  const save = (e: FormEvent) => {
-    e.preventDefault()
-    rename.mutate({ id: p.id, name }, { onSuccess: () => setEditing(false) })
-  }
-
+function ConnectedRow({
+  account: c,
+  provider,
+  now,
+  last,
+}: {
+  account: ConnectedAccount
+  provider?: Provider
+  now: number
+  last: boolean
+}) {
+  const disconnect = useDisconnectAccount()
   return (
-    <li className="flex flex-wrap items-center gap-3 px-4 py-3">
-      <FingerprintIcon className="text-muted-foreground size-4 shrink-0" />
-      {editing ? (
-        <form onSubmit={save} className="flex flex-1 gap-2">
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoFocus className="h-8" />
-          <Button type="submit" size="sm" disabled={name.trim() === "" || rename.isPending}>
-            Save
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
-            Cancel
-          </Button>
-        </form>
-      ) : (
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <span className="truncate">{p.name}</span>
-            {p.synced && (
-              <Badge variant="secondary" className="gap-1">
-                <CloudIcon className="size-3" />
-                synced
-              </Badge>
-            )}
-          </div>
-          <div className="text-muted-foreground text-xs">
-            Added {formatRelative(p.createdAt, now)}
-            {p.lastUsedAt ? ` · last used ${formatRelative(p.lastUsedAt, now)}` : " · never used to sign in"}
-          </div>
-        </div>
-      )}
-      {!editing && (
-        <div className="flex gap-1">
-          <Button size="icon" variant="ghost" aria-label="Rename" onClick={() => setEditing(true)}>
-            <PencilIcon />
-          </Button>
-          <Button
-            size="icon"
-            variant="ghost"
-            aria-label="Remove"
-            disabled={last || remove.isPending}
-            title={last ? "Add another passkey before removing this one" : undefined}
-            onClick={() => remove.mutate(p.id, { onError: (e) => toast.error(e.message) })}
-          >
-            <Trash2Icon />
-          </Button>
-        </div>
-      )}
+    <li className="flex items-center gap-3 px-4 py-3">
+      <ProviderIcon type={provider?.type} className="text-muted-foreground size-4 shrink-0" />
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-sm font-medium">{provider?.name ?? c.provider}</span>
+        <span className="text-muted-foreground truncate text-xs">
+          {c.label} · last used {formatRelative(c.lastUsedAt, now)}
+        </span>
+      </div>
+      <Button
+        size="icon"
+        variant="ghost"
+        aria-label="Disconnect"
+        disabled={last || disconnect.isPending}
+        title={last ? "Connect another account before disconnecting this one" : undefined}
+        onClick={() => disconnect.mutate(c.provider, { onError: (e) => toast.error(e.message) })}
+      >
+        <UnplugIcon />
+      </Button>
     </li>
   )
 }

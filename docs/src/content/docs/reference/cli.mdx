@@ -232,11 +232,11 @@ name.
 
 ### `users create`
 
-Adds a person with an email but no passkey, for example a bot that calls the
+Adds a person before their first sign-in, or a bot that calls the
 API with a cookie from [`users session`](#users-session). Admins can't issue
 access tokens for such an account: for a CI account that uses tokens, create
 a technical account on the **Technical accounts** tab of the Users page
-instead ([Authentication](/configuration/authentication/#users-and-passkeys)).
+instead ([Authentication](/configuration/authentication/#users)).
 
 ```sh
 holtdroid users create --email ci@example.com --name "CI" --role user --max-sessions 4 \
@@ -268,25 +268,6 @@ curl -s -b "holtdroid_session=$S" https://holtdroid.example.com/api/v1/sessions
 
 For anything long-lived, prefer an
 [access token](/configuration/authentication/#access-tokens).
-
-### `users recover`
-
-Prints a single-use link that lets a user register a new passkey, for
-someone who lost theirs, and when it expires.
-
-```sh
-holtdroid users recover --email alice@example.com --ttl 48h --config /etc/holtdroid/config.yaml
-```
-
-| Flag      | Default  | What                                        |
-| --------- | -------- | ------------------------------------------- |
-| `--email` | required | The user's email                            |
-| `--ttl`   | `24h`    | How long the link stays valid, up to `720h` |
-
-<Aside type="tip">
-  While no admin exists at all, the api logs a first-admin link at startup; see
-  [Authentication](/configuration/authentication/).
-</Aside>
 
 <CardGrid>
   <LinkCard

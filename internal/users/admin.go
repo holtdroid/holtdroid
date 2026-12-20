@@ -21,20 +21,20 @@ func (s *Service) List(ctx context.Context) ([]User, error) {
 			ID: r.ID, Handle: r.Handle, Email: r.Email, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt,
 			MaxSessions: r.MaxSessions, MaxSessionTtl: r.MaxSessionTtl, RecordingsQuota: r.RecordingsQuota, AppDataQuota: r.AppDataQuota, ReferencesQuota: r.ReferencesQuota,
 			MediaQuota: r.MediaQuota, Kind: r.Kind,
-		}, r.Passkeys))
+		}, r.Identities))
 	}
 	return out, nil
 }
 
-// Create adds a user without a passkey: a bot that signs in with a session
-// minted by the holtdroid users session command, or a person who registers
-// their first passkey with a recovery link.
+// Create adds a user before their first sign-in: a person whose provider
+// account joins it by verified email, or a bot that uses a session minted by
+// the holtdroid users session command.
 func (s *Service) Create(ctx context.Context, name, email, role string, limits Overrides) (User, error) {
 	name, err := cleanName(name)
 	if err != nil {
 		return User{}, err
 	}
-	if email, err = s.checkEmail(email, nil); err != nil {
+	if email, err = s.checkEmail(email); err != nil {
 		return User{}, err
 	}
 	if !ValidRole(role) {
@@ -53,7 +53,7 @@ func (s *Service) Create(ctx context.Context, name, email, role string, limits O
 	return s.Get(ctx, id)
 }
 
-// CreateTechnical adds a technical account: no email, no passkeys, no
+// CreateTechnical adds a technical account: no email, no
 // sign-in, only access tokens an admin issues for it.
 func (s *Service) CreateTechnical(ctx context.Context, name, role string, limits Overrides) (User, error) {
 	name, err := cleanName(name)
@@ -106,7 +106,7 @@ func (s *Service) Get(ctx context.Context, id string) (User, error) {
 	if err != nil {
 		return User{}, notFound(err)
 	}
-	n, err := s.db.CountPasskeys(ctx, id)
+	n, err := s.db.CountIdentities(ctx, id)
 	if err != nil {
 		return User{}, err
 	}
@@ -144,8 +144,10 @@ func (s *Service) Update(ctx context.Context, id string, in Update) (User, error
 				return fmt.Errorf("%w: a technical account is an admin or a user", ErrInvalid)
 			}
 		} else {
-			if email, err = s.checkEmail(in.Email, nil); err != nil {
-				return err
+			if in.Email != emailOf(u) {
+				if email, err = s.checkEmail(in.Email); err != nil {
+					return err
+				}
 			}
 			if u.Role == RoleAdmin && in.Role != RoleAdmin {
 				if err := lastAdmin(ctx, q); err != nil {
@@ -198,7 +200,7 @@ func lastAdmin(ctx context.Context, q *db.Queries) error {
 // IsUserError tells validation and state errors, safe to show, from
 // internal ones.
 func IsUserError(err error) bool {
-	for _, e := range []error{ErrInvalid, ErrExpired, ErrEmailTaken, ErrLastPasskey, ErrLastAdmin, ErrNotFound} {
+	for _, e := range []error{ErrInvalid, ErrEmailTaken, ErrLastIdentity, ErrLastAdmin, ErrNotFound} {
 		if errors.Is(err, e) {
 			return true
 		}

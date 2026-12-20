@@ -204,7 +204,7 @@ Rolling the images back is easy; rolling the database back is not.
   in `compose.yaml` and `docker compose up -d`).
 - **The newer version migrated the database:** running an older api on a newer schema isn't supported. Stop the api,
   restore the backup you took before the upgrade, then start the older version. Changes made since the upgrade
-  (new users, passkeys, saved DNS sets) are lost.
+  (new users, saved DNS sets) are lost.
 
 With `database.type: memory` there is nothing to roll back: the database starts empty on every restart anyway.
 

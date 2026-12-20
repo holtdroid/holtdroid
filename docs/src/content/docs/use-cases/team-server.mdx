@@ -1,6 +1,6 @@
 ---
 title: Run a server for a small team
-description: One Linux machine with Docker Compose, passkey sign-in with invite links, HTTPS through Caddy, nightly backups and controlled upgrades, end to end.
+description: One Linux machine with Docker Compose, sign-in with Slack, HTTPS through Caddy, nightly backups and controlled upgrades, end to end.
 sidebar:
   order: 13
 ---
@@ -8,8 +8,8 @@ sidebar:
 import { Aside, CardGrid, FileTree, LinkCard, Steps } from "@astrojs/starlight/components"
 
 Five testers and three developers want Android devices in the browser, behind a real domain, each with their own
-account. No cluster, no S3, no SSO provider: one Linux box under a desk or a VM in your cloud is enough. This recipe
-takes the stock `compose.yaml` and turns it into something you can leave running: sign-in with passkeys, HTTPS,
+account. No cluster, no S3: one Linux box under a desk or a VM in your cloud is enough. This recipe
+takes the stock `compose.yaml` and turns it into something you can leave running: sign-in with your Slack workspace, HTTPS,
 backups and upgrades on your schedule.
 
 ## What you need
@@ -17,7 +17,7 @@ backups and upgrades on your schedule.
 - A Linux machine (`x86_64` or `arm64`) with Docker Engine 25+, Compose 2.23+ and binder in the kernel. About a core
   and 1.5 GB of memory per device at once; see [Requirements](/start/requirements/).
 - A domain name pointing at the machine, here `holtdroid.example.com`, and ports 80 and 443 reachable from your team.
-  Passkeys work only over HTTPS on a fixed host name.
+  Slack redirects only to an HTTPS address.
 - Holtdroid running from [Get started](/start/get-started/) (a Linux tab). This page uses `/opt/holtdroid` instead of
   `~/holtdroid`; the folder's name, `holtdroid` in both, becomes the prefix of the volume names:
 
@@ -53,10 +53,10 @@ backups and upgrades on your schedule.
          SESSION_KEY: ${SESSION_KEY}
    ```
 
-3. **Switch the sign-in mode to `users`** in the api's config. `publicURL` is the address people open; passkeys are
-   bound to its host:
+3. **Switch the sign-in mode to `users`** in the api's config. `publicURL` is the address people open.
+   Create the Slack app as described in [Authentication](/configuration/authentication/#users) first:
 
-   ```yaml title="compose.yaml" ins={4,7-12} del={6}
+   ```yaml title="compose.yaml" ins={4,7-19} del={6}
    configs:
      api-config:
        content: |
@@ -66,12 +66,19 @@ backups and upgrades on your schedule.
            mode: users
            sessionKey: env:SESSION_KEY
            users:
-             allowedDomains: [example.com]
+             admins: [you@example.com]
+             oidcRole: user
+             providers:
+               - id: slack
+                 type: slack
+                 team: T0123ABC456
+                 clientID: "1234567890.1234567890"
+                 clientSecret: env:SLACK_CLIENT_SECRET
              limits:
                user: { maxSessions: 2 }
    ```
 
-   `allowedDomains` limits who may sign up by email domain; leave it out to accept any address on an invite.
+   Only members of the workspace in `team` can sign in. Pass `SLACK_CLIENT_SECRET` to the api like `SESSION_KEY`.
    `maxSessions` is how many devices one person runs at once. Compose already keeps the database in a SQLite file on
    the `holtdroid-data` volume, which the `users` mode needs.
 
@@ -118,7 +125,7 @@ device screen and DevTools need.
 
    ```sh
    sudo systemctl reload caddy
-   curl -s https://holtdroid.example.com/api/v1/auth   # {"mode":"users"}
+   curl -s https://holtdroid.example.com/api/v1/auth   # {"mode":"users",…}
    ```
 
 </Steps>
@@ -129,36 +136,21 @@ device screen and DevTools need.
 
 <Steps>
 
-1. **Take the first admin link from the log.** While there is no admin, the api logs a single-use link with the
-   admin role, valid for 24 hours; every restart replaces it:
-
-   ```sh
-   docker compose logs api | grep "first admin"
-   ```
-
-2. **Open it**, enter your name and email, and register a passkey (Touch ID, Face ID, Windows Hello, a security key or
-   a password manager).
-3. **Invite the team.** Open **Users** in the dock, tab **Invite links**, and press **New invite**: pick the
-   **Role of new users**, when it **Expires**, whether it is **Single use**, and optionally **Email domains**. Send the
-   link in your team chat. A reusable link with **Waiting for approval** is an open sign-up page whose newcomers you
-   approve by hand.
-4. **Add a second admin.** Someone has to let you back in if you lose your passkey: an admin creates a recovery link
-   for another user on the Users page.
+1. **Sign in** with Slack. Your email is in `admins`, so you are the first admin.
+2. **Tell the team the address.** Everyone in the workspace can sign in and gets the **User** role. Set `oidcRole: ""`
+   to approve newcomers by hand on the **Users** page instead.
+3. **Add a second admin** on the Users page, so someone can act when you are away.
 
 </Steps>
 
-<Aside type="caution">
-  The email domain check is not a verification: nothing sends mail. Treat invite links like passwords, and revoke one in
-  the list if it leaks. Locked out with no other admin? Run `docker compose exec api holtdroid --config
-  /etc/holtdroid/config.yaml users recover --email you@example.com` for a recovery link.
-</Aside>
+<Aside type="caution">Guests of the Slack workspace can sign in too. With guests, prefer `oidcRole: ""`.</Aside>
 
 For CI, create a **technical account** with an access token instead of sharing a person's login; see
-[Authentication](/configuration/authentication/#users-and-passkeys).
+[Authentication](/configuration/authentication/#users).
 
 ## 4. Nightly backups
 
-The accounts and passkeys are in `holtdroid.db` on `holtdroid-data`, next to uploaded APKs. Recordings, saved app
+The accounts are in `holtdroid.db` on `holtdroid-data`, next to uploaded APKs. Recordings, saved app
 data, Pixel perfect references and the script library go to `storage`, which `compose.yaml` puts on
 `holtdroid-cache` together with the APK cache. Back up both:
 
@@ -217,7 +209,7 @@ try again later. Running devices survive the restart, and the database is upgrad
   />
   <LinkCard
     title="Authentication"
-    description="Users, passkeys, invites, tokens and limits."
+    description="Users, providers, tokens and limits."
     href="/configuration/authentication/"
   />
   <LinkCard

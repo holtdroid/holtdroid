@@ -29,8 +29,7 @@ silently drop any.
 
 - [x] Sign-in modes: anonymous (random animal names), shared password, OIDC (PKCE + userinfo), header, none — signed JWT cookie, stateless
 - [x] Login screen, user menu, sign-out / new name in the UI
-- [x] `users` mode (decision #103): user directory in the database, passkeys, invite links (role, single-use or reusable, expiry, email domains; an empty role waits for approval), recovery links, admin-created users who register their first passkey with one, first-admin link in the logs, OIDC as a second sign-in, per-user limits, Users and Account pages
-- [ ] Email verification for sign-ups (needs an SMTP setting), so domain rules prove an address
+- [x] `users` mode (decisions #103, #245): user directory in the database, sign-in with Slack, GitLab or OIDC limited to one organization, connected accounts, an optional approval queue, admins from the configuration, per-user limits, Users and Account pages
 - [ ] Stop a deleted user's devices
 - [x] `storage`: filesystem and S3 (minio-go) backends; APK cache on top of it
 - [x] `images/Dockerfile` (distroless, multi-arch) and release workflow: `ghcr.io/holtdroid/holtdroid:<sha>` on every push to `main`, chart to OCI on tags
@@ -194,7 +193,7 @@ investigate apps to author automated tests, and bridge ADB/DevTools. Off by defa
 
 - [x] Decide the shape (decision #204): 3 progressive-discovery tools on `/api/v1/mcp` (`modelcontextprotocol/go-sdk`, Streamable HTTP stateless) + local `holtdroid mcp` stdio bridge + Agent Skill
 - [x] Auth for non-browser clients: access tokens in the users mode, issued and revoked on the Account page (decision #197, supersedes the stateless plan)
-- [x] Technical accounts for CI and WebDriver runs: no email, passkey or sign-in, access tokens issued, listed and revoked by admins on the Users page (decision #200)
+- [x] Technical accounts for CI and WebDriver runs: no email or sign-in, access tokens issued, listed and revoked by admins on the Users page (decision #200)
 - [x] `mcp` scope on access tokens (`api`, `webdriver`, `mcp`), `/api/v1/mcp` and `/s/{p}/{id}/devtools/*` gating
 - [x] Platform & discovery: `discover`, `builds.list`, `apps.list`, `providers.list`, `sessions.list/status/launch/install/extend/stop`, audit events, activity
 - [x] Agent primitives & `provider/fake`: `GET /v1/logcat`, compressed `GET /v1/device/screenshot`, `POST /v1/app/open`, batched `POST /v1/device/act` (session-keyed ref cache), `POST /v1/devtools/cdp`, `GET /v1/devtools/summary`, `/devtools/{socket}/json/{version,list}` & `WS /devtools/{socket}/browser`, scripted fake UI
@@ -413,7 +412,7 @@ Goal: several Android devices per node instead of one emulator per node.
 - [x] Recording timeline on one track with change icons and markers; wider tools column with a More menu and a narrow Routes table (decision #192)
 - [x] Record screen on/locked as a recording event
 - [x] Inventory page (capacity bar, per-node cards with slot tiles and CPU, memory and temperature meters, longest-running sessions)
-- [x] Users, Audit, Account, Computers, App data, Pixel perfect, Invite and sign-in screens restyled with the shared page components
+- [x] Users, Audit, Account, Computers, App data, Pixel perfect and sign-in screens restyled with the shared page components
 - [x] `Slot.group` filled by the emulator provider (decision #189)
 - [x] Fake provider reports screen and Android capabilities for `make dev` (decision #190)
 - [x] Docs site on the same tokens and dock (decision #191)

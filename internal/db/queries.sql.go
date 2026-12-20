@@ -10,26 +10,28 @@ import (
 	"time"
 )
 
-const addPasskey = `-- name: AddPasskey :exec
-INSERT INTO passkeys (id, user_id, name, credential, created_at)
-VALUES (?, ?, ?, ?, ?)
+const addIdentity = `-- name: AddIdentity :exec
+INSERT INTO user_identities (provider, subject, user_id, label, created_at, last_used_at)
+VALUES (?, ?, ?, ?, ?, ?)
 `
 
-type AddPasskeyParams struct {
-	ID         []byte
+type AddIdentityParams struct {
+	Provider   string
+	Subject    string
 	UserID     string
-	Name       string
-	Credential []byte
+	Label      string
 	CreatedAt  time.Time
+	LastUsedAt time.Time
 }
 
-func (q *Queries) AddPasskey(ctx context.Context, arg AddPasskeyParams) error {
-	_, err := q.db.ExecContext(ctx, addPasskey,
-		arg.ID,
+func (q *Queries) AddIdentity(ctx context.Context, arg AddIdentityParams) error {
+	_, err := q.db.ExecContext(ctx, addIdentity,
+		arg.Provider,
+		arg.Subject,
 		arg.UserID,
-		arg.Name,
-		arg.Credential,
+		arg.Label,
 		arg.CreatedAt,
+		arg.LastUsedAt,
 	)
 	return err
 }
@@ -99,12 +101,12 @@ func (q *Queries) CountDNSPresets(ctx context.Context, owner string) (int64, err
 	return count, err
 }
 
-const countPasskeys = `-- name: CountPasskeys :one
-SELECT COUNT(*) FROM passkeys WHERE user_id = ?
+const countIdentities = `-- name: CountIdentities :one
+SELECT COUNT(*) FROM user_identities WHERE user_id = ?
 `
 
-func (q *Queries) CountPasskeys(ctx context.Context, userID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPasskeys, userID)
+func (q *Queries) CountIdentities(ctx context.Context, userID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countIdentities, userID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -164,44 +166,6 @@ func (q *Queries) CreateDNSPreset(ctx context.Context, arg CreateDNSPresetParams
 	return err
 }
 
-const createInvite = `-- name: CreateInvite :exec
-INSERT INTO invites (id, token_hash, token, kind, role, user_id, domains, note, single_use, expires_at, created_by, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-`
-
-type CreateInviteParams struct {
-	ID        string
-	TokenHash []byte
-	Token     *string
-	Kind      string
-	Role      string
-	UserID    *string
-	Domains   string
-	Note      string
-	SingleUse bool
-	ExpiresAt *time.Time
-	CreatedBy string
-	CreatedAt time.Time
-}
-
-func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) error {
-	_, err := q.db.ExecContext(ctx, createInvite,
-		arg.ID,
-		arg.TokenHash,
-		arg.Token,
-		arg.Kind,
-		arg.Role,
-		arg.UserID,
-		arg.Domains,
-		arg.Note,
-		arg.SingleUse,
-		arg.ExpiresAt,
-		arg.CreatedBy,
-		arg.CreatedAt,
-	)
-	return err
-}
-
 const createUser = `-- name: CreateUser :exec
 INSERT INTO users (id, handle, email, name, role, created_at, kind)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -247,15 +211,6 @@ func (q *Queries) DeleteAccessToken(ctx context.Context, arg DeleteAccessTokenPa
 	return result.RowsAffected()
 }
 
-const deleteBootstrapInvites = `-- name: DeleteBootstrapInvites :exec
-DELETE FROM invites WHERE kind = 'bootstrap'
-`
-
-func (q *Queries) DeleteBootstrapInvites(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, deleteBootstrapInvites)
-	return err
-}
-
 const deleteDNSPreset = `-- name: DeleteDNSPreset :execrows
 DELETE FROM dns_presets WHERE id = ? AND owner = ?
 `
@@ -273,42 +228,21 @@ func (q *Queries) DeleteDNSPreset(ctx context.Context, arg DeleteDNSPresetParams
 	return result.RowsAffected()
 }
 
-const deleteInvite = `-- name: DeleteInvite :execrows
-DELETE FROM invites WHERE id = ? AND kind = 'invite'
+const deleteIdentity = `-- name: DeleteIdentity :execrows
+DELETE FROM user_identities WHERE user_id = ? AND provider = ?
 `
 
-func (q *Queries) DeleteInvite(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteInvite, id)
+type DeleteIdentityParams struct {
+	UserID   string
+	Provider string
+}
+
+func (q *Queries) DeleteIdentity(ctx context.Context, arg DeleteIdentityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteIdentity, arg.UserID, arg.Provider)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const deletePasskey = `-- name: DeletePasskey :execrows
-DELETE FROM passkeys WHERE id = ? AND user_id = ?
-`
-
-type DeletePasskeyParams struct {
-	ID     []byte
-	UserID string
-}
-
-func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deletePasskey, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteRecoveryLinks = `-- name: DeleteRecoveryLinks :exec
-DELETE FROM invites WHERE kind = 'recovery' AND user_id = ?
-`
-
-func (q *Queries) DeleteRecoveryLinks(ctx context.Context, userID *string) error {
-	_, err := q.db.ExecContext(ctx, deleteRecoveryLinks, userID)
-	return err
 }
 
 const deleteUser = `-- name: DeleteUser :execrows
@@ -366,27 +300,25 @@ func (q *Queries) GetDNSPreset(ctx context.Context, arg GetDNSPresetParams) (Dns
 	return i, err
 }
 
-const getInviteByHash = `-- name: GetInviteByHash :one
-SELECT id, token_hash, kind, role, user_id, domains, note, single_use, expires_at, uses, created_by, created_at, token FROM invites WHERE token_hash = ?
+const getIdentity = `-- name: GetIdentity :one
+SELECT provider, subject, user_id, label, created_at, last_used_at FROM user_identities WHERE provider = ? AND subject = ?
 `
 
-func (q *Queries) GetInviteByHash(ctx context.Context, tokenHash []byte) (Invite, error) {
-	row := q.db.QueryRowContext(ctx, getInviteByHash, tokenHash)
-	var i Invite
+type GetIdentityParams struct {
+	Provider string
+	Subject  string
+}
+
+func (q *Queries) GetIdentity(ctx context.Context, arg GetIdentityParams) (UserIdentity, error) {
+	row := q.db.QueryRowContext(ctx, getIdentity, arg.Provider, arg.Subject)
+	var i UserIdentity
 	err := row.Scan(
-		&i.ID,
-		&i.TokenHash,
-		&i.Kind,
-		&i.Role,
+		&i.Provider,
+		&i.Subject,
 		&i.UserID,
-		&i.Domains,
-		&i.Note,
-		&i.SingleUse,
-		&i.ExpiresAt,
-		&i.Uses,
-		&i.CreatedBy,
+		&i.Label,
 		&i.CreatedAt,
-		&i.Token,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
@@ -423,24 +355,6 @@ func (q *Queries) GetNetworkRoute(ctx context.Context, arg GetNetworkRouteParams
 	return route, err
 }
 
-const getPasskey = `-- name: GetPasskey :one
-SELECT id, user_id, name, credential, created_at, last_used_at FROM passkeys WHERE id = ?
-`
-
-func (q *Queries) GetPasskey(ctx context.Context, id []byte) (Passkey, error) {
-	row := q.db.QueryRowContext(ctx, getPasskey, id)
-	var i Passkey
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Name,
-		&i.Credential,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-	)
-	return i, err
-}
-
 const getUser = `-- name: GetUser :one
 SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota, kind FROM users WHERE id = ?
 `
@@ -473,32 +387,6 @@ SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, ma
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	row := q.db.QueryRowContext(ctx, getUserByEmail, email)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Handle,
-		&i.Email,
-		&i.Name,
-		&i.Role,
-		&i.CreatedAt,
-		&i.LastSeenAt,
-		&i.MaxSessions,
-		&i.MaxSessionTtl,
-		&i.RecordingsQuota,
-		&i.AppDataQuota,
-		&i.ReferencesQuota,
-		&i.MediaQuota,
-		&i.Kind,
-	)
-	return i, err
-}
-
-const getUserByHandle = `-- name: GetUserByHandle :one
-SELECT id, handle, email, name, role, created_at, last_seen_at, max_sessions, max_session_ttl, recordings_quota, app_data_quota, references_quota, media_quota, kind FROM users WHERE handle = ?
-`
-
-func (q *Queries) GetUserByHandle(ctx context.Context, handle []byte) (User, error) {
-	row := q.db.QueryRowContext(ctx, getUserByHandle, handle)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -591,33 +479,26 @@ func (q *Queries) ListDNSPresets(ctx context.Context, owner string) ([]DnsPreset
 	return items, nil
 }
 
-const listInvites = `-- name: ListInvites :many
-SELECT id, token_hash, kind, role, user_id, domains, note, single_use, expires_at, uses, created_by, created_at, token FROM invites WHERE kind = 'invite' ORDER BY created_at DESC
+const listIdentities = `-- name: ListIdentities :many
+SELECT provider, subject, user_id, label, created_at, last_used_at FROM user_identities WHERE user_id = ? ORDER BY created_at, provider
 `
 
-func (q *Queries) ListInvites(ctx context.Context) ([]Invite, error) {
-	rows, err := q.db.QueryContext(ctx, listInvites)
+func (q *Queries) ListIdentities(ctx context.Context, userID string) ([]UserIdentity, error) {
+	rows, err := q.db.QueryContext(ctx, listIdentities, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Invite
+	var items []UserIdentity
 	for rows.Next() {
-		var i Invite
+		var i UserIdentity
 		if err := rows.Scan(
-			&i.ID,
-			&i.TokenHash,
-			&i.Kind,
-			&i.Role,
+			&i.Provider,
+			&i.Subject,
 			&i.UserID,
-			&i.Domains,
-			&i.Note,
-			&i.SingleUse,
-			&i.ExpiresAt,
-			&i.Uses,
-			&i.CreatedBy,
+			&i.Label,
 			&i.CreatedAt,
-			&i.Token,
+			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -658,40 +539,6 @@ func (q *Queries) ListLifecycleEventsSince(ctx context.Context, at time.Time) ([
 			&i.Artifact,
 			&i.Reason,
 			&i.Package,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPasskeys = `-- name: ListPasskeys :many
-SELECT id, user_id, name, credential, created_at, last_used_at FROM passkeys WHERE user_id = ? ORDER BY created_at
-`
-
-func (q *Queries) ListPasskeys(ctx context.Context, userID string) ([]Passkey, error) {
-	rows, err := q.db.QueryContext(ctx, listPasskeys, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Passkey
-	for rows.Next() {
-		var i Passkey
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Name,
-			&i.Credential,
-			&i.CreatedAt,
-			&i.LastUsedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -752,7 +599,7 @@ func (q *Queries) ListSessionEvents(ctx context.Context, arg ListSessionEventsPa
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT users.id, users.handle, users.email, users.name, users.role, users.created_at, users.last_seen_at, users.max_sessions, users.max_session_ttl, users.recordings_quota, users.app_data_quota, users.references_quota, users.media_quota, users.kind, (SELECT COUNT(*) FROM passkeys WHERE passkeys.user_id = users.id) AS passkeys
+SELECT users.id, users.handle, users.email, users.name, users.role, users.created_at, users.last_seen_at, users.max_sessions, users.max_session_ttl, users.recordings_quota, users.app_data_quota, users.references_quota, users.media_quota, users.kind, (SELECT COUNT(*) FROM user_identities WHERE user_identities.user_id = users.id) AS identities
 FROM users
 ORDER BY role = '' DESC, created_at
 `
@@ -772,7 +619,7 @@ type ListUsersRow struct {
 	ReferencesQuota *int64
 	MediaQuota      *int64
 	Kind            string
-	Passkeys        int64
+	Identities      int64
 }
 
 func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
@@ -799,7 +646,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 			&i.ReferencesQuota,
 			&i.MediaQuota,
 			&i.Kind,
-			&i.Passkeys,
+			&i.Identities,
 		); err != nil {
 			return nil, err
 		}
@@ -859,24 +706,6 @@ func (q *Queries) PutNetworkRoute(ctx context.Context, arg PutNetworkRouteParams
 	return err
 }
 
-const renamePasskey = `-- name: RenamePasskey :execrows
-UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?
-`
-
-type RenamePasskeyParams struct {
-	Name   string
-	ID     []byte
-	UserID string
-}
-
-func (q *Queries) RenamePasskey(ctx context.Context, arg RenamePasskeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renamePasskey, arg.Name, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const renameUser = `-- name: RenameUser :exec
 UPDATE users SET name = ? WHERE id = ?
 `
@@ -888,6 +717,20 @@ type RenameUserParams struct {
 
 func (q *Queries) RenameUser(ctx context.Context, arg RenameUserParams) error {
 	_, err := q.db.ExecContext(ctx, renameUser, arg.Name, arg.ID)
+	return err
+}
+
+const setUserRole = `-- name: SetUserRole :exec
+UPDATE users SET role = ? WHERE id = ?
+`
+
+type SetUserRoleParams struct {
+	Role string
+	ID   string
+}
+
+func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) error {
+	_, err := q.db.ExecContext(ctx, setUserRole, arg.Role, arg.ID)
 	return err
 }
 
@@ -981,26 +824,23 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) error {
 	return err
 }
 
-const useInvite = `-- name: UseInvite :exec
-UPDATE invites SET uses = uses + 1 WHERE id = ?
+const useIdentity = `-- name: UseIdentity :exec
+UPDATE user_identities SET label = ?, last_used_at = ? WHERE provider = ? AND subject = ?
 `
 
-func (q *Queries) UseInvite(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, useInvite, id)
-	return err
+type UseIdentityParams struct {
+	Label      string
+	LastUsedAt time.Time
+	Provider   string
+	Subject    string
 }
 
-const usePasskey = `-- name: UsePasskey :exec
-UPDATE passkeys SET credential = ?, last_used_at = ? WHERE id = ?
-`
-
-type UsePasskeyParams struct {
-	Credential []byte
-	LastUsedAt *time.Time
-	ID         []byte
-}
-
-func (q *Queries) UsePasskey(ctx context.Context, arg UsePasskeyParams) error {
-	_, err := q.db.ExecContext(ctx, usePasskey, arg.Credential, arg.LastUsedAt, arg.ID)
+func (q *Queries) UseIdentity(ctx context.Context, arg UseIdentityParams) error {
+	_, err := q.db.ExecContext(ctx, useIdentity,
+		arg.Label,
+		arg.LastUsedAt,
+		arg.Provider,
+		arg.Subject,
+	)
 	return err
 }

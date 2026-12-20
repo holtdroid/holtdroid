@@ -1095,7 +1095,7 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
 - Sign-in is `auth.mode`: `anonymous` (random names), `password`, `oidc`,
   `header` (trusted forward-auth proxy), `users` or `none`. All but `header`
   and `none` use a signed JWT cookie (decisions.md #17). `/api/v1/auth*`,
-  `/invite/*` and the static UI are public; everything else under `/api/`
+  the static UI are public; everything else under `/api/`
   and `/s/` requires an identity. `allowedGroups` restricts `oidc`/`header`.
 - Frida scripts (decision #198): users keep scripts with typed parameters
   in the api's storage, personal or global; a launch resolves the chosen
@@ -1119,20 +1119,19 @@ HAL: scales into each YUV buffer (AHardwareBuffer lock, CPU), JPEG with stb for 
   `/internal/chromedriver/{major}`); commands are proxied to the agent's
   `/webdriver/*`, and the session id carries provider, session and
   chromedriver id so the api keeps no state.
-- The `users` mode (decision #103, `internal/users`) keeps users, passkeys
-  (WebAuthn, go-webauthn) and invite/recovery links in the api's database.
-  An admin-created user starts without a passkey and registers the first
-  one with a recovery link returned by `POST /api/v1/admin/users`.
+- The `users` mode (decisions #103, #245, `internal/users`) keeps users and the
+  provider accounts connected to them in the api's database. People sign in
+  through `auth.users.providers`; Slack is limited to one workspace and
+  GitLab to listed groups, checked in `internal/auth` before the directory.
   Its cookie carries only the user id: every request looks the user up, so
   deleting a user or changing a role takes effect at once, and a user with
   an empty role (waiting for approval) gets 403 everywhere but
-  `/api/v1/auth*`. Passkey ceremonies keep their challenge in a short-lived
-  signed cookie, not in the database. Access tokens (decision #197) are
+  `/api/v1/auth*`. The sign-in state is in a short-lived signed cookie,
+  not in the database, and sessions are not extended. Access tokens (decision #197) are
   `hd_…` secrets kept as SHA-256 hashes next to the user, with scopes
   (`api`, `webdriver`) and an expiry; `tokenIdentity` looks them up and
   then the user, and `tokenScopes` keeps them off account settings,
-  enrollment codes and the browser ADB socket. OIDC is an optional second sign-in
-  that maps the provider's email to a directory user. Per-user limits
+  enrollment codes and the browser ADB socket. Per-user limits
   (devices at once, session TTL, recordings quota, app data save size,
   Pixel perfect references) are
   resolved user → role (`auth.users.limits`) → server setting.

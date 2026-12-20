@@ -90,26 +90,13 @@ func TestMCPEnabledFlagAndAnonymousGuard(t *testing.T) {
 
 func TestMCPPlatformAndScopes(t *testing.T) {
 	h := newHarnessWith(t, 4, func(c *Config) {
-		c.PublicURL = usersOrigin
-		c.Auth.Mode = auth.ModeUsers
-		c.Auth.Users.AllowedDomains = []string{"example.com", "example.org"}
+		usersAuth(c)
 		c.MCP.Enabled = true
 	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
-	link, _, err := h.srv.users.Bootstrap(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada := h.browser()
-	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada := h.signedUp("Ada", "ada@example.com")
 	adaID := decode[AuthStatus](t, ada.do(http.MethodGet, "/api/v1/auth", nil)).Identity.User
 
-	inv := decode[InviteCreated](t, ada.do(http.MethodPost, "/api/v1/admin/invites", map[string]any{
-		"role": "user", "domains": []string{"example.org"}, "singleUse": true,
-	}))
-	bob := h.browser()
-	bob.expect(bob.register("/api/v1/auth/invites/"+token(inv.Link)+"/begin", "/api/v1/auth/invites/"+token(inv.Link)+"/finish",
-		map[string]string{"name": "Bob", "email": "bob@example.org"}), http.StatusOK)
+	bob := h.signedUp("Bob", "bob@example.org")
 
 	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
 		"name": "claude-code", "scopes": []string{"mcp"}, "expiresInDays": 30,
@@ -280,9 +267,7 @@ func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
 
 	// Use ModeUsers so Bearer token works cleanly over httptest.
 	hu := newHarnessWith(t, 2, func(c *Config) {
-		c.PublicURL = usersOrigin
-		c.Auth.Mode = auth.ModeUsers
-		c.Auth.Users.AllowedDomains = []string{"example.com"}
+		usersAuth(c)
 		c.MCP.Enabled = true
 		c.MCP.AllowEval = false
 		c.Recordings.Enabled = true
@@ -290,13 +275,7 @@ func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
 	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
 	_ = h
 
-	link, _, err := hu.srv.users.Bootstrap(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada := hu.browser()
-	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada := hu.signedUp("Ada", "ada@example.com")
 	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
 		"name": "debug", "scopes": []string{"mcp"}, "expiresInDays": 30,
 	})).Secret
@@ -439,9 +418,7 @@ func TestMCPDeviceWebDebugAndRecordings(t *testing.T) {
 
 func TestMCPEnhancements(t *testing.T) {
 	hu := newHarnessWith(t, 2, func(c *Config) {
-		c.PublicURL = usersOrigin
-		c.Auth.Mode = auth.ModeUsers
-		c.Auth.Users.AllowedDomains = []string{"example.com"}
+		usersAuth(c)
 		c.MCP.Enabled = true
 		c.MCP.AllowEval = true
 		c.MCP.AllowFrida = true
@@ -449,13 +426,7 @@ func TestMCPEnhancements(t *testing.T) {
 		c.Scripts.Storage = storage.Config{Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: t.TempDir()}}
 	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
 
-	link, _, err := hu.srv.users.Bootstrap(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada := hu.browser()
-	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada := hu.signedUp("Ada", "ada@example.com")
 	ada.expect(ada.do(http.MethodPost, scriptsPath, map[string]any{
 		"name":   "URL override",
 		"scope":  ScopeGlobal,
@@ -617,22 +588,14 @@ func TestMCPEnhancements(t *testing.T) {
 
 func TestMCPScriptsCRUDAndAutomation(t *testing.T) {
 	hu := newHarnessWith(t, 2, func(c *Config) {
-		c.PublicURL = usersOrigin
-		c.Auth.Mode = auth.ModeUsers
-		c.Auth.Users.AllowedDomains = []string{"example.com"}
+		usersAuth(c)
 		c.MCP.Enabled = true
 		c.MCP.AllowEval = true
 		c.MCP.AllowFrida = true
 		c.Scripts.Enabled = true
 		c.Scripts.Storage = storage.Config{Type: "filesystem", Filesystem: storage.FilesystemConfig{Dir: t.TempDir()}}
 	}, func(fc *fake.Config) { fc.StepDelay = time.Millisecond })
-	link, _, err := hu.srv.users.Bootstrap(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada := hu.browser()
-	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada := hu.signedUp("Ada", "ada@example.com")
 	mcpTok := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{
 		"name": "e2e", "scopes": []string{"mcp"}, "expiresInDays": 30,
 	})).Secret

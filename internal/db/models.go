@@ -28,22 +28,6 @@ type DnsPreset struct {
 	UpdatedAt time.Time
 }
 
-type Invite struct {
-	ID        string
-	TokenHash []byte
-	Kind      string
-	Role      string
-	UserID    *string
-	Domains   string
-	Note      string
-	SingleUse bool
-	ExpiresAt *time.Time
-	Uses      int64
-	CreatedBy string
-	CreatedAt time.Time
-	Token     *string
-}
-
 type NetworkBackend struct {
 	Owner     string
 	Package   string
@@ -56,15 +40,6 @@ type NetworkRoute struct {
 	Location   string
 	Route      string
 	MeasuredAt time.Time
-}
-
-type Passkey struct {
-	ID         []byte
-	UserID     string
-	Name       string
-	Credential []byte
-	CreatedAt  time.Time
-	LastUsedAt *time.Time
 }
 
 type SessionEvent struct {
@@ -95,4 +70,13 @@ type User struct {
 	ReferencesQuota *int64
 	MediaQuota      *int64
 	Kind            string
+}
+
+type UserIdentity struct {
+	Provider   string
+	Subject    string
+	UserID     string
+	Label      string
+	CreatedAt  time.Time
+	LastUsedAt time.Time
 }

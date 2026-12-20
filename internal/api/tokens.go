@@ -29,7 +29,7 @@ func (s *Server) tokenIdentity(ctx context.Context, token string) (auth.Identity
 	if err != nil || s.users == nil {
 		return id, err
 	}
-	return s.users.Lookup(ctx, id.User)
+	return s.users.LookupUnattended(ctx, id.User)
 }
 
 // tokenScopes keeps access tokens to what their scopes allow. Account

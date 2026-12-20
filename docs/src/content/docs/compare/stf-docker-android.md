@@ -17,18 +17,18 @@ physical USB phones.
 
 ## Side-by-side comparison
 
-| Capability                       | Holtdroid                                       | DeviceFarmer STF     | ws-scrcpy                     | docker-android             |
-| -------------------------------- | ----------------------------------------------- | -------------------- | ----------------------------- | -------------------------- |
-| **On-demand virtual Android**    | Yes (redroid, Android 11–16, x86_64 & arm64)    | No (USB phones only) | No (connects to existing ADB) | Yes (KVM emulator + noVNC) |
-| **Real USB phones**              | Yes (`provider-physical`)                       | Yes                  | Yes                           | No                         |
-| **Kubernetes-native scheduling** | Yes (Helm chart, Pod-per-session, NRI)          | Manual host setup    | No                            | Manual container setup     |
-| **Browser screen protocol**      | scrcpy (H.264/H.265/AV1 over WebCodecs) + audio | minicap / JPEG       | scrcpy over WebSocket         | noVNC                      |
-| **WebView Chrome DevTools**      | Built in, same-origin, **APK untouched**        | No                   | No                            | No                         |
-| **HTTPS MITM proxy & rules**     | Built in (TLS decrypt, mock, block, rewrite)    | No                   | No                            | No                         |
-| **Native UI Inspector & Frida**  | Built in                                        | No                   | No                            | No                         |
-| **Per-session VPN & throttling** | Built in (sing-box + tc presets)                | No                   | No                            | No                         |
-| **APK sources & team auth**      | Slack, S3, GitHub, uploads; OIDC / Passkeys     | Basic upload + auth  | None                          | Manual `adb install`       |
-| **Recordings, Appium & MCP**     | Synced replays, `/wd/hub`, `/api/v1/mcp`        | No                   | No                            | Appium optional            |
+| Capability                       | Holtdroid                                         | DeviceFarmer STF     | ws-scrcpy                     | docker-android             |
+| -------------------------------- | ------------------------------------------------- | -------------------- | ----------------------------- | -------------------------- |
+| **On-demand virtual Android**    | Yes (redroid, Android 11–16, x86_64 & arm64)      | No (USB phones only) | No (connects to existing ADB) | Yes (KVM emulator + noVNC) |
+| **Real USB phones**              | Yes (`provider-physical`)                         | Yes                  | Yes                           | No                         |
+| **Kubernetes-native scheduling** | Yes (Helm chart, Pod-per-session, NRI)            | Manual host setup    | No                            | Manual container setup     |
+| **Browser screen protocol**      | scrcpy (H.264/H.265/AV1 over WebCodecs) + audio   | minicap / JPEG       | scrcpy over WebSocket         | noVNC                      |
+| **WebView Chrome DevTools**      | Built in, same-origin, **APK untouched**          | No                   | No                            | No                         |
+| **HTTPS MITM proxy & rules**     | Built in (TLS decrypt, mock, block, rewrite)      | No                   | No                            | No                         |
+| **Native UI Inspector & Frida**  | Built in                                          | No                   | No                            | No                         |
+| **Per-session VPN & throttling** | Built in (sing-box + tc presets)                  | No                   | No                            | No                         |
+| **APK sources & team auth**      | Slack, S3, GitHub, uploads; OIDC / GitLab sign-in | Basic upload + auth  | None                          | Manual `adb install`       |
+| **Recordings, Appium & MCP**     | Synced replays, `/wd/hub`, `/api/v1/mcp`          | No                   | No                            | Appium optional            |
 
 ## Why Holtdroid uses redroid instead of KVM emulators
 

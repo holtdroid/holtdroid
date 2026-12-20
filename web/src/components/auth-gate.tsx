@@ -1,7 +1,7 @@
-import { FingerprintIcon, HourglassIcon, KeyRoundIcon, LogInIcon, LogOutIcon } from "lucide-react"
+import { HourglassIcon, KeyRoundIcon, LogOutIcon } from "lucide-react"
 import { type FormEvent, type ReactNode, useState } from "react"
-import { useAuth, useLogin, useLogout } from "@/api/queries"
-import { passkeyError, usePasskeySignIn } from "@/api/users"
+import { type Provider, useAuth, useLogin, useLogout } from "@/api/queries"
+import { ProviderIcon } from "@/components/provider-icon"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,10 +31,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
         </Alert>
       ) : auth.data?.mode === "password" ? (
         <PasswordForm />
-      ) : auth.data?.mode === "users" ? (
-        <PasskeySignIn loginUrl={auth.data.loginUrl} />
-      ) : auth.data?.mode === "oidc" && auth.data.loginUrl ? (
-        <SSOButton loginUrl={auth.data.loginUrl} label="Sign in" />
+      ) : auth.data && auth.data.providers.length > 0 ? (
+        <div className="grid gap-3">
+          {auth.data.providers.map((p) => (
+            <ProviderButton key={p.id} provider={p} />
+          ))}
+          {auth.data.mode === "users" && (
+            <p className="text-muted-foreground text-xs">
+              Only members of this server&apos;s organization can sign in.
+            </p>
+          )}
+        </div>
       ) : (
         <Alert>
           <AlertDescription>
@@ -65,31 +72,14 @@ export function AuthCard({ children }: { children: ReactNode }) {
   )
 }
 
-function SSOButton({ loginUrl, label, variant }: { loginUrl: string; label: string; variant?: "outline" }) {
+function ProviderButton({ provider: p }: { provider: Provider }) {
   return (
-    <Button asChild size="lg" variant={variant}>
-      <a href={`${loginUrl}?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`}>
-        <LogInIcon />
-        {label}
+    <Button asChild size="lg" variant="outline">
+      <a href={`${p.loginUrl}?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`}>
+        <ProviderIcon type={p.type} />
+        Sign in with {p.name}
       </a>
     </Button>
-  )
-}
-
-function PasskeySignIn({ loginUrl }: { loginUrl?: string }) {
-  const signIn = usePasskeySignIn()
-  return (
-    <div className="grid gap-3">
-      <Button size="lg" onClick={() => signIn.mutate()} disabled={signIn.isPending}>
-        {signIn.isPending ? <Spinner /> : <FingerprintIcon />}
-        Sign in with a passkey
-      </Button>
-      {signIn.isError && <p className="text-danger text-sm">{passkeyError(signIn.error)}</p>}
-      {loginUrl && <SSOButton loginUrl={loginUrl} label="Sign in with SSO" variant="outline" />}
-      <p className="text-muted-foreground text-xs">
-        No account yet? Ask an admin for an invite link. Lost your passkey? An admin can send you a recovery link.
-      </p>
-    </div>
   )
 }
 

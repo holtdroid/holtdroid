@@ -22,11 +22,8 @@ SELECT * FROM users WHERE id = ?;
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE email = ?;
 
--- name: GetUserByHandle :one
-SELECT * FROM users WHERE handle = ?;
-
 -- name: ListUsers :many
-SELECT users.*, (SELECT COUNT(*) FROM passkeys WHERE passkeys.user_id = users.id) AS passkeys
+SELECT users.*, (SELECT COUNT(*) FROM user_identities WHERE user_identities.user_id = users.id) AS identities
 FROM users
 ORDER BY role = '' DESC, created_at;
 
@@ -47,49 +44,27 @@ DELETE FROM users WHERE id = ?;
 -- name: CountAdmins :one
 SELECT COUNT(*) FROM users WHERE role = 'admin' AND kind = 'person';
 
--- name: AddPasskey :exec
-INSERT INTO passkeys (id, user_id, name, credential, created_at)
-VALUES (?, ?, ?, ?, ?);
+-- name: SetUserRole :exec
+UPDATE users SET role = ? WHERE id = ?;
 
--- name: GetPasskey :one
-SELECT * FROM passkeys WHERE id = ?;
+-- name: GetIdentity :one
+SELECT * FROM user_identities WHERE provider = ? AND subject = ?;
 
--- name: ListPasskeys :many
-SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at;
+-- name: ListIdentities :many
+SELECT * FROM user_identities WHERE user_id = ? ORDER BY created_at, provider;
 
--- name: UsePasskey :exec
-UPDATE passkeys SET credential = ?, last_used_at = ? WHERE id = ?;
+-- name: CountIdentities :one
+SELECT COUNT(*) FROM user_identities WHERE user_id = ?;
 
--- name: RenamePasskey :execrows
-UPDATE passkeys SET name = ? WHERE id = ? AND user_id = ?;
+-- name: AddIdentity :exec
+INSERT INTO user_identities (provider, subject, user_id, label, created_at, last_used_at)
+VALUES (?, ?, ?, ?, ?, ?);
 
--- name: DeletePasskey :execrows
-DELETE FROM passkeys WHERE id = ? AND user_id = ?;
+-- name: UseIdentity :exec
+UPDATE user_identities SET label = ?, last_used_at = ? WHERE provider = ? AND subject = ?;
 
--- name: CountPasskeys :one
-SELECT COUNT(*) FROM passkeys WHERE user_id = ?;
-
--- name: CreateInvite :exec
-INSERT INTO invites (id, token_hash, token, kind, role, user_id, domains, note, single_use, expires_at, created_by, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-
--- name: GetInviteByHash :one
-SELECT * FROM invites WHERE token_hash = ?;
-
--- name: ListInvites :many
-SELECT * FROM invites WHERE kind = 'invite' ORDER BY created_at DESC;
-
--- name: UseInvite :exec
-UPDATE invites SET uses = uses + 1 WHERE id = ?;
-
--- name: DeleteInvite :execrows
-DELETE FROM invites WHERE id = ? AND kind = 'invite';
-
--- name: DeleteBootstrapInvites :exec
-DELETE FROM invites WHERE kind = 'bootstrap';
-
--- name: DeleteRecoveryLinks :exec
-DELETE FROM invites WHERE kind = 'recovery' AND user_id = ?;
+-- name: DeleteIdentity :execrows
+DELETE FROM user_identities WHERE user_id = ? AND provider = ?;
 
 -- name: ListDNSPresets :many
 SELECT * FROM dns_presets

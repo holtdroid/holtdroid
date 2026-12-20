@@ -18,7 +18,6 @@ import { AuditPage, validateAuditSearch } from "@/pages/audit"
 import { ComputersPage } from "@/pages/computers"
 import { HomePage } from "@/pages/home"
 import { InventoryPage } from "@/pages/inventory"
-import { InvitePage } from "@/pages/invite"
 import { LaunchPage, validateLaunchSearch } from "@/pages/launch"
 import { MCPPage } from "@/pages/mcp"
 import { OpenRecordingPage } from "@/pages/open-recording"
@@ -70,15 +69,6 @@ const sharedRoute = createRoute({
 })
 
 const openRoute = createRoute({ getParentRoute: () => rootRoute, path: "/open", component: OpenRecordingPage })
-
-const inviteRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/invite/$token",
-  component: function Invite() {
-    const { token } = inviteRoute.useParams()
-    return <InvitePage key={token} token={token} />
-  },
-})
 
 const watchRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -242,7 +232,6 @@ const router = createRouter({
     ]),
     sharedRoute,
     openRoute,
-    inviteRoute,
     watchRoute,
   ]),
 })

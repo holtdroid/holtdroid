@@ -168,18 +168,16 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 	}
 	if cfg.Auth.Mode == auth.ModeUsers {
 		if cfg.Database.Type != "sqlite" {
-			s.log.Warn("auth.mode is users but the database is in memory: users and passkeys are lost on every restart")
+			s.log.Warn("auth.mode is users but the database is in memory: users are lost on every restart")
 		}
-		if s.users, err = users.New(s.db, cfg.Auth.Users, cfg.PublicURL, s.now); err != nil {
+		if s.users, err = users.New(s.db, cfg.Auth.Users, s.now); err != nil {
 			return nil, err
 		}
 		s.auth.Directory = s.users
-		link, first, err := s.users.Bootstrap(ctx)
-		if err != nil {
+		if n, err := s.db.CountAdmins(ctx); err != nil {
 			return nil, err
-		}
-		if first {
-			s.log.Warn("no admin yet: open this single-use link within 24 hours to register the first admin", "link", link)
+		} else if n == 0 && len(cfg.Auth.Users.Admins) == 0 {
+			s.log.Warn("no admin yet: list your email in auth.users.admins and sign in to become one")
 		}
 	}
 	if cfg.AppData.Enabled {
@@ -244,6 +242,12 @@ func New(ctx context.Context, cfg Config, opts ...Option) (*Server, error) {
 		s.auth.Bearer = s.tokenIdentity
 	}
 	s.auth.OnSignIn = s.signedIn
+	s.auth.OnSignUp = func(ctx context.Context, provider string, id auth.Identity) {
+		s.emit(ctx, audit.Event{Action: audit.UserSignUp, Actor: id.User, Details: map[string]string{"email": id.Email, "provider": provider}})
+	}
+	s.auth.OnLink = func(ctx context.Context, provider, user string, err error) {
+		s.emitResult(ctx, audit.Event{Action: audit.IdentityConnect, Actor: user, Details: map[string]string{"user": user, "provider": provider}}, err)
+	}
 	s.activity = newActivity(s.now)
 	s.cache = NewCache(s.store, int64(cfg.Cache.MaxSize), s.openArtifact, s.openIcon)
 	if cfg.Cache.Metadata.Type != "" {

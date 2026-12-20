@@ -205,15 +205,11 @@ function PaletteBody({ mode, close }: { mode: PaletteMode; close: () => void }) 
             </CommandItem>
           ))}
           {auth.data?.mode === "users" && (
-            <CommandItem
-              value="page Account and passkeys"
-              className={item}
-              onSelect={run(() => void navigate({ to: "/account" }))}
-            >
+            <CommandItem value="page Account" className={item} onSelect={run(() => void navigate({ to: "/account" }))}>
               <Icon>
                 <UserCogIcon />
               </Icon>
-              <span className="flex-1">Account and passkeys</span>
+              <span className="flex-1">Account</span>
             </CommandItem>
           )}
         </CommandGroup>

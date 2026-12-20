@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +24,9 @@ type fakeIdP struct {
 	*httptest.Server
 	key    *rsa.PrivateKey
 	nonce  string
+	team   string
 	groups []string
+	claims jwt.MapClaims
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {
@@ -50,7 +54,8 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	})
 	mux.HandleFunc("/authorize", func(w http.ResponseWriter, r *http.Request) {
 		idp.nonce = r.URL.Query().Get("nonce")
-		if r.URL.Query().Get("code_challenge_method") != "S256" {
+		idp.team = r.URL.Query().Get("team")
+		if idp.team == "" && r.URL.Query().Get("code_challenge_method") != "S256" {
 			http.Error(w, "pkce required", http.StatusBadRequest)
 			return
 		}
@@ -58,17 +63,22 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 		http.Redirect(w, r, redirect, http.StatusFound)
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
-		user, pass, ok := r.BasicAuth()
+		user, pass, _ := r.BasicAuth()
 		_ = r.ParseForm()
-		if !ok || user != "holtdroid" || pass != "s3cret" || r.Form.Get("code") != "abc" || r.Form.Get("code_verifier") == "" {
+		if idp.team != "" {
+			user, pass = r.Form.Get("client_id"), r.Form.Get("client_secret")
+		}
+		if user != "holtdroid" || pass != "s3cret" || r.Form.Get("code") != "abc" || (idp.team == "" && r.Form.Get("code_verifier") == "") {
 			http.Error(w, "bad client", http.StatusUnauthorized)
 			return
 		}
-		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		claims := jwt.MapClaims{
 			"iss": idp.URL, "aud": "holtdroid", "sub": "u-1", "nonce": idp.nonce,
 			"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 			"preferred_username": "otter",
-		})
+		}
+		maps.Copy(claims, idp.claims)
+		tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 		tok.Header["kid"] = "k1"
 		raw, _ := tok.SignedString(key)
 		w.Header().Set("Content-Type", "application/json")
@@ -105,17 +115,17 @@ func oidcAuth(t *testing.T, idp *fakeIdP) (*Authenticator, *httptest.Server) {
 	return a, app
 }
 
-func signIn(t *testing.T, app *httptest.Server, redirect string) (*http.Response, []*http.Cookie) {
+func signIn(t *testing.T, app *httptest.Server, login, redirect string) (*http.Response, []*http.Cookie) {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	appHost := mustHost(app.URL)
 	client := &http.Client{Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-		if req.URL.Host == appHost && req.URL.Path != OIDCCallbackPath {
+		if req.URL.Host == appHost && !strings.HasSuffix(req.URL.Path, "/callback") {
 			return http.ErrUseLastResponse
 		}
 		return nil
 	}}
-	resp, err := client.Get(app.URL + OIDCLoginPath + "?redirect=" + url.QueryEscape(redirect))
+	resp, err := client.Get(app.URL + login + "?redirect=" + url.QueryEscape(redirect))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +138,7 @@ func TestOIDCFlow(t *testing.T) {
 	idp := newFakeIdP(t)
 	a, app := oidcAuth(t, idp)
 
-	resp, cookies := signIn(t, app, "/session/fake/1")
+	resp, cookies := signIn(t, app, OIDCLoginPath, "/session/fake/1")
 	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/session/fake/1" {
 		t.Fatalf("callback: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
@@ -156,7 +166,7 @@ func TestOIDCRejectsOutsiders(t *testing.T) {
 	idp := newFakeIdP(t)
 	idp.groups = []string{"guests"}
 	_, app := oidcAuth(t, idp)
-	resp, _ := signIn(t, app, "/")
+	resp, _ := signIn(t, app, OIDCLoginPath, "/")
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
@@ -178,4 +188,132 @@ func TestOIDCStateMismatch(t *testing.T) {
 func mustHost(raw string) string {
 	u, _ := url.Parse(raw)
 	return u.Host
+}
+
+type fakeDirectory struct {
+	got    *External
+	linked string
+}
+
+func (*fakeDirectory) Lookup(_ context.Context, user string) (Identity, error) {
+	return Identity{User: user}, nil
+}
+
+func (d *fakeDirectory) SignIn(_ context.Context, ext External) (Identity, bool, error) {
+	d.got = &ext
+	return Identity{User: "u1"}, true, nil
+}
+
+func (d *fakeDirectory) Link(_ context.Context, user string, ext External) error {
+	d.got, d.linked = &ext, user
+	return nil
+}
+
+func TestProviderMembership(t *testing.T) {
+	slackClaims := func(team string, verified bool) jwt.MapClaims {
+		return jwt.MapClaims{slackTeamClaim: team, "email_verified": verified}
+	}
+	for _, tc := range []struct {
+		name      string
+		provider  ProviderConfig
+		claims    jwt.MapClaims
+		groups    []string
+		status    int
+		wantEmail string
+	}{
+		{name: "slack member", provider: ProviderConfig{Type: ProviderSlack, Team: "T1"}, claims: slackClaims("T1", true), status: http.StatusFound, wantEmail: "otter@example.com"},
+		{name: "slack unverified email", provider: ProviderConfig{Type: ProviderSlack, Team: "T1"}, claims: slackClaims("T1", false), status: http.StatusFound},
+		{name: "other slack workspace", provider: ProviderConfig{Type: ProviderSlack, Team: "T1"}, claims: slackClaims("T2", true), status: http.StatusForbidden},
+		{name: "slack without a team", provider: ProviderConfig{Type: ProviderSlack, Team: "T1"}, status: http.StatusForbidden},
+		{name: "gitlab member", provider: ProviderConfig{Type: ProviderGitLab, Groups: []string{"acme"}}, groups: []string{"acme"}, status: http.StatusFound},
+		{name: "gitlab outsider", provider: ProviderConfig{Type: ProviderGitLab, Groups: []string{"acme"}}, groups: []string{"acme-fans", "other/acme"}, status: http.StatusForbidden},
+		{name: "gitlab subgroup is not the group", provider: ProviderConfig{Type: ProviderGitLab, Groups: []string{"acme"}}, groups: []string{"acme/qa"}, status: http.StatusForbidden},
+		{name: "gitlab subgroups allowed", provider: ProviderConfig{Type: ProviderGitLab, Groups: []string{"acme/*"}}, groups: []string{"acme/qa"}, status: http.StatusFound},
+		{name: "gitlab without groups", provider: ProviderConfig{Type: ProviderGitLab, Groups: []string{"acme"}}, groups: []string{}, status: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			idp := newFakeIdP(t)
+			idp.claims, idp.groups = tc.claims, tc.groups
+			a, app, dir := usersAuth(t, idp, tc.provider)
+			resp, _ := signIn(t, app, a.Providers()[0].LoginURL, "/")
+			if resp.StatusCode != tc.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+			}
+			if tc.status != http.StatusFound {
+				if dir.got != nil {
+					t.Fatalf("an outsider reached the directory: %+v", dir.got)
+				}
+				return
+			}
+			if dir.got == nil || dir.got.Subject != "u-1" || dir.got.Provider != "org" || dir.got.Email != tc.wantEmail {
+				t.Fatalf("external = %+v", dir.got)
+			}
+		})
+	}
+}
+
+func TestLinkNeedsASession(t *testing.T) {
+	idp := newFakeIdP(t)
+	idp.groups = []string{"acme"}
+	a, app, dir := usersAuth(t, idp, ProviderConfig{Type: ProviderGitLab, Groups: []string{"acme"}})
+	login := app.URL + a.Providers()[0].LoginURL + "?link=1"
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp, err := client.Get(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || dir.got != nil {
+		t.Fatalf("without a session: %d %+v", resp.StatusCode, dir.got)
+	}
+	session, err := a.SessionCookie(Identity{User: "ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := url.Parse(app.URL)
+	jar.SetCookies(root, []*http.Cookie{session})
+	if resp, err = client.Get(login); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if dir.linked != "ann" {
+		t.Fatalf("linked to %q", dir.linked)
+	}
+}
+
+func TestUsersModeRefusesOpenProviders(t *testing.T) {
+	for _, p := range [][]ProviderConfig{
+		nil,
+		{{ID: "slack", Type: ProviderSlack, ClientID: "x"}},
+		{{ID: "gitlab", Type: ProviderGitLab, ClientID: "x"}},
+		{{ID: "login", Type: ProviderOIDC, Issuer: "https://idp.test", ClientID: "x"}},
+		{{ID: "a", Type: ProviderOIDC, Issuer: "https://idp.test", ClientID: "x"}, {ID: "a", Type: ProviderOIDC, Issuer: "https://idp.test", ClientID: "x"}},
+	} {
+		cfg := DefaultConfig()
+		cfg.Mode = ModeUsers
+		cfg.Users.Providers = p
+		if _, err := New(context.Background(), cfg, secrets.NewRegistry(), "https://app.test"); err == nil {
+			t.Errorf("accepted %+v", p)
+		}
+	}
+}
+
+func usersAuth(t *testing.T, idp *fakeIdP, p ProviderConfig) (*Authenticator, *httptest.Server, *fakeDirectory) {
+	t.Helper()
+	t.Setenv("TEST_CLIENT_SECRET", "s3cret")
+	p.ID, p.Issuer, p.ClientID, p.ClientSecret = "org", idp.URL, "holtdroid", "env:TEST_CLIENT_SECRET"
+	cfg := DefaultConfig()
+	cfg.Mode = ModeUsers
+	cfg.Users.Providers = []ProviderConfig{p}
+	app := httptest.NewServer(nil)
+	t.Cleanup(app.Close)
+	a, err := New(context.Background(), cfg, secrets.NewRegistry(), app.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := &fakeDirectory{}
+	a.Directory = dir
+	app.Config.Handler = a.OIDCHandler()
+	return a, app, dir
 }

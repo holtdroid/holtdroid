@@ -59,7 +59,20 @@ var Scopes = []string{ScopeAPI, ScopeWebDriver, ScopeMCP}
 // in the api's database rather than in the session cookie.
 type Directory interface {
 	Lookup(ctx context.Context, user string) (Identity, error)
-	SignInOIDC(ctx context.Context, id Identity, admin bool) (Identity, error)
+	SignIn(ctx context.Context, ext External) (id Identity, created bool, err error)
+	Link(ctx context.Context, user string, ext External) error
+}
+
+// External is an account an identity provider vouched for.
+type External struct {
+	Provider string
+	Subject  string
+	Label    string
+	Name     string
+	// Email is empty unless the provider verified it.
+	Email       string
+	Admin       bool
+	CheckDomain bool
 }
 
 type HeaderConfig struct {
@@ -94,11 +107,29 @@ type Config struct {
 	Users         UsersConfig
 }
 
+// ProviderConfig is an identity provider of the users mode. Slack and GitLab
+// let in only members of the configured workspace or groups.
+type ProviderConfig struct {
+	ID           string
+	Name         string
+	Type         string
+	Issuer       string
+	ClientID     string
+	ClientSecret secrets.Ref
+	// Team is the Slack workspace id, T….
+	Team string
+	// Groups are GitLab group paths; "group/*" takes members of its subgroups.
+	Groups []string
+}
+
 // UsersConfig configures the users mode: a user directory in the api's
-// database with passkeys and invite links.
+// database whose people sign in through identity providers.
 type UsersConfig struct {
+	Providers      []ProviderConfig
+	Admins         []string
 	AllowedDomains []string
 	OIDCRole       string
+	SignInEvery    time.Duration
 	Limits         map[string]Limits
 }
 
@@ -143,11 +174,13 @@ type Authenticator struct {
 	keySet   bool
 	password string
 	secure   bool
-	oidc     *oidcClient
+	oidc     []*oidcClient
 	now      func() time.Time
 	log      *slog.Logger
 
 	OnSignIn  func(ctx context.Context, method string, id Identity, err error)
+	OnSignUp  func(ctx context.Context, provider string, id Identity)
+	OnLink    func(ctx context.Context, provider, user string, err error)
 	Directory Directory
 	// Bearer resolves a token from Authorization: Bearer, or an access token
 	// sent as the password of HTTP Basic, for clients that don't hold a
@@ -243,14 +276,11 @@ func New(ctx context.Context, cfg Config, reg *secrets.Registry, publicURL strin
 		}
 		a.password = pw
 	case ModeOIDC, ModeUsers:
-		if cfg.Mode == ModeUsers && cfg.OIDC.Issuer == "" {
-			break
-		}
-		client, err := newOIDCClient(ctx, cfg.OIDC, reg, publicURL)
+		clients, err := newOIDCClients(ctx, cfg, reg, publicURL)
 		if err != nil {
 			return nil, err
 		}
-		a.oidc = client
+		a.oidc = clients
 	}
 	a.initShareKey()
 	return a, nil
@@ -353,8 +383,21 @@ func (a *Authenticator) cookieBased() bool {
 	return a.cfg.Mode == ModeAnonymous || a.cfg.Mode == ModePassword || a.cfg.Mode == ModeOIDC || a.cfg.Mode == ModeUsers
 }
 
-// OIDCEnabled reports whether a "sign in with SSO" redirect is available.
-func (a *Authenticator) OIDCEnabled() bool { return a.oidc != nil }
+// Provider is an identity provider people can sign in with.
+type Provider struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type" enum:"oidc,slack,gitlab"`
+	LoginURL string `json:"loginUrl" doc:"where to send the browser to sign in; add redirect, or link=1 to connect the account to the signed-in user"`
+}
+
+func (a *Authenticator) Providers() []Provider {
+	out := make([]Provider, 0, len(a.oidc))
+	for _, c := range a.oidc {
+		out = append(out, Provider{ID: c.id, Name: c.name, Type: c.kind, LoginURL: c.loginPath()})
+	}
+	return out
+}
 
 type sessionClaims struct {
 	jwt.RegisteredClaims
@@ -520,7 +563,8 @@ func (a *Authenticator) Login(password string) (Identity, error) {
 
 // Middleware rejects unauthenticated requests. In the anonymous mode it signs
 // newcomers in with a random name instead, and it refreshes cookie sessions
-// past half their lifetime.
+// past half their lifetime, except in the users mode, where the provider has
+// to vouch for people again once a session ends.
 func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var (
@@ -554,7 +598,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if !viaBearer && a.cookieBased() && a.now().Sub(issued) > a.cfg.SessionTTL/2 {
+		if !viaBearer && a.cookieBased() && a.cfg.Mode != ModeUsers && a.now().Sub(issued) > a.cfg.SessionTTL/2 {
 			if c, err := a.SessionCookie(id); err == nil {
 				http.SetCookie(w, c)
 			}

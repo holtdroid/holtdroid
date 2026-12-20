@@ -3,7 +3,6 @@ package users
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -19,33 +18,39 @@ func newService(t *testing.T, cfg auth.UsersConfig) *Service {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	s, err := New(d, cfg, "https://holtdroid.test", func() time.Time { return now })
+	s, err := New(d, cfg, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-func TestSignInOIDC(t *testing.T) {
+func TestSignIn(t *testing.T) {
 	ctx := context.Background()
-	s := newService(t, auth.UsersConfig{AllowedDomains: []string{"Example.com"}})
+	s := newService(t, auth.UsersConfig{AllowedDomains: []string{"Example.com"}, Admins: []string{"Root@example.com"}})
 
+	var ann string
 	for _, tc := range []struct {
 		name        string
-		id          auth.Identity
-		admin       bool
+		ext         auth.External
 		wantErr     error
+		wantNew     bool
 		wantPending bool
 		wantAdmin   bool
+		wantAnn     bool
 	}{
-		{name: "no email", id: auth.Identity{User: "x"}, wantErr: auth.ErrForbidden},
-		{name: "other domain", id: auth.Identity{User: "x", Email: "x@evil.test"}, wantErr: auth.ErrForbidden},
-		{name: "new user waits", id: auth.Identity{User: "ann", Email: "ann@example.com"}, wantPending: true},
-		{name: "same email, same user", id: auth.Identity{User: "ann2", Email: "ANN@example.com"}, admin: true, wantPending: true},
-		{name: "admin group", id: auth.Identity{User: "root", Name: "Root", Email: "root@example.com"}, admin: true, wantAdmin: true},
+		{name: "no email", ext: auth.External{Provider: "oidc", Subject: "x", CheckDomain: true}, wantErr: auth.ErrForbidden},
+		{name: "other domain", ext: auth.External{Provider: "oidc", Subject: "x", Email: "x@evil.test", CheckDomain: true}, wantErr: auth.ErrForbidden},
+		{name: "new user waits", ext: auth.External{Provider: "slack", Subject: "U1", Email: "ann@example.com"}, wantNew: true, wantPending: true, wantAnn: true},
+		{name: "same account after an email change", ext: auth.External{Provider: "slack", Subject: "U1", Email: "ann@new.test"}, wantPending: true, wantAnn: true},
+		{name: "verified email joins", ext: auth.External{Provider: "gitlab", Subject: "7", Email: "ANN@example.com"}, wantPending: true, wantAnn: true},
+		{name: "second account of a provider", ext: auth.External{Provider: "slack", Subject: "U2", Email: "ann@example.com"}, wantErr: ErrProviderUsed},
+		{name: "no email signs up apart", ext: auth.External{Provider: "gitlab", Subject: "8", Label: "bob"}, wantNew: true, wantPending: true},
+		{name: "listed admin", ext: auth.External{Provider: "slack", Subject: "U3", Email: "root@example.com"}, wantNew: true, wantAdmin: true},
+		{name: "admin group", ext: auth.External{Provider: "gitlab", Subject: "9", Label: "boss", Admin: true}, wantNew: true, wantAdmin: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			id, err := s.SignInOIDC(ctx, tc.id, tc.admin)
+			id, created, err := s.SignIn(ctx, tc.ext)
 			if tc.wantErr != nil {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -55,70 +60,83 @@ func TestSignInOIDC(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if id.Pending != tc.wantPending || id.Admin != tc.wantAdmin || id.User == tc.id.User {
-				t.Fatalf("identity = %+v", id)
+			if tc.wantAnn && ann == "" {
+				ann = id.User
+			}
+			if created != tc.wantNew || id.Pending != tc.wantPending || id.Admin != tc.wantAdmin || (id.User == ann) != tc.wantAnn {
+				t.Fatalf("identity = %+v, created %v", id, created)
 			}
 		})
 	}
 	list, err := s.List(ctx)
-	if err != nil || len(list) != 2 {
+	if err != nil || len(list) != 4 {
 		t.Fatalf("users = %+v, %v", list, err)
 	}
 }
 
-func TestInviteRules(t *testing.T) {
+func TestLink(t *testing.T) {
 	ctx := context.Background()
-	s := newService(t, auth.UsersConfig{AllowedDomains: []string{"example.com"}})
-	for _, tc := range []struct {
-		name    string
-		in      NewInvite
-		wantErr bool
-	}{
-		{name: "pending role", in: NewInvite{Role: RolePending, TTL: time.Hour, SingleUse: true}},
-		{name: "domain inside allowed", in: NewInvite{Role: RoleUser, Domains: []string{"@Example.com"}}},
-		{name: "domain outside allowed", in: NewInvite{Role: RoleUser, Domains: []string{"other.org"}}, wantErr: true},
-		{name: "not a domain", in: NewInvite{Role: RoleUser, Domains: []string{"nodot"}}, wantErr: true},
-		{name: "unknown role", in: NewInvite{Role: "owner"}, wantErr: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			inv, link, err := s.CreateInvite(ctx, tc.in)
-			if tc.wantErr {
-				if !errors.Is(err, ErrInvalid) {
-					t.Fatalf("err = %v", err)
-				}
-				return
-			}
-			if err != nil || link == "" || inv.Role != tc.in.Role {
-				t.Fatalf("invite = %+v %q %v", inv, link, err)
-			}
-		})
-	}
-	_, link, _ := s.CreateInvite(ctx, NewInvite{Role: RoleUser, TTL: time.Hour})
-	if list, err := s.Invites(ctx); err != nil || !slices.ContainsFunc(list, func(i Invite) bool { return i.Link == link }) {
-		t.Fatalf("listed link = %+v %v, want %q", list, err, link)
-	}
-	s.now = func() time.Time { return time.Date(2026, 1, 1, 13, 0, 0, 0, time.UTC) }
-	if _, err := s.InviteInfo(ctx, link[len("https://holtdroid.test/invite/"):]); !errors.Is(err, ErrExpired) {
-		t.Fatalf("expired invite: %v", err)
-	}
-}
-
-func TestRecoveryLinkFor(t *testing.T) {
-	ctx := context.Background()
-	s := newService(t, auth.UsersConfig{AllowedDomains: []string{"example.com"}})
-	if _, err := s.SignInOIDC(ctx, auth.Identity{User: "ann", Email: "ann@example.com"}, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.RecoveryLinkFor(ctx, "nobody@example.com", time.Hour, "cli"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown email: %v", err)
-	}
-	link, _, err := s.RecoveryLinkFor(ctx, " Ann@Example.com ", time.Hour, "cli")
+	s := newService(t, auth.UsersConfig{})
+	ann, _, err := s.SignIn(ctx, auth.External{Provider: "slack", Subject: "U1", Email: "ann@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := s.InviteInfo(ctx, link[len("https://holtdroid.test/invite/"):])
-	if err != nil || info.Kind != KindRecovery || info.Email != "ann@example.com" {
-		t.Fatalf("info = %+v, %v", info, err)
+	bob, _, err := s.SignIn(ctx, auth.External{Provider: "gitlab", Subject: "2", Label: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Unlink(ctx, ann.User, "slack"); !errors.Is(err, ErrLastIdentity) {
+		t.Fatalf("last identity: %v", err)
+	}
+	if err := s.Link(ctx, ann.User, auth.External{Provider: "gitlab", Subject: "2"}); !errors.Is(err, ErrLinked) {
+		t.Fatalf("taken account: %v", err)
+	}
+	if err := s.Link(ctx, ann.User, auth.External{Provider: "gitlab", Subject: "1", Label: "ann"}); err != nil {
+		t.Fatal(err)
+	}
+	if id, created, err := s.SignIn(ctx, auth.External{Provider: "gitlab", Subject: "1", Label: "ann"}); err != nil || created || id.User != ann.User {
+		t.Fatalf("linked sign-in = %+v %v %v", id, created, err)
+	}
+	if err := s.Unlink(ctx, ann.User, "slack"); err != nil {
+		t.Fatal(err)
+	}
+	if mine, err := s.Identities(ctx, ann.User); err != nil || len(mine) != 1 || mine[0].Label != "ann" {
+		t.Fatalf("identities = %+v %v", mine, err)
+	}
+	if err := s.Unlink(ctx, bob.User, "slack"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown provider: %v", err)
+	}
+}
+
+func TestUnattendedAccessPauses(t *testing.T) {
+	ctx := context.Background()
+	s := newService(t, auth.UsersConfig{OIDCRole: RoleUser, SignInEvery: 24 * time.Hour})
+	ext := auth.External{Provider: "slack", Subject: "U1", Email: "ann@example.com"}
+	ann, _, err := s.SignIn(ctx, ext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, secret, err := s.CreateToken(ctx, ann.User, "agent", []string{auth.ScopeMCP}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci, err := s.CreateTechnical(ctx, "CI", RoleUser, Overrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := s.now()
+	s.now = func() time.Time { return start.Add(25 * time.Hour) }
+	if _, err := s.Authenticate(ctx, secret); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("stale person: %v", err)
+	}
+	if _, err := s.LookupUnattended(ctx, ci.ID); err != nil {
+		t.Fatalf("technical account: %v", err)
+	}
+	if _, _, err := s.SignIn(ctx, ext); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(ctx, secret); err != nil {
+		t.Fatalf("after signing in again: %v", err)
 	}
 }
 
@@ -130,7 +148,7 @@ func TestCreateBot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Email != "claude@example.com" || u.Passkeys != 0 || u.Limits.MaxSessions == nil || *u.Limits.MaxSessions != 0 {
+	if u.Email != "claude@example.com" || u.Identities != 0 || u.Limits.MaxSessions == nil || *u.Limits.MaxSessions != 0 {
 		t.Fatalf("user = %+v", u)
 	}
 	if _, err := s.Create(ctx, "Again", "claude@example.com", RoleUser, Overrides{}); !errors.Is(err, ErrEmailTaken) {

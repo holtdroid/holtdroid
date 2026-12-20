@@ -7665,3 +7665,41 @@ an api replica, and a restart of that replica drops the tunnels open
 through it; the client reconnects. Anything that reaches the api's internal
 port can open tunnels into these sessions, as it already could into
 emulator Pods' tunnel ports.
+
+### #245 — People sign in through Slack, GitLab or OIDC; passkeys and invites are gone
+
+Supersedes the sign-in half of #103.
+
+**Context.** Invite links and passkeys proved only that someone once had a
+link: an email in an allowed domain was never verified, and nobody lost
+access when they left the organization. The teams that use the `users` mode
+already have Slack and GitLab.
+
+**Decision.**
+
+- `auth.users.providers` lists identity providers of type `slack`, `gitlab`
+  or `oidc`; `auth.oidc` still works as a provider with id `oidc`. `team`
+  (Slack) and `groups` (GitLab) are required, so a portal is never open to
+  every account of a public provider by omission. Membership is checked in
+  `internal/auth` from the signed ID token or userinfo, before the directory.
+- Each provider has its own callback path, and the state cookie names the
+  provider, so an answer of one can't be taken for another's.
+- `user_identities` maps a provider's subject to a user. A new account joins
+  a user with the same email only if the provider says it is verified;
+  otherwise a signed-in user connects it from the Account page. GitLab
+  shares only a public email, so it often needs the latter.
+- Slack gets no PKCE parameters: apps have to opt in to it there. The client
+  is confidential, and state and nonce are checked.
+- Sessions of the `users` mode are no longer extended while in use, so
+  `auth.sessionTTL` bounds how long someone keeps access after leaving.
+  `auth.users.signInEvery` pauses access tokens and connected computers the
+  same way, and a computer's refresh now looks the user up.
+- `auth.users.admins` replaces the first-admin link and `users recover`.
+- The migration drops `passkeys` and `invites` and keeps the users. The
+  unused `users.handle` column stays: SQLite can't drop a unique column
+  without rebuilding the table other tables reference.
+
+**Consequences.** The `users` mode needs a provider and refuses to start
+without one. Slack doesn't mark guests in its claims, so they get in.
+Removing someone at the provider takes effect at their next sign-in, not at
+once; an admin can delete them for that.

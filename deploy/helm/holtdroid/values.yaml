@@ -26,11 +26,11 @@ existingSecret: ""
 #       readOnly: true
 #       s3: { endpoint: https://s3.example.com, bucket: apks, prefix: archive, accessKey: env:S3_KEY, secretKey: env:S3_SECRET }
 config:
-  # anonymous | password | oidc | header | users | none. users: invite links
-  # and passkeys, accounts in the database (use database.type sqlite), e.g.
+  # anonymous | password | oidc | header | users | none. users: accounts
+  # in the database (use database.type sqlite), sign-in with Slack, GitLab or OIDC, e.g.
   #   mode: users
   #   sessionKey: env:SESSION_KEY
-  #   users: { allowedDomains: [example.com] }
+  #   users: { providers: [{ id: gitlab, type: gitlab, groups: [acme], clientID: "…", clientSecret: env:GITLAB_CLIENT_SECRET }] }
   auth:
     mode: anonymous
   uploads:

@@ -46,7 +46,7 @@ export function AccountMenu() {
             <DropdownMenuItem asChild>
               <Link to="/account">
                 <UserCogIcon />
-                Account and passkeys
+                Account
               </Link>
             </DropdownMenuItem>
           </>

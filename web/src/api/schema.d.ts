@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The caller's own account in the users mode: profile, limits and passkeys. */
+        /** @description The caller's own account in the users mode: profile, limits and connected accounts. */
         get: operations["getAccount"];
         put?: never;
         post?: never;
@@ -21,39 +21,7 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
-    "/api/v1/account/passkeys/begin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["beginAddPasskey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/passkeys/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["finishAddPasskey"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/passkeys/{id}": {
+    "/api/v1/account/identities/{provider}": {
         parameters: {
             query?: never;
             header?: never;
@@ -63,11 +31,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Remove one of the caller's passkeys; the last one stays. */
-        delete: operations["deletePasskey"];
+        /** @description Disconnect one of the caller's accounts at an identity provider; the last one stays. */
+        delete: operations["disconnectAccount"];
         options?: never;
         head?: never;
-        patch: operations["renamePasskey"];
+        patch?: never;
         trace?: never;
     };
     "/api/v1/account/tokens": {
@@ -240,39 +208,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/invites": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listInvites"];
-        put?: never;
-        /** @description An invite link: single-use or reusable, expiring or not, signing people up with a role (empty: waiting for approval). */
-        post: operations["createInvite"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/invites/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["deleteInvite"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/providers/{provider}/maintenance": {
         parameters: {
             query?: never;
@@ -334,7 +269,7 @@ export interface paths {
         /** @description Everyone in the users mode's directory, people waiting for approval first. Admins only. */
         get: operations["listUsers"];
         put?: never;
-        /** @description Add a person without a passkey and return a single-use link with which they register one, or a technical account (no email, admin or user) that works only through access tokens issued at `/api/v1/admin/users/{id}/tokens`. */
+        /** @description Add a person before their first sign-in, which finds them by the provider's verified email, or a technical account (no email, admin or user) that works only through access tokens issued at `/api/v1/admin/users/{id}/tokens`. */
         post: operations["createUser"];
         delete?: never;
         options?: never;
@@ -353,42 +288,8 @@ export interface paths {
         /** @description Replace a user's name, email, role (empty: waiting for approval) and own limits (null: role default). A technical account ignores the email and can't wait for approval. */
         put: operations["updateUser"];
         post?: never;
-        /** @description Delete a user, their passkeys and access tokens; they are signed out on their next request. Their devices keep running until reaped. */
+        /** @description Delete a user, their connected accounts and access tokens; they are signed out on their next request. Their devices keep running until reaped. */
         delete: operations["deleteUser"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{id}/passkeys/{passkey}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** @description Remove any passkey of a user, the last one included. */
-        delete: operations["deleteUserPasskey"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{id}/recovery": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description A single-use link that lets the user register a new passkey. Replaces earlier ones. 422 for a technical account. */
-        post: operations["createRecoveryLink"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -598,56 +499,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/invites/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description What an invite or recovery link is for, before registering a passkey with it. */
-        get: operations["getInvite"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/invites/{token}/begin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Start registering a passkey with an invite (name and email required) or a recovery link. */
-        post: operations["beginInviteRegistration"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/invites/{token}/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["finishInviteRegistration"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -675,39 +526,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["logout"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/passkey/begin": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Start signing in with a passkey (users mode). */
-        post: operations["beginPasskeySignIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/passkey/finish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["finishPasskeySignIn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1691,7 +1509,8 @@ export interface components {
             items: components["schemas"]["AccessToken"][];
         };
         Account: {
-            passkeys: components["schemas"]["Passkey"][];
+            /** @description accounts at identity providers that sign the user in */
+            connected: components["schemas"]["ConnectedAccount"][];
             user: components["schemas"]["UserView"];
         };
         AppDataChoice: {
@@ -1884,10 +1703,10 @@ export interface components {
         };
         AuthStatus: {
             identity?: components["schemas"]["Identity"];
-            /** @description Where to send the browser to sign in (oidc) */
-            loginUrl?: string;
             /** @enum {string} */
             mode: "anonymous" | "password" | "oidc" | "header" | "none" | "users";
+            /** @description identity providers to sign in with (oidc and users modes) */
+            providers: components["schemas"]["Provider"][];
         };
         Battery: {
             /** Format: double */
@@ -1908,10 +1727,6 @@ export interface components {
              * @description volts
              */
             voltage?: number;
-        };
-        BeginInviteRegistrationRequest: {
-            email?: string;
-            name?: string;
         };
         Camera: {
             /** @description the device has Holtdroid's camera (redroid images with the camera HAL) */
@@ -1968,10 +1783,6 @@ export interface components {
             maintenance?: components["schemas"]["Maintenance"];
             slots: components["schemas"]["Slot"][];
         };
-        CeremonyOutBody: {
-            /** @description PublicKeyCredentialRequestOptions or ...CreationOptions in their JSON form */
-            options: unknown;
-        };
         Computer: {
             /** @description local ports the computer forwards to each session's ADB */
             adb: components["schemas"]["ADBPort"][];
@@ -2005,6 +1816,16 @@ export interface components {
             code: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        ConnectedAccount: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description the account's name or email at the provider */
+            label: string;
+            /** Format: date-time */
+            lastUsedAt: string;
+            /** @description id from auth.users.providers, or oidc for auth.oidc */
+            provider: string;
         };
         Connection: {
             /** @description the server's IP address; none when the device asked a proxy for a name */
@@ -2057,26 +1878,6 @@ export interface components {
             Unparsed: string[];
             Value: string;
         };
-        CreateInviteRequest: {
-            domains?: string[];
-            note?: string;
-            /** @enum {string} */
-            role: "admin" | "user" | "";
-            singleUse: boolean;
-            /**
-             * Format: int64
-             * @description seconds until it expires, 0 for never
-             */
-            ttl?: number;
-        };
-        CreateRecoveryLinkRequest: {
-            /**
-             * Format: int64
-             * @description seconds
-             * @default 86400
-             */
-            ttl: number;
-        };
         CreateSessionInputBody: {
             /** @description an Android version of the provider (virtual devices); empty takes its newest */
             android?: string;
@@ -2124,18 +1925,6 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "admin" | "user" | "";
-            /**
-             * Format: int64
-             * @description seconds the link lasts
-             * @default 604800
-             */
-            ttl: number;
-        };
-        CredentialBody: {
-            /** @description the PublicKeyCredential from the browser, as JSON */
-            credential: unknown;
-            /** @description a name for the new passkey */
-            name?: string;
         };
         Credentials: {
             /** @description Authorization: Bearer token for the portal's API and session proxy, valid as long as the certificate */
@@ -2977,44 +2766,6 @@ export interface components {
         InventoryView: {
             providers: components["schemas"]["ProviderInventory"][];
         };
-        Invite: {
-            /** Format: date-time */
-            createdAt: string;
-            createdBy: string;
-            /** @description email domains allowed on top of auth.users.allowedDomains; empty for any */
-            domains: string[];
-            /** Format: date-time */
-            expiresAt?: string;
-            id: string;
-            /** @description empty for links created before they were kept */
-            link?: string;
-            note: string;
-            /**
-             * @description empty: the new user waits for approval
-             * @enum {string}
-             */
-            role: "admin" | "user" | "";
-            singleUse: boolean;
-            /** Format: int64 */
-            uses: number;
-        };
-        InviteCreated: {
-            invite: components["schemas"]["Invite"];
-            link: string;
-        };
-        InviteInfo: {
-            /** @description allowed email domains, from the server and the invite */
-            domains: string[];
-            email?: string;
-            /** @enum {string} */
-            kind: "invite" | "recovery" | "bootstrap";
-            /** @description the user a recovery link is for */
-            name?: string;
-            /** @enum {string} */
-            role: "admin" | "user" | "";
-            /** @description the recovery link's user has no passkey yet, e.g. an account an admin created */
-            setup?: boolean;
-        };
         IpInfoBody: {
             addresses: string[];
         };
@@ -3452,17 +3203,6 @@ export interface components {
              */
             referencesQuota?: number;
         };
-        Passkey: {
-            /** Format: date-time */
-            createdAt: string;
-            /** @description base64url credential id */
-            id: string;
-            /** Format: date-time */
-            lastUsedAt?: string;
-            name: string;
-            /** @description backed up by a password manager or platform account */
-            synced: boolean;
-        };
         PatchArtifactInputBody: {
             temporary?: boolean;
             /** @enum {string} */
@@ -3557,6 +3297,14 @@ export interface components {
             name: string;
             /** Format: int64 */
             pid: number;
+        };
+        Provider: {
+            id: string;
+            /** @description where to send the browser to sign in; add redirect, or link=1 to connect the account to the signed-in user */
+            loginUrl: string;
+            name: string;
+            /** @enum {string} */
+            type: "oidc" | "slack" | "gitlab";
         };
         ProviderInventory: {
             devices: components["schemas"]["InventoryDevice"][];
@@ -3833,12 +3581,6 @@ export interface components {
             versionName?: string;
             webview?: string;
         };
-        RecoveryLink: {
-            /** Format: date-time */
-            expiresAt: string;
-            /** @description shown only once */
-            link: string;
-        };
         ReferenceList: {
             enabled: boolean;
             items: components["schemas"]["ReferenceView"][];
@@ -3901,9 +3643,6 @@ export interface components {
             refreshToken: string;
         };
         RenameInputBody: {
-            name: string;
-        };
-        RenamePasskeyRequest: {
             name: string;
         };
         ReverseTunnel: {
@@ -4274,21 +4013,23 @@ export interface components {
              */
             temporaryTtl: number;
         };
-        UserCreated: {
-            /** @description a recovery link with which a person registers their first passkey; absent for a technical account */
-            link?: components["schemas"]["RecoveryLink"];
-            user: components["schemas"]["UserDetail"];
-        };
         UserDetail: {
+            /** @description accounts at identity providers that sign the user in */
+            connected: components["schemas"]["ConnectedAccount"][];
             /** Format: date-time */
             createdAt: string;
             /** @description the limits that apply, after role and server defaults */
             effective: components["schemas"]["EffectiveLimits"];
-            /** @description empty for technical accounts */
+            /** @description empty for technical accounts and when the provider shares no verified email */
             email: string;
             id: string;
             /**
-             * @description technical accounts have no email or passkeys and work only through access tokens an admin issues
+             * Format: int64
+             * @description connected accounts at identity providers
+             */
+            identities: number;
+            /**
+             * @description technical accounts have no email, never sign in and work only through access tokens an admin issues
              * @enum {string}
              */
             kind: "person" | "technical";
@@ -4296,7 +4037,6 @@ export interface components {
             lastSeenAt?: string;
             limits: components["schemas"]["Overrides"];
             name: string;
-            passkeys: components["schemas"]["Passkey"][];
             /**
              * @description empty while waiting for approval
              * @enum {string}
@@ -4321,11 +4061,16 @@ export interface components {
             createdAt: string;
             /** @description the limits that apply, after role and server defaults */
             effective: components["schemas"]["EffectiveLimits"];
-            /** @description empty for technical accounts */
+            /** @description empty for technical accounts and when the provider shares no verified email */
             email: string;
             id: string;
             /**
-             * @description technical accounts have no email or passkeys and work only through access tokens an admin issues
+             * Format: int64
+             * @description connected accounts at identity providers
+             */
+            identities: number;
+            /**
+             * @description technical accounts have no email, never sign in and work only through access tokens an admin issues
              * @enum {string}
              */
             kind: "person" | "technical";
@@ -4333,8 +4078,6 @@ export interface components {
             lastSeenAt?: string;
             limits: components["schemas"]["Overrides"];
             name: string;
-            /** Format: int64 */
-            passkeys: number;
             /**
              * @description empty while waiting for approval
              * @enum {string}
@@ -4473,117 +4216,16 @@ export interface operations {
             };
         };
     };
-    beginAddPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Set-Cookie"?: components["schemas"]["Cookie"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CeremonyOutBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    finishAddPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                holtdroid_ceremony?: string;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CredentialBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Set-Cookie"?: components["schemas"]["Cookie"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    deletePasskey: {
+    disconnectAccount: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                id: string;
+                provider: string;
             };
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Account"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    renamePasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RenamePasskeyRequest"];
-            };
-        };
         responses: {
             /** @description OK */
             200: {
@@ -4954,97 +4596,6 @@ export interface operations {
             };
         };
     };
-    listInvites: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Invite"][];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    createInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateInviteRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InviteCreated"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    deleteInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     setProviderMaintenance: {
         parameters: {
             query?: never;
@@ -5193,7 +4744,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserCreated"];
+                    "application/json": components["schemas"]["UserDetail"];
                 };
             };
             /** @description Error */
@@ -5290,73 +4841,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    deleteUserPasskey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                passkey: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserDetail"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    createRecoveryLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateRecoveryLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryLink"];
-                };
             };
             /** @description Error */
             default: {
@@ -5858,111 +5342,6 @@ export interface operations {
             };
         };
     };
-    getInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InviteInfo"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    beginInviteRegistration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BeginInviteRegistrationRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Set-Cookie"?: components["schemas"]["Cookie"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CeremonyOutBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    finishInviteRegistration: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: {
-                holtdroid_ceremony?: string;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CredentialBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthStatus"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     login: {
         parameters: {
             query?: never;
@@ -6013,72 +5392,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    beginPasskeySignIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Set-Cookie"?: components["schemas"]["Cookie"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CeremonyOutBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    finishPasskeySignIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                holtdroid_ceremony?: string;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CredentialBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    "Set-Cookie"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AuthStatus"];
-                };
             };
             /** @description Error */
             default: {

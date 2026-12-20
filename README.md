@@ -44,7 +44,7 @@ Boot Android 11–16 on demand (on Docker Compose, Kubernetes, or real USB phone
 | **Network, MITM & VPN** | **Decrypted HTTPS MITM proxy** with live **block / mock / redirect / rewrite** rules, per-session **VPN** country switcher (sing-box), **DNS log & rewrites**, **Routes** inspection, realistic network throttling (3G, lossy, subway). |
 | **Device & Environment** | scrcpy screen (H.264/H.265/AV1 over WebCodecs, multi-touch, audio), two-way clipboard sync, GPS & animated map routes, camera/microphone injection, clock/timezone shift, battery, dark theme, display density, **local ADB & port tunnels** (`holtdroid-connect`). |
 | **Replay & Automation** | **Session recordings** syncing video, decrypted HTTPS traffic, console and logcat; **W3C WebDriver / Appium** (`/wd/hub`) for Chrome, WebViews and native apps; progressive-discovery **MCP server** (`/api/v1/mcp`) for AI agents. |
-| **Team & Fleet** | Android **11–16** on **x86_64 & arm64** (Docker Compose or Kubernetes + real USB phones), bounded slots & idle reaper, sources from folders/S3/Slack/GitHub (`holtdroid-sync`), flexible auth (anonymous, password, OIDC, forward-auth, or built-in users with passkeys). |
+| **Team & Fleet** | Android **11–16** on **x86_64 & arm64** (Docker Compose or Kubernetes + real USB phones), bounded slots & idle reaper, sources from folders/S3/Slack/GitHub (`holtdroid-sync`), flexible auth (anonymous, password, OIDC, Slack, GitLab, forward-auth, or a built-in user directory). |
 
 ## Quick start
 

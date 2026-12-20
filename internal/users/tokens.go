@@ -135,7 +135,7 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (auth.Identit
 	if row.ExpiresAt != nil && !now.Before(*row.ExpiresAt) {
 		return auth.Identity{}, auth.ErrUnauthenticated
 	}
-	id, err := s.Lookup(ctx, row.UserID)
+	id, err := s.LookupUnattended(ctx, row.UserID)
 	if err != nil {
 		return auth.Identity{}, err
 	}

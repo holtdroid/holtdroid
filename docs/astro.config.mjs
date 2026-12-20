@@ -88,7 +88,7 @@ export default defineConfig({
 						"- Runs on Docker Compose (Linux x86_64/arm64, Apple Silicon macOS via Lima) or Kubernetes (Helm chart): virtual devices are redroid containers/Pods (Android 11–16 on x86_64, Android 12–16 on arm64), real phones plug into a host over USB.",
 						"- Builds come from sources: folders or S3 buckets that sync jobs fill from Slack, S3, GitHub releases, Chromium and browser release archives, plus uploads. Prebuilt Chromium & Android WebView APKs (milestones 83+) are catalogued at https://holtdroid.dev/chromium-builds/.",
 						"- Not a cloud service: there is no hosted instance to sign up for; you install it on your own machine or cluster. No iOS.",
-						"- Sign-in: none, anonymous, a shared password, OIDC, a forward-auth header, or users with passkeys.",
+						"- Sign-in: none, anonymous, a shared password, OIDC, a forward-auth header, or users who sign in with Slack, GitLab or OIDC.",
 						"- Source code: https://github.com/holtdroid/holtdroid. The portal's HTTP API is described by OpenAPI at `/api/docs` on every installation and rendered at https://holtdroid.dev/api/ (portal) and https://holtdroid.dev/api/agent/ (device agent).",
 						"",
 						"Pages of the documentation, each with what it covers:",

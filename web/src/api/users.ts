@@ -1,9 +1,3 @@
-import {
-  type PublicKeyCredentialCreationOptionsJSON,
-  type PublicKeyCredentialRequestOptionsJSON,
-  startAuthentication,
-  startRegistration,
-} from "@simplewebauthn/browser"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { components } from "./schema"
 import { api, unwrap } from "./client"
@@ -15,9 +9,7 @@ export type UserDetail = Schemas["UserDetail"]
 export type UserList = Schemas["UserList"]
 export type Overrides = Schemas["Overrides"]
 export type EffectiveLimits = Schemas["EffectiveLimits"]
-export type Invite = Schemas["Invite"]
-export type InviteInfo = Schemas["InviteInfo"]
-export type Passkey = Schemas["Passkey"]
+export type ConnectedAccount = Schemas["ConnectedAccount"]
 export type AccessToken = Schemas["AccessToken"]
 export type AccessTokenScope = AccessToken["scopes"][number]
 export type NewAccessToken = Schemas["NewAccessToken"]
@@ -31,64 +23,11 @@ const userKeys = {
   tokens: (user?: string) => (user ? (["admin", "users", user, "tokens"] as const) : (["account", "tokens"] as const)),
   users: ["admin", "users"] as const,
   user: (id: string) => ["admin", "users", id] as const,
-  invites: ["admin", "invites"] as const,
-  invite: (token: string) => ["invite", token] as const,
   mcpInfo: ["mcp", "info"] as const,
 }
 
 export function useMCPInfo() {
   return useQuery({ queryKey: userKeys.mcpInfo, queryFn: () => unwrap(api.GET("/api/v1/mcp/info")) })
-}
-
-function asRequest(options: unknown) {
-  return options as PublicKeyCredentialRequestOptionsJSON
-}
-
-function asCreation(options: unknown) {
-  return options as PublicKeyCredentialCreationOptionsJSON
-}
-
-export function usePasskeySignIn() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async () => {
-      const begin = await unwrap(api.POST("/api/v1/auth/passkey/begin"))
-      const credential = await startAuthentication({ optionsJSON: asRequest(begin.options) })
-      return unwrap(api.POST("/api/v1/auth/passkey/finish", { body: { credential } }))
-    },
-    onSuccess: (status) => qc.setQueryData(keys.auth, status),
-  })
-}
-
-export function useInvite(token: string) {
-  return useQuery({
-    queryKey: userKeys.invite(token),
-    queryFn: () => unwrap(api.GET("/api/v1/auth/invites/{token}", { params: { path: { token } } })),
-    retry: false,
-  })
-}
-
-export function useRegister(token: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (input: { name?: string; email?: string; keyName?: string }) => {
-      const path = { token }
-      const begin = await unwrap(
-        api.POST("/api/v1/auth/invites/{token}/begin", {
-          params: { path },
-          body: { name: input.name, email: input.email },
-        }),
-      )
-      const credential = await startRegistration({ optionsJSON: asCreation(begin.options) })
-      return unwrap(
-        api.POST("/api/v1/auth/invites/{token}/finish", {
-          params: { path },
-          body: { credential, name: input.keyName },
-        }),
-      )
-    },
-    onSuccess: (status) => qc.setQueryData(keys.auth, status),
-  })
 }
 
 export function useAccount() {
@@ -106,31 +45,11 @@ export function useRenameAccount() {
   })
 }
 
-export function useAddPasskey() {
+export function useDisconnectAccount() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (name: string) => {
-      const begin = await unwrap(api.POST("/api/v1/account/passkeys/begin"))
-      const credential = await startRegistration({ optionsJSON: asCreation(begin.options) })
-      return unwrap(api.POST("/api/v1/account/passkeys/finish", { body: { credential, name } }))
-    },
-    onSuccess: (account) => qc.setQueryData(userKeys.account, account),
-  })
-}
-
-export function useRenamePasskey() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) =>
-      unwrap(api.PATCH("/api/v1/account/passkeys/{id}", { params: { path: { id } }, body: { name } })),
-    onSuccess: (account) => qc.setQueryData(userKeys.account, account),
-  })
-}
-
-export function useDeletePasskey() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/passkeys/{id}", { params: { path: { id } } })),
+    mutationFn: (provider: string) =>
+      unwrap(api.DELETE("/api/v1/account/identities/{provider}", { params: { path: { provider } } })),
     onSuccess: (account) => qc.setQueryData(userKeys.account, account),
   })
 }
@@ -194,10 +113,10 @@ function useUserMutation<T>(fn: (input: T) => Promise<UserDetail | undefined>) {
 export function useCreateUser() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: { kind: Kind; name: string; email?: string; role: Role; ttl: number; limits?: Overrides }) =>
+    mutationFn: (body: { kind: Kind; name: string; email?: string; role: Role; limits?: Overrides }) =>
       unwrap(api.POST("/api/v1/admin/users", { body })),
     onSuccess: (created) => {
-      qc.setQueryData(userKeys.user(created.user.id), created.user)
+      qc.setQueryData(userKeys.user(created.id), created)
       void qc.invalidateQueries({ queryKey: userKeys.users })
     },
   })
@@ -219,44 +138,4 @@ export function useDeleteUser() {
     await unwrap(api.DELETE("/api/v1/admin/users/{id}", { params: { path: { id } } }))
     return undefined
   })
-}
-
-export function useDeleteUserPasskey() {
-  return useUserMutation(({ id, passkey }: { id: string; passkey: string }) =>
-    unwrap(api.DELETE("/api/v1/admin/users/{id}/passkeys/{passkey}", { params: { path: { id, passkey } } })),
-  )
-}
-
-export function useRecoveryLink() {
-  return useMutation({
-    mutationFn: ({ id, ttl }: { id: string; ttl: number }) =>
-      unwrap(api.POST("/api/v1/admin/users/{id}/recovery", { params: { path: { id } }, body: { ttl } })),
-  })
-}
-
-export function useInvites() {
-  return useQuery({ queryKey: userKeys.invites, queryFn: () => unwrap(api.GET("/api/v1/admin/invites")) })
-}
-
-export function useCreateInvite() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (body: { role: Role; domains: string[]; note: string; singleUse: boolean; ttl: number }) =>
-      unwrap(api.POST("/api/v1/admin/invites", { body })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: userKeys.invites }),
-  })
-}
-
-export function useDeleteInvite() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/admin/invites/{id}", { params: { path: { id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: userKeys.invites }),
-  })
-}
-
-export function passkeyError(error: Error) {
-  if (error.name === "NotAllowedError") return "The passkey prompt was closed or timed out."
-  if (error.name === "InvalidStateError") return "This passkey is already registered."
-  return error.message
 }

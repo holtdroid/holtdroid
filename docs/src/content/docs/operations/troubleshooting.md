@@ -214,7 +214,7 @@ and reference it as `auth.sessionKey: env:SESSION_KEY`; see [Authentication](/co
 ### The sign-in cookie doesn't stick
 
 Behind HTTPS, set `publicURL` to the `https://` address: the cookie is only marked `Secure` when `publicURL` starts with
-`https://`. Opening the portal on another host name than `publicURL` breaks OIDC redirects and passkeys.
+`https://`. Opening the portal on another host name than `publicURL` breaks sign-in redirects.
 
 ### Everyone is signed in as `local`
 
@@ -223,30 +223,20 @@ another [mode](/configuration/authentication/) before anyone else can reach the 
 
 ### Accounts are gone after a restart
 
-The api logs `auth.mode is users but the database is in memory: users and passkeys are lost on every restart`. Set
+The api logs `auth.mode is users but the database is in memory: users are lost on every restart`. Set
 `database.type: sqlite` with a persistent `database.path`; see [Database](/configuration/database/).
 
 ### A new `users` portal has no way in
 
-The first admin registers through a single-use link the api prints while no admin exists:
+List your email in `auth.users.admins` and sign in through one of the providers: you become an admin, also when the
+account already existed without the role. The email has to be one the provider verified and shares; GitLab shares only
+a public one.
 
-```sh
-docker compose logs api | grep "first admin"
-kubectl -n holtdroid logs deploy/holtdroid-api | grep "first admin"
-```
+### Sign-in fails after a hostname change
 
-A locked-out admin gets a recovery link from another admin, or from the command line:
-
-```sh
-kubectl -n holtdroid exec deploy/holtdroid-api -- holtdroid --config /etc/holtdroid/config.yaml \
-  users recover --email you@example.com
-```
-
-### Passkeys stop working after a hostname change
-
-Passkeys are bound to the host name in `publicURL`. After moving the portal to a new name, browsers don't offer the old
-passkeys. Each person needs a recovery link (from an admin on the **Users** page, or `holtdroid users recover`) to
-register a passkey for the new host. Keep a redirect from the old name for links, but it won't bring the passkeys back.
+Slack, GitLab and other providers only redirect to the addresses registered with them. After moving the portal to a new
+name, add `<new publicURL>/api/v1/auth/oidc/<id>/callback` to each app. Everyone signs in once more, since cookies belong
+to the old name. A plain HTTP redirect from the old name keeps links working, the part after `#` included.
 
 ## Connect client
 

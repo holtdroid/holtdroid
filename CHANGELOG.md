@@ -31,6 +31,14 @@ Everything under `internal/` may change at any time.
 
 ## Unreleased
 
+### Sign-in
+
+- The `users` mode signs people in through `auth.users.providers` (Slack,
+  GitLab or OIDC) instead of passkeys and invite links (decision #245).
+  Configure a provider and `auth.users.admins` before upgrading; the api
+  refuses to start without a provider. Accounts stay and are found by
+  verified email; passkeys and invites are deleted.
+
 ### Web packages
 
 - New bun workspace package `@holtdroid/device-screen` in
@@ -42,6 +50,9 @@ Everything under `internal/` may change at any time.
 
 ### Public Go packages
 
+- Breaking: `audit` drops `UserRecovery`, `InviteCreate`, `InviteDelete`,
+  `PasskeyAdd` and `PasskeyDelete`, and adds `IdentityConnect` and
+  `IdentityDisconnect`. Remove uses of the old actions.
 - `docker.Config.PublicURL`, `Token`, `TLS` (`docker.TLSConfig`) and
   `Relay` (`docker.RelayConfig`) and `(*docker.Provider).AgentHandler` are
   new: a provider on a network the api doesn't trust, with agents proxied

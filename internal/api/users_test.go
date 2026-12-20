@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/descope/virtualwebauthn"
-
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/users"
 )
@@ -21,12 +19,33 @@ const usersOrigin = "https://holtdroid.test"
 type browser struct {
 	h       *harness
 	cookies map[string]*http.Cookie
-	auth    virtualwebauthn.Authenticator
-	creds   []virtualwebauthn.Credential
 }
 
 func (h *harness) browser() *browser {
-	return &browser{h: h, cookies: map[string]*http.Cookie{}, auth: virtualwebauthn.NewAuthenticator()}
+	return &browser{h: h, cookies: map[string]*http.Cookie{}}
+}
+
+func usersAuth(c *Config) {
+	c.PublicURL = usersOrigin
+	c.Auth.Mode = auth.ModeUsers
+	c.Auth.Users.Providers = []auth.ProviderConfig{{ID: "slack", Type: auth.ProviderSlack, ClientID: "holtdroid", Team: "T1"}}
+	c.Auth.Users.Admins = []string{"ada@example.com"}
+	c.Auth.Users.OIDCRole = users.RoleUser
+}
+
+func (h *harness) signedUp(name, email string) *browser {
+	h.t.Helper()
+	id, _, err := h.srv.users.SignIn(context.Background(), auth.External{Provider: "slack", Subject: email, Label: name, Name: name, Email: email})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	c, err := h.srv.auth.SessionCookie(id)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	b := h.browser()
+	b.cookies[c.Name] = c
+	return b
 }
 
 func (b *browser) do(method, path string, body any) *httptest.ResponseRecorder {
@@ -59,96 +78,29 @@ func (b *browser) expect(rec *httptest.ResponseRecorder, code int) {
 	}
 }
 
-var rp = virtualwebauthn.RelyingParty{ID: "holtdroid.test", Name: "Holtdroid", Origin: usersOrigin}
-
-func (b *browser) register(begin, finish string, body any) *httptest.ResponseRecorder {
-	b.h.t.Helper()
-	rec := b.do(http.MethodPost, begin, body)
-	if rec.Code != http.StatusOK {
-		return rec
-	}
-	opts, err := virtualwebauthn.ParseAttestationOptions(string(decode[struct{ Options json.RawMessage }](b.h.t, rec).Options))
-	if err != nil {
-		b.h.t.Fatal(err)
-	}
-	cred := virtualwebauthn.NewCredential(virtualwebauthn.KeyTypeEC2)
-	b.auth.Options.UserHandle = []byte(opts.UserID)
-	b.auth.AddCredential(cred)
-	b.creds = append(b.creds, cred)
-	resp := virtualwebauthn.CreateAttestationResponse(rp, b.auth, cred, *opts)
-	return b.do(http.MethodPost, finish, map[string]any{"credential": json.RawMessage(resp), "name": "Test key"})
-}
-
-func (b *browser) signIn() *httptest.ResponseRecorder {
-	b.h.t.Helper()
-	rec := b.do(http.MethodPost, "/api/v1/auth/passkey/begin", nil)
-	b.expect(rec, http.StatusOK)
-	opts, err := virtualwebauthn.ParseAssertionOptions(string(decode[struct{ Options json.RawMessage }](b.h.t, rec).Options))
-	if err != nil {
-		b.h.t.Fatal(err)
-	}
-	resp := virtualwebauthn.CreateAssertionResponse(rp, b.auth, b.creds[0], *opts)
-	return b.do(http.MethodPost, "/api/v1/auth/passkey/finish", map[string]any{"credential": json.RawMessage(resp)})
-}
-
-func token(link string) string { return link[strings.LastIndex(link, "/")+1:] }
-
-func newUsersHarness(t *testing.T) *harness {
-	return newHarnessWith(t, 4, func(c *Config) {
-		c.PublicURL = usersOrigin
-		c.Auth.Mode = auth.ModeUsers
-		c.Auth.Users.AllowedDomains = []string{"example.com", "example.org"}
-	})
-}
+func newUsersHarness(t *testing.T) *harness { return newHarnessWith(t, 4, usersAuth) }
 
 func TestUsersMode(t *testing.T) {
-	h := newUsersHarness(t)
-	link, first, err := h.srv.users.Bootstrap(context.Background())
-	if err != nil || !first {
-		t.Fatalf("bootstrap: %v %v", first, err)
+	h := newHarnessWith(t, 4, func(c *Config) {
+		usersAuth(c)
+		c.Auth.Users.OIDCRole = users.RolePending
+	})
+	anon := h.browser()
+	anon.expect(anon.do(http.MethodGet, "/api/v1/sessions", nil), http.StatusUnauthorized)
+	st := decode[AuthStatus](t, anon.do(http.MethodGet, "/api/v1/auth", nil))
+	if st.Identity != nil || len(st.Providers) != 1 || st.Providers[0].LoginURL != "/api/v1/auth/oidc/slack/login" || st.Providers[0].Name != "Slack" {
+		t.Fatalf("status = %+v", st)
 	}
 
-	admin := h.browser()
-	admin.expect(admin.do(http.MethodGet, "/api/v1/sessions", nil), http.StatusUnauthorized)
-	info := decode[users.InviteInfo](t, admin.do(http.MethodGet, "/api/v1/auth/invites/"+token(link), nil))
-	if info.Kind != users.KindBootstrap || info.Role != users.RoleAdmin {
-		t.Fatalf("bootstrap invite = %+v", info)
-	}
-	rec := admin.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"})
-	admin.expect(rec, http.StatusOK)
-	if st := decode[AuthStatus](t, rec); st.Identity == nil || !st.Identity.Admin {
-		t.Fatalf("after bootstrap: %+v", st)
-	}
-	if _, again, _ := h.srv.users.Bootstrap(context.Background()); again {
-		t.Fatal("bootstrap after an admin exists")
-	}
-	admin.expect(admin.do(http.MethodGet, "/api/v1/auth/invites/"+token(link), nil), http.StatusGone)
-
-	admin.cookies = map[string]*http.Cookie{}
-	admin.expect(admin.signIn(), http.StatusOK)
+	admin := h.signedUp("Ada", "ada@example.com")
 	admin.expect(admin.do(http.MethodGet, "/api/v1/admin/users", nil), http.StatusOK)
 
-	created := decode[InviteCreated](t, admin.do(http.MethodPost, "/api/v1/admin/invites", map[string]any{
-		"role": "", "domains": []string{"example.org"}, "singleUse": false, "note": "waiting room",
-	}))
-	inv := "/api/v1/auth/invites/" + token(created.Link)
-
-	bob := h.browser()
-	bob.expect(bob.register(inv+"/begin", inv+"/finish", map[string]string{"name": "Bob", "email": "bob@example.com"}), http.StatusUnprocessableEntity)
-	bob.expect(bob.register(inv+"/begin", inv+"/finish", map[string]string{"name": "Bob", "email": "bob@elsewhere.net"}), http.StatusUnprocessableEntity)
-	rec = bob.register(inv+"/begin", inv+"/finish", map[string]string{"name": "Bob", "email": "Bob@Example.org"})
-	bob.expect(rec, http.StatusOK)
-	st := decode[AuthStatus](t, rec)
-	if st.Identity == nil || !st.Identity.Pending || st.Identity.Email != "bob@example.org" {
-		t.Fatalf("bob after sign-up: %+v", st.Identity)
-	}
+	bob := h.signedUp("Bob", "bob@example.org")
 	bob.expect(bob.do(http.MethodGet, "/api/v1/sessions", nil), http.StatusForbidden)
-	if st := decode[AuthStatus](t, bob.do(http.MethodGet, "/api/v1/auth", nil)); st.Identity == nil || !st.Identity.Pending {
+	st = decode[AuthStatus](t, bob.do(http.MethodGet, "/api/v1/auth", nil))
+	if st.Identity == nil || !st.Identity.Pending {
 		t.Fatalf("pending status: %+v", st)
 	}
-	carol := h.browser()
-	carol.expect(carol.register(inv+"/begin", inv+"/finish", map[string]string{"name": "Carol", "email": "carol@example.org"}), http.StatusOK)
 
 	one := int64(1)
 	bobID := st.Identity.User
@@ -159,38 +111,28 @@ func TestUsersMode(t *testing.T) {
 	bob.expect(bob.do(http.MethodPost, "/api/v1/sessions", newSession), http.StatusCreated)
 	bob.expect(bob.do(http.MethodPost, "/api/v1/sessions", newSession), http.StatusTooManyRequests)
 
-	recovery := decode[RecoveryLink](t, admin.do(http.MethodPost, "/api/v1/admin/users/"+bobID+"/recovery", map[string]any{"ttl": 3600}))
-	rt := "/api/v1/auth/invites/" + token(recovery.Link)
-	if info := decode[users.InviteInfo](t, bob.do(http.MethodGet, rt, nil)); info.Kind != users.KindRecovery || info.Email != "bob@example.org" {
-		t.Fatalf("recovery info = %+v", info)
-	}
-	newBob := h.browser()
-	newBob.expect(newBob.register(rt+"/begin", rt+"/finish", map[string]string{}), http.StatusOK)
-	newBob.expect(newBob.do(http.MethodGet, rt, nil), http.StatusGone)
-	acct := decode[Account](t, newBob.do(http.MethodGet, "/api/v1/account", nil))
-	if len(acct.Passkeys) != 2 || acct.User.Effective.MaxSessions != 1 {
+	acct := decode[Account](t, bob.do(http.MethodGet, "/api/v1/account", nil))
+	if len(acct.Connected) != 1 || acct.Connected[0].Provider != "slack" || acct.User.Effective.MaxSessions != 1 {
 		t.Fatalf("account = %+v", acct)
 	}
-	newBob.expect(newBob.do(http.MethodDelete, "/api/v1/account/passkeys/"+acct.Passkeys[0].ID, nil), http.StatusOK)
-	newBob.expect(newBob.do(http.MethodDelete, "/api/v1/account/passkeys/"+acct.Passkeys[1].ID, nil), http.StatusConflict)
-	bob.expect(bob.signIn(), http.StatusUnauthorized)
+	bob.expect(bob.do(http.MethodDelete, "/api/v1/account/identities/slack", nil), http.StatusConflict)
+	bob.expect(bob.do(http.MethodDelete, "/api/v1/account/identities/gitlab", nil), http.StatusNotFound)
+	if err := h.srv.users.Link(context.Background(), bobID, auth.External{Provider: "gitlab", Subject: "1", Label: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if acct = decode[Account](t, bob.do(http.MethodDelete, "/api/v1/account/identities/slack", nil)); len(acct.Connected) != 1 || acct.Connected[0].Provider != "gitlab" {
+		t.Fatalf("after disconnecting = %+v", acct)
+	}
 
 	admin.expect(admin.do(http.MethodPost, "/api/v1/admin/users", map[string]any{"name": "Dan", "email": "ada@example.com", "role": "user"}), http.StatusConflict)
-	made := decode[UserCreated](t, admin.do(http.MethodPost, "/api/v1/admin/users", map[string]any{"name": "Dan", "email": "Dan@example.com", "role": "user"}))
-	if made.User.Email != "dan@example.com" || len(made.User.Passkeys) != 0 || made.Link.ExpiresAt.Sub(h.clock.Now()) != 7*24*time.Hour {
+	made := decode[UserDetail](t, admin.do(http.MethodPost, "/api/v1/admin/users", map[string]any{"name": "Dan", "email": "Dan@example.com", "role": "user"}))
+	if made.Email != "dan@example.com" || len(made.Connected) != 0 {
 		t.Fatalf("created = %+v", made)
 	}
-	dt := "/api/v1/auth/invites/" + token(made.Link.Link)
-	dan := h.browser()
-	if info := decode[users.InviteInfo](t, dan.do(http.MethodGet, dt, nil)); info.Kind != users.KindRecovery || !info.Setup || info.Name != "Dan" {
-		t.Fatalf("setup info = %+v", info)
+	dan := h.signedUp("Daniel", "dan@example.com")
+	if me := decode[auth.Identity](t, dan.do(http.MethodGet, "/api/v1/me", nil)); me.User != made.ID || me.Name != "Dan" {
+		t.Fatalf("dan after sign-in: %+v", me)
 	}
-	rec = dan.register(dt+"/begin", dt+"/finish", map[string]string{})
-	dan.expect(rec, http.StatusOK)
-	if st := decode[AuthStatus](t, rec); st.Identity == nil || st.Identity.User != made.User.ID || st.Identity.Pending {
-		t.Fatalf("dan after setup: %+v", st.Identity)
-	}
-	dan.expect(dan.do(http.MethodGet, "/api/v1/sessions", nil), http.StatusOK)
 
 	me := decode[auth.Identity](t, admin.do(http.MethodGet, "/api/v1/me", nil))
 	admin.expect(admin.do(http.MethodPut, "/api/v1/admin/users/"+me.User, map[string]any{
@@ -209,21 +151,21 @@ func TestUsersMode(t *testing.T) {
 		t.Fatalf("stats = %+v", usage.Items)
 	}
 
+	dan.expect(dan.do(http.MethodGet, "/api/v1/admin/users", nil), http.StatusForbidden)
 	admin.expect(admin.do(http.MethodDelete, "/api/v1/admin/users/"+bobID, nil), http.StatusNoContent)
-	newBob.expect(newBob.do(http.MethodGet, "/api/v1/sessions", nil), http.StatusUnauthorized)
-	newBob.expect(newBob.do(http.MethodGet, "/api/v1/admin/users", nil), http.StatusUnauthorized)
-	carol.expect(carol.do(http.MethodGet, "/api/v1/admin/users", nil), http.StatusForbidden)
+	bob.expect(bob.do(http.MethodGet, "/api/v1/sessions", nil), http.StatusUnauthorized)
+
+	h.clock.Advance(h.srv.cfg.Auth.SessionTTL * 2 / 3)
+	rec := admin.do(http.MethodGet, "/api/v1/sessions", nil)
+	admin.expect(rec, http.StatusOK)
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("a users mode session was extended without signing in again")
+	}
 }
 
 func TestAccessTokens(t *testing.T) {
 	h := newUsersHarness(t)
-	link, _, err := h.srv.users.Bootstrap(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada := h.browser()
-	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada := h.signedUp("Ada", "ada@example.com")
 
 	ada.expect(ada.do(http.MethodPost, tokensPath, map[string]any{"name": "CI", "scopes": []string{"nope"}, "expiresInDays": 30}), http.StatusUnprocessableEntity)
 	full := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokensPath, map[string]any{"name": "CI", "scopes": []string{"webdriver", "api"}, "expiresInDays": 30}))
@@ -291,21 +233,15 @@ func TestAccessTokens(t *testing.T) {
 
 func TestTechnicalAccounts(t *testing.T) {
 	h := newUsersHarness(t)
-	link, _, err := h.srv.users.Bootstrap(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada := h.browser()
-	ada.expect(ada.register("/api/v1/auth/invites/"+token(link)+"/begin", "/api/v1/auth/invites/"+token(link)+"/finish",
-		map[string]string{"name": "Ada", "email": "ada@example.com"}), http.StatusOK)
+	ada := h.signedUp("Ada", "ada@example.com")
 	me := decode[auth.Identity](t, ada.do(http.MethodGet, "/api/v1/me", nil))
 
 	ada.expect(ada.do(http.MethodPost, "/api/v1/admin/users", map[string]any{"kind": "technical", "name": "CI", "role": ""}), http.StatusUnprocessableEntity)
-	made := decode[UserCreated](t, ada.do(http.MethodPost, "/api/v1/admin/users", map[string]any{
+	made := decode[UserDetail](t, ada.do(http.MethodPost, "/api/v1/admin/users", map[string]any{
 		"kind": "technical", "name": "GitLab CI", "email": "ignored@example.com", "role": "user", "limits": map[string]any{"maxSessions": 1},
 	}))
-	ci := made.User
-	if ci.Kind != users.KindTechnical || ci.Email != "" || made.Link != nil || ci.Effective.MaxSessions != 1 {
+	ci := made
+	if ci.Kind != users.KindTechnical || ci.Email != "" || ci.Effective.MaxSessions != 1 {
 		t.Fatalf("created = %+v", made)
 	}
 	list := decode[UserList](t, ada.do(http.MethodGet, "/api/v1/admin/users", nil))
@@ -353,7 +289,6 @@ func TestTechnicalAccounts(t *testing.T) {
 		t.Fatalf("detail = %+v", d)
 	}
 
-	ada.expect(ada.do(http.MethodPost, "/api/v1/admin/users/"+ci.ID+"/recovery", map[string]any{"ttl": 3600}), http.StatusUnprocessableEntity)
 	if _, err := h.srv.users.IdentityFor(context.Background(), ci.ID); err == nil {
 		t.Fatal("users session for a technical account")
 	}
@@ -368,9 +303,6 @@ func TestTechnicalAccounts(t *testing.T) {
 	ada.expect(ada.do(http.MethodPut, "/api/v1/admin/users/"+me.User, map[string]any{
 		"name": "Ada", "email": "ada@example.com", "role": "user", "limits": map[string]any{},
 	}), http.StatusConflict)
-	if _, first, _ := h.srv.users.Bootstrap(context.Background()); first {
-		t.Fatal("bootstrap while a person admin exists")
-	}
 
 	second := decode[AccessTokenCreated](t, ada.do(http.MethodPost, tokens, map[string]any{"name": "nightly", "scopes": []string{"api"}, "expiresInDays": 0}))
 	ada.expect(ada.do(http.MethodDelete, tokens+"/"+second.Token.ID, nil), http.StatusNoContent)

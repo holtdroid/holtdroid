@@ -8,23 +8,23 @@ sidebar:
 import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
 
 Holtdroid keeps little that can't be rebuilt. Devices are disposable, the APK cache refills itself and synced builds
-are copied again by their jobs. What's worth a backup is the database (accounts, passkeys, saved settings), uploads,
+are copied again by their jobs. What's worth a backup is the database (accounts, saved settings), uploads,
 recordings and saved app data.
 
 ## What lives where
 
-| Data                                                                                               | Where by default                                                                          | Lost if gone?                             |
-| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Database (`users` accounts, passkeys, access tokens, invite links, saved DNS sets, session events) | `database.path`, `/var/lib/holtdroid/holtdroid.db` (or memory)                            | Yes                                       |
-| Uploaded APKs                                                                                      | The upload source, `local`: `/var/lib/holtdroid/apks`                                     | Yes                                       |
-| Recordings                                                                                         | `recordings.storage`, else the shared `storage` under `recordings/`                       | Yes                                       |
-| Saved app data                                                                                     | `appData.storage`, else `storage` under `app-data/`                                       | Yes                                       |
-| Pixel perfect references, media library, Frida scripts, app descriptions                           | Their own `storage`, else `storage` under `pixel-perfect/`, `media/`, `scripts/`, `apps/` | Yes                                       |
-| APK cache, parsed metadata, DevTools frontends                                                     | `storage` (`/var/cache/holtdroid`)                                                        | No: refilled on demand                    |
-| Synced builds (Chromium, Holtdroid WebView, Slack, …)                                              | Wherever the sync jobs write                                                              | No: the jobs copy them again              |
-| Provider state                                                                                     | Docker: `stateFile`; Kubernetes: Pod labels                                               | No: running devices are found again       |
-| Running devices' `/data`                                                                           | One volume per device                                                                     | Deleted with the device anyway            |
-| Secrets (`auth.sessionKey`, `ssh.caKey`, SSH host key, S3 keys)                                    | Your environment, Secret or secret store                                                  | Losing the session key signs everyone out |
+| Data                                                                       | Where by default                                                                          | Lost if gone?                             |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Database (`users` accounts, access tokens, saved DNS sets, session events) | `database.path`, `/var/lib/holtdroid/holtdroid.db` (or memory)                            | Yes                                       |
+| Uploaded APKs                                                              | The upload source, `local`: `/var/lib/holtdroid/apks`                                     | Yes                                       |
+| Recordings                                                                 | `recordings.storage`, else the shared `storage` under `recordings/`                       | Yes                                       |
+| Saved app data                                                             | `appData.storage`, else `storage` under `app-data/`                                       | Yes                                       |
+| Pixel perfect references, media library, Frida scripts, app descriptions   | Their own `storage`, else `storage` under `pixel-perfect/`, `media/`, `scripts/`, `apps/` | Yes                                       |
+| APK cache, parsed metadata, DevTools frontends                             | `storage` (`/var/cache/holtdroid`)                                                        | No: refilled on demand                    |
+| Synced builds (Chromium, Holtdroid WebView, Slack, …)                      | Wherever the sync jobs write                                                              | No: the jobs copy them again              |
+| Provider state                                                             | Docker: `stateFile`; Kubernetes: Pod labels                                               | No: running devices are found again       |
+| Running devices' `/data`                                                   | One volume per device                                                                     | Deleted with the device anyway            |
+| Secrets (`auth.sessionKey`, `ssh.caKey`, SSH host key, S3 keys)            | Your environment, Secret or secret store                                                  | Losing the session key signs everyone out |
 
 <Aside type="caution" title="The shared storage is often a cache">
   Recordings, app data and the other "else `storage`" rows land in the api's shared `storage`, which is

@@ -353,7 +353,7 @@ export const operate: { icon?: IconName; title: string; text: string; chips?: st
   {
     icon: "shield",
     title: "Sign-in your way",
-    text: "Anonymous animal names, a shared password, OIDC, a forward-auth proxy, or users with passkeys and invite links.",
+    text: "Anonymous animal names, a shared password, OIDC, a forward-auth proxy, or users who sign in with Slack or GitLab.",
     chips: ["anonymous", "password", "oidc", "header", "users"],
   },
   {
@@ -435,7 +435,7 @@ export const ticker = [
   "Terminal",
   "Camera & microphone",
   "Real USB phones",
-  "Passkeys",
+  "Slack and GitLab sign-in",
   "Docker Compose",
   "Helm",
   "x86_64 & arm64",

@@ -372,9 +372,6 @@ func devCmd() *cobra.Command {
 			cfg.Listen = listen
 			cfg.DevTools.Frontend = ""
 			cfg.Auth.Mode = authMode
-			if authMode == auth.ModeUsers && cfg.PublicURL == "" {
-				cfg.PublicURL = "http://localhost" + listen
-			}
 			if password != "" {
 				_ = os.Setenv("HOLTDROID_DEV_PASSWORD", password)
 				cfg.Auth.Password = "env:HOLTDROID_DEV_PASSWORD"
@@ -441,7 +438,7 @@ func devCmd() *cobra.Command {
 	cmd.Flags().StringVar(&apks, "apks", "apk/testdata", "read-only directory with APKs to list")
 	cmd.Flags().StringVar(&uploads, "uploads", "", "directory for uploaded APKs (default: a temporary directory)")
 	cmd.Flags().StringVar(&cacheDir, "cache", "", "APK cache directory (default: a temporary directory)")
-	cmd.Flags().StringVar(&authMode, "auth", "anonymous", "sign-in mode: anonymous, password, users (passkeys; the first admin link is logged) or none")
+	cmd.Flags().StringVar(&authMode, "auth", "anonymous", "sign-in mode: anonymous, password or none")
 	cmd.Flags().StringVar(&password, "password", "", "shared password for --auth password")
 	cmd.Flags().IntVar(&slots, "slots", 4, "number of fake device slots")
 	cmd.Flags().DurationVar(&idle, "idle-timeout", 30*time.Minute, "session idle timeout")
@@ -498,7 +495,7 @@ func openUsers(ctx context.Context, c *common) (*users.Service, *db.DB, api.Conf
 	if err != nil {
 		return nil, nil, cfg, rt, err
 	}
-	svc, err := users.New(d, cfg.Auth.Users, cfg.PublicURL, time.Now)
+	svc, err := users.New(d, cfg.Auth.Users, time.Now)
 	if err != nil {
 		_ = d.Close()
 		return nil, nil, cfg, rt, err
@@ -515,7 +512,7 @@ func usersCmd(c *common) *cobra.Command {
 	}
 	var (
 		email, name, role string
-		sessionTTL, ttl   time.Duration
+		sessionTTL        time.Duration
 		maxSessions       int64
 	)
 
@@ -541,7 +538,7 @@ func usersCmd(c *common) *cobra.Command {
 
 	createCmd := &cobra.Command{
 		Use:   "create",
-		Short: "Add a user without a passkey, e.g. a bot that signs in with users session",
+		Short: "Add a user before their first sign-in, or a bot that uses users session",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			svc, d, _, _, err := openUsers(cmd.Context(), c)
 			if err != nil {
@@ -595,29 +592,10 @@ func usersCmd(c *common) *cobra.Command {
 	}
 	sessionCmd.Flags().DurationVar(&sessionTTL, "ttl", 0, "how long the session lasts; default auth.sessionTTL")
 
-	recoverCmd := &cobra.Command{
-		Use:   "recover",
-		Short: "Print a recovery link that lets a user register a new passkey",
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			svc, d, _, _, err := openUsers(cmd.Context(), c)
-			if err != nil {
-				return err
-			}
-			defer d.Close()
-			link, expires, err := svc.RecoveryLinkFor(cmd.Context(), email, ttl, "cli")
-			if err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s\nvalid until %s, single use\n", link, expires.Format(time.RFC3339))
-			return nil
-		},
-	}
-	recoverCmd.Flags().DurationVar(&ttl, "ttl", 24*time.Hour, "how long the link stays valid (up to 720h)")
-
-	for _, sub := range []*cobra.Command{createCmd, sessionCmd, recoverCmd} {
+	for _, sub := range []*cobra.Command{createCmd, sessionCmd} {
 		sub.Flags().StringVar(&email, "email", "", "the user's email")
 		_ = sub.MarkFlagRequired("email")
 	}
-	cmd.AddCommand(listCmd, createCmd, sessionCmd, recoverCmd)
+	cmd.AddCommand(listCmd, createCmd, sessionCmd)
 	return cmd
 }

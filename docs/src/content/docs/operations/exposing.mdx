@@ -1,6 +1,6 @@
 ---
 title: Exposing the portal
-description: Put Holtdroid behind HTTPS on a domain or your LAN with Caddy, nginx, Traefik or a Kubernetes Ingress, and set publicURL so cookies, passkeys and share links work.
+description: Put Holtdroid behind HTTPS on a domain or your LAN with Caddy, nginx, Traefik or a Kubernetes Ingress, and set publicURL so cookies, sign-in and share links work.
 sidebar:
   order: 6
 ---
@@ -8,7 +8,7 @@ sidebar:
 import { Aside, Steps, TabItem, Tabs } from "@astrojs/starlight/components"
 
 Out of the box the portal listens on plain HTTP, port `8080`. That is fine on `localhost`. As soon as other people open
-it from their own computers, put it behind HTTPS: browsers only allow the screen decoder, passkeys and the clipboard on
+it from their own computers, put it behind HTTPS: browsers only allow the screen decoder and the clipboard on
 a secure origin.
 
 <Aside type="caution">
@@ -23,7 +23,6 @@ Opened over plain HTTP from another machine:
 
 - the device screen shows "This browser can't decode the screen stream (WebCodecs is missing)", because WebCodecs only
   exists on secure origins;
-- passkeys (the `users` sign-in mode) can't be registered or used;
 - clipboard sync with your computer doesn't work.
 
 So "reachable on the LAN" still means HTTPS, with a certificate the browsers trust.
@@ -54,8 +53,7 @@ publicURL: https://holtdroid.example.com
 It decides:
 
 - whether the session cookie is marked `Secure` (when `publicURL` starts with `https://`);
-- the host passkeys are bound to in the `users` mode (the mode refuses to start without `publicURL`);
-- the OIDC redirect URI (`<publicURL>/api/v1/auth/oidc/callback`);
+- the OIDC redirect URI (`<publicURL>/api/v1/auth/oidc/callback`, or `/api/v1/auth/oidc/<id>/callback` in the `users` mode);
 - the links the api hands out: recording share links (`/r/…`), [live share](/session-tools/live-share/) links, the
   [connect](/concepts/ssh/) command, [WebDriver](/tools/webdriver/) and [MCP](/tools/mcp/) URLs.
 
@@ -93,8 +91,8 @@ helm upgrade holtdroid oci://ghcr.io/holtdroid/charts/holtdroid -n holtdroid -f 
 </Tabs>
 
 <Aside type="caution">
-  Passkeys are bound to the host name in `publicURL`. Changing it later means everyone registers a new passkey; see
-  [Troubleshooting](/operations/troubleshooting/#passkeys-stop-working-after-a-hostname-change).
+  The providers know the redirect URL under this host name. After changing `publicURL`, register the new one with each
+  provider; see [Troubleshooting](/operations/troubleshooting/#sign-in-fails-after-a-hostname-change).
 </Aside>
 
 ## Reverse proxy recipes

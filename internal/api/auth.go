@@ -12,9 +12,9 @@ import (
 )
 
 type AuthStatus struct {
-	Mode     string         `json:"mode" enum:"anonymous,password,oidc,header,none,users"`
-	Identity *auth.Identity `json:"identity,omitempty"`
-	LoginURL string         `json:"loginUrl,omitempty" doc:"Where to send the browser to sign in (oidc)"`
+	Mode      string          `json:"mode" enum:"anonymous,password,oidc,header,none,users"`
+	Identity  *auth.Identity  `json:"identity,omitempty"`
+	Providers []auth.Provider `json:"providers" doc:"identity providers to sign in with (oidc and users modes)"`
 }
 
 type authOut struct {
@@ -39,10 +39,7 @@ func (s *Server) registerAuth(api huma.API) {
 		OperationID: "getAuth", Method: http.MethodGet, Path: "/api/v1/auth", Tags: tags,
 		Description: "Who is signed in and how to sign in. In the anonymous mode this signs newcomers in.",
 	}, func(ctx context.Context, _ *struct{}) (*authOut, error) {
-		out := &authOut{Body: AuthStatus{Mode: s.auth.Mode()}}
-		if s.auth.OIDCEnabled() {
-			out.Body.LoginURL = auth.OIDCLoginPath
-		}
+		out := &authOut{Body: AuthStatus{Mode: s.auth.Mode(), Providers: s.auth.Providers()}}
 		if id, ok := auth.FromContext(ctx); ok {
 			out.Body.Identity = &id
 			return out, nil
@@ -75,7 +72,7 @@ func (s *Server) registerAuth(api huma.API) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError("could not create session")
 		}
-		return &authOut{SetCookie: c, Body: AuthStatus{Mode: s.auth.Mode(), Identity: &id}}, nil
+		return &authOut{SetCookie: c, Body: AuthStatus{Mode: s.auth.Mode(), Identity: &id, Providers: s.auth.Providers()}}, nil
 	})
 
 	huma.Register(api, huma.Operation{

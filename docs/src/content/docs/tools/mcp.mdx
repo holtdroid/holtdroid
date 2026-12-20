@@ -59,11 +59,11 @@ filled in.
 
 Direct HTTP needs a credential; the bridge on an enrolled computer doesn't.
 
-| Sign-in mode                              | What to use                                                                                                                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users`                                   | An [access token](/configuration/authentication/#access-tokens) with the **MCP** scope. Create it on the MCP page or under **Account and passkeys → Access tokens** |
-| `anonymous`, `password`, `oidc`, `header` | No access tokens: use the local bridge on a computer connected through **Computers**                                                                                |
-| `none`                                    | Nothing: direct HTTP needs no header, and the bridge works without enrollment                                                                                       |
+| Sign-in mode                              | What to use                                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `users`                                   | An [access token](/configuration/authentication/#access-tokens) with the **MCP** scope. Create it on the MCP page or under **Account → Access tokens** |
+| `anonymous`, `password`, `oidc`, `header` | No access tokens: use the local bridge on a computer connected through **Computers**                                                                   |
+| `none`                                    | Nothing: direct HTTP needs no header, and the bridge works without enrollment                                                                          |
 
 <Steps>
 

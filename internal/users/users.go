@@ -1,5 +1,5 @@
 // Package users is the directory of the users auth mode: people, their
-// passkeys, invite and recovery links, roles and limits, kept in the api's
+// connected provider accounts, roles and limits, kept in the api's
 // database.
 package users
 
@@ -9,17 +9,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base32"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/mail"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/holtdroid/holtdroid/internal/auth"
 	"github.com/holtdroid/holtdroid/internal/db"
@@ -32,40 +28,26 @@ const (
 
 	KindPerson    = "person"
 	KindTechnical = "technical"
-
-	KindInvite    = "invite"
-	KindRecovery  = "recovery"
-	KindBootstrap = "bootstrap"
 )
 
 var (
-	ErrNotFound    = errors.New("not found")
-	ErrInvalid     = errors.New("invalid")
-	ErrExpired     = errors.New("this link has expired or was already used")
-	ErrEmailTaken  = errors.New("a user with this email already exists")
-	ErrLastPasskey = errors.New("the last passkey can't be removed; add another one first")
-	ErrLastAdmin   = errors.New("the last admin can't be removed or demoted")
-	ErrTechnical   = fmt.Errorf("%w: technical accounts never sign in; they use access tokens", ErrInvalid)
+	ErrNotFound   = errors.New("not found")
+	ErrInvalid    = errors.New("invalid")
+	ErrEmailTaken = errors.New("a user with this email already exists")
+	ErrLastAdmin  = errors.New("the last admin can't be removed or demoted")
+	ErrTechnical  = fmt.Errorf("%w: technical accounts never sign in; they use access tokens", ErrInvalid)
 )
 
 type Service struct {
-	db     *db.DB
-	wa     *webauthn.WebAuthn
-	cfg    auth.UsersConfig
-	origin string
-	now    func() time.Time
-	log    *slog.Logger
+	db  *db.DB
+	cfg auth.UsersConfig
+	now func() time.Time
+	log *slog.Logger
 }
 
-func New(d *db.DB, cfg auth.UsersConfig, publicURL string, now func() time.Time) (*Service, error) {
-	u, err := url.Parse(publicURL)
-	if err != nil || u.Host == "" {
-		return nil, errors.New("auth: the users mode needs publicURL, the origin passkeys are bound to")
-	}
-	for _, role := range []string{cfg.OIDCRole} {
-		if !ValidRole(role) {
-			return nil, fmt.Errorf("auth.users.oidcRole: unknown role %q", role)
-		}
+func New(d *db.DB, cfg auth.UsersConfig, now func() time.Time) (*Service, error) {
+	if !ValidRole(cfg.OIDCRole) {
+		return nil, fmt.Errorf("auth.users.oidcRole: unknown role %q", cfg.OIDCRole)
 	}
 	for role := range cfg.Limits {
 		if role != RoleAdmin && role != RoleUser {
@@ -75,12 +57,10 @@ func New(d *db.DB, cfg auth.UsersConfig, publicURL string, now func() time.Time)
 	for i, d := range cfg.AllowedDomains {
 		cfg.AllowedDomains[i] = strings.ToLower(strings.TrimSpace(d))
 	}
-	origin := u.Scheme + "://" + u.Host
-	wa, err := webauthn.New(&webauthn.Config{RPID: u.Hostname(), RPDisplayName: "Holtdroid", RPOrigins: []string{origin}})
-	if err != nil {
-		return nil, fmt.Errorf("auth: passkeys: %w", err)
+	for i, email := range cfg.Admins {
+		cfg.Admins[i] = strings.ToLower(strings.TrimSpace(email))
 	}
-	return &Service{db: d, wa: wa, cfg: cfg, origin: strings.TrimSuffix(publicURL, "/"), now: now, log: slog.Default().With("component", "users")}, nil
+	return &Service{db: d, cfg: cfg, now: now, log: slog.Default().With("component", "users")}, nil
 }
 
 func ValidRole(role string) bool {
@@ -89,13 +69,13 @@ func ValidRole(role string) bool {
 
 type User struct {
 	ID         string     `json:"id"`
-	Kind       string     `json:"kind" enum:"person,technical" doc:"technical accounts have no email or passkeys and work only through access tokens an admin issues"`
-	Email      string     `json:"email" doc:"empty for technical accounts"`
+	Kind       string     `json:"kind" enum:"person,technical" doc:"technical accounts have no email, never sign in and work only through access tokens an admin issues"`
+	Email      string     `json:"email" doc:"empty for technical accounts and when the provider shares no verified email"`
 	Name       string     `json:"name"`
 	Role       string     `json:"role" enum:"admin,user," doc:"empty while waiting for approval"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
-	Passkeys   int64      `json:"passkeys"`
+	Identities int64      `json:"identities" doc:"connected accounts at identity providers"`
 	Limits     Overrides  `json:"limits"`
 }
 
@@ -109,9 +89,9 @@ type Overrides struct {
 	MediaQuota      *int64 `json:"mediaQuota,omitempty" doc:"bytes of the media library, 0 for no limit"`
 }
 
-func fromRow(u db.User, passkeys int64) User {
+func fromRow(u db.User, identities int64) User {
 	return User{
-		ID: u.ID, Kind: u.Kind, Email: email(u), Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, LastSeenAt: u.LastSeenAt, Passkeys: passkeys,
+		ID: u.ID, Kind: u.Kind, Email: emailOf(u), Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, LastSeenAt: u.LastSeenAt, Identities: identities,
 		Limits: Overrides{
 			MaxSessions: u.MaxSessions, MaxSessionTTL: u.MaxSessionTtl, RecordingsQuota: u.RecordingsQuota, AppDataMaxSize: u.AppDataQuota,
 			ReferencesQuota: u.ReferencesQuota, MediaQuota: u.MediaQuota,
@@ -119,17 +99,17 @@ func fromRow(u db.User, passkeys int64) User {
 	}
 }
 
-// email is empty for technical accounts, whose email column holds their id
+// emailOf is empty for accounts without one, whose email column holds their id
 // to stay unique; it has no @, so no sign-in finds them by it.
-func email(u db.User) string {
-	if u.Kind == KindTechnical {
+func emailOf(u db.User) string {
+	if !strings.Contains(u.Email, "@") {
 		return ""
 	}
 	return u.Email
 }
 
 func identity(u db.User) auth.Identity {
-	return auth.Identity{User: u.ID, Name: u.Name, Email: email(u), Groups: []string{}, Admin: u.Role == RoleAdmin, Pending: u.Role == RolePending}
+	return auth.Identity{User: u.ID, Name: u.Name, Email: emailOf(u), Groups: []string{}, Admin: u.Role == RoleAdmin, Pending: u.Role == RolePending}
 }
 
 const touchEvery = 5 * time.Minute
@@ -147,35 +127,6 @@ func (s *Service) Lookup(ctx context.Context, id string) (auth.Identity, error) 
 		if err := s.db.TouchUser(ctx, db.TouchUserParams{LastSeenAt: &now, ID: id}); err != nil {
 			s.log.Warn("could not record last seen", "user", id, "err", err)
 		}
-	}
-	return identity(u), nil
-}
-
-// SignInOIDC implements auth.Directory: the identity provider's verified
-// email finds the user; an unknown one signs up with auth.users.oidcRole, or
-// as admin when the provider says so.
-func (s *Service) SignInOIDC(ctx context.Context, id auth.Identity, admin bool) (auth.Identity, error) {
-	email, err := s.checkEmail(id.Email, nil)
-	if err != nil {
-		return auth.Identity{}, fmt.Errorf("%w: %w", auth.ErrForbidden, err)
-	}
-	u, err := s.db.GetUserByEmail(ctx, email)
-	if err == nil && u.Kind == KindTechnical {
-		return auth.Identity{}, fmt.Errorf("%w: %w", auth.ErrForbidden, ErrTechnical)
-	}
-	if err == nil {
-		return identity(u), nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return auth.Identity{}, err
-	}
-	role := s.cfg.OIDCRole
-	if admin {
-		role = RoleAdmin
-	}
-	u = db.User{ID: newUserID(), Handle: randomBytes(32), Email: email, Name: cmpOr(id.Name, id.User, email), Role: role, CreatedAt: s.now()}
-	if err := s.db.CreateUser(ctx, db.CreateUserParams{ID: u.ID, Handle: u.Handle, Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt, Kind: KindPerson}); err != nil {
-		return auth.Identity{}, err
 	}
 	return identity(u), nil
 }
@@ -198,17 +149,15 @@ func (s *Service) Name(ctx context.Context, id string) string {
 	return u.Name
 }
 
-func (s *Service) checkEmail(raw string, inviteDomains []string) (string, error) {
+func (s *Service) checkEmail(raw string) (string, error) {
 	addr, err := mail.ParseAddress(strings.TrimSpace(raw))
 	if err != nil || addr.Name != "" || !strings.Contains(addr.Address, "@") {
 		return "", fmt.Errorf("%w: enter a valid email address", ErrInvalid)
 	}
 	email := strings.ToLower(addr.Address)
 	domain := email[strings.LastIndex(email, "@")+1:]
-	for _, allowed := range [][]string{s.cfg.AllowedDomains, inviteDomains} {
-		if len(allowed) > 0 && !slices.Contains(allowed, domain) {
-			return "", fmt.Errorf("%w: only addresses at %s may sign up", ErrInvalid, strings.Join(allowed, ", "))
-		}
+	if allowed := s.cfg.AllowedDomains; len(allowed) > 0 && !slices.Contains(allowed, domain) {
+		return "", fmt.Errorf("%w: only addresses at %s may sign up", ErrInvalid, strings.Join(allowed, ", "))
 	}
 	return email, nil
 }
@@ -231,11 +180,6 @@ func randomBytes(n int) []byte {
 	return b
 }
 
-func newToken() (token string, hash []byte) {
-	token = base64.RawURLEncoding.EncodeToString(randomBytes(24))
-	return token, hashToken(token)
-}
-
 func hashToken(token string) []byte {
 	h := sha256.Sum256([]byte(token))
 	return h[:]
@@ -248,4 +192,19 @@ func cmpOr(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func (s *Service) Rename(ctx context.Context, user, name string) error {
+	name, err := cleanName(name)
+	if err != nil {
+		return err
+	}
+	return s.db.RenameUser(ctx, db.RenameUserParams{Name: name, ID: user})
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
 }

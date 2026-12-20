@@ -1,28 +1,21 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { BotIcon, CheckIcon, FingerprintIcon, LifeBuoyIcon, PlusIcon, Trash2Icon, UserPlusIcon } from "lucide-react"
+import { BotIcon, CheckIcon, Trash2Icon, UserPlusIcon } from "lucide-react"
 import { type FormEvent, useState } from "react"
 import { toast } from "sonner"
 import {
   type EffectiveLimits,
-  type Invite,
   type Overrides,
   type Role,
   roleLabel,
   type UserDetail,
   type UserView,
-  useCreateInvite,
   useCreateUser,
-  useDeleteInvite,
   useDeleteUser,
-  useDeleteUserPasskey,
-  useInvites,
-  useRecoveryLink,
   useUpdateUser,
   useUser,
   useUsers,
 } from "@/api/users"
 import { AccessTokensSection } from "@/components/access-tokens"
-import { CopyButton } from "@/components/copy-button"
 import { EmptyPanel, ListPanel, PageHeader, SectionLabel } from "@/components/page"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -40,7 +33,6 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { UserAvatar } from "@/components/user-avatar"
 import { useNow } from "@/hooks/use-now"
@@ -58,7 +50,6 @@ export function validateUsersSearch(search: Record<string, unknown>): { user?: s
 
 export function UsersPage() {
   const list = useUsers()
-  const invites = useInvites()
   const now = useNow(30_000)
   const selected = useSearch({ from: "/_portal/users" }).user
   const navigate = useNavigate({ from: "/users" })
@@ -75,8 +66,8 @@ export function UsersPage() {
           meta="Admins only"
           description={
             <>
-              People sign up with an invite link, or you create their account and send them a link to register a
-              passkey. They sign in with passkeys.
+              Members of your organization get an account the first time they sign in. Add someone beforehand to choose
+              their role and limits.
               {list.data && list.data.allowedDomains.length > 0 && (
                 <> Only addresses at {list.data.allowedDomains.join(", ")} may sign up.</>
               )}
@@ -93,10 +84,6 @@ export function UsersPage() {
               Technical accounts
               {list.data && <Count n={technical.length} />}
             </TabsTrigger>
-            <TabsTrigger value="invites">
-              Invite links
-              {invites.data && <Count n={invites.data.length} />}
-            </TabsTrigger>
           </TabsList>
         </PageHeader>
         {list.isError && (
@@ -107,7 +94,7 @@ export function UsersPage() {
         <TabsContent value="users" className="grid gap-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-muted-foreground text-sm">
-              A new user gets a single-use link to register their first passkey.
+              Someone you add joins their account by the email their provider verified.
             </p>
             <NewUser onOpen={setSelected} />
           </div>
@@ -140,9 +127,6 @@ export function UsersPage() {
               ))}
             </ListPanel>
           )}
-        </TabsContent>
-        <TabsContent value="invites" className="grid gap-3">
-          <InviteList invites={invites.data ?? []} now={now} loading={invites.isPending} />
         </TabsContent>
       </Tabs>
       <Sheet open={!!selected} onOpenChange={(open) => !open && setSelected(undefined)}>
@@ -205,9 +189,9 @@ function UserRow({ user: u, now, onOpen }: { user: UserView; now: number; onOpen
               <span>access tokens only</span>
             ) : (
               <>
-                <span className="truncate">{u.email}</span>
+                {u.email && <span className="truncate">{u.email}</span>}
                 <span>
-                  {u.passkeys} passkey{u.passkeys === 1 ? "" : "s"}
+                  {u.identities} connected account{u.identities === 1 ? "" : "s"}
                 </span>
               </>
             )}
@@ -297,7 +281,6 @@ function UserEditor({
   onDeleted: () => void
 }) {
   const update = useUpdateUser()
-  const removeKey = useDeleteUserPasskey()
   const technical = user.kind === "technical"
   const [name, setName] = useState(user.name)
   const [email, setEmail] = useState(user.email)
@@ -394,7 +377,12 @@ function UserEditor({
             ))}
           </div>
         </div>
-        <Button type="submit" disabled={update.isPending || name.trim() === "" || (!technical && !email.includes("@"))}>
+        <Button
+          type="submit"
+          disabled={
+            update.isPending || name.trim() === "" || (!technical && email !== user.email && !email.includes("@"))
+          }
+        >
           Save changes
         </Button>
       </form>
@@ -404,103 +392,27 @@ function UserEditor({
       ) : (
         <>
           <section className="grid gap-2">
-            <SectionLabel>Passkeys</SectionLabel>
-            {user.passkeys.length === 0 ? (
-              <p className="text-muted-foreground text-sm">
-                No passkeys: the user can only get back in with a recovery link.
-              </p>
+            <SectionLabel>Connected accounts</SectionLabel>
+            {user.connected.length === 0 ? (
+              <p className="text-muted-foreground text-sm">None yet: the first sign-in with this email connects one.</p>
             ) : (
               <ul className="divide-y divide-dashed rounded-xl border">
-                {user.passkeys.map((p) => (
-                  <li key={p.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                    <FingerprintIcon className="text-muted-foreground size-4" />
-                    <div className="grid min-w-0 flex-1">
-                      <span className="truncate">{p.name}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {p.lastUsedAt ? `used ${formatRelative(p.lastUsedAt, now)}` : "never used"}
-                      </span>
-                    </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label="Remove passkey"
-                      disabled={removeKey.isPending}
-                      onClick={() =>
-                        removeKey.mutate({ id: user.id, passkey: p.id }, { onError: (e) => toast.error(e.message) })
-                      }
-                    >
-                      <Trash2Icon />
-                    </Button>
+                {user.connected.map((c) => (
+                  <li key={c.provider} className="grid min-w-0 px-3 py-2 text-sm">
+                    <span className="truncate">
+                      {c.provider} · {c.label}
+                    </span>
+                    <span className="text-muted-foreground text-xs">used {formatRelative(c.lastUsedAt, now)}</span>
                   </li>
                 ))}
               </ul>
             )}
-            <RecoverySection id={user.id} />
           </section>
           <AccessTokensSection now={now} user={user.id} canCreate={false} hideEmpty />
         </>
       )}
 
       <DeleteUser user={user} onDeleted={onDeleted} />
-    </div>
-  )
-}
-
-const ttlOptions = [
-  { value: "3600", label: "1 hour" },
-  { value: "86400", label: "1 day" },
-  { value: "604800", label: "7 days" },
-  { value: "2592000", label: "30 days" },
-]
-
-function RecoverySection({ id }: { id: string }) {
-  const recovery = useRecoveryLink()
-  const [ttl, setTtl] = useState("86400")
-  return (
-    <div className="grid gap-2 rounded-xl border border-dashed p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <LifeBuoyIcon className="size-4" />
-        <span className="flex-1 text-sm">Recovery link to register a new passkey</span>
-        <Select value={ttl} onValueChange={setTtl}>
-          <SelectTrigger size="sm" className="w-30">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ttlOptions.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={recovery.isPending}
-          onClick={() => recovery.mutate({ id, ttl: Number(ttl) })}
-        >
-          Create
-        </Button>
-      </div>
-      {recovery.data && (
-        <LinkBox
-          link={recovery.data.link}
-          note="Single use; earlier recovery links stop working. It is shown only now."
-        />
-      )}
-      {recovery.isError && <p className="text-destructive text-sm">{recovery.error.message}</p>}
-    </div>
-  )
-}
-
-function LinkBox({ link, note }: { link: string; note: string }) {
-  return (
-    <div className="grid min-w-0 gap-1">
-      <div className="bg-muted flex min-w-0 items-center gap-1 rounded-[9px] border px-2 py-1">
-        <code className="min-w-0 flex-1 truncate font-mono text-xs">{link}</code>
-        <CopyButton text={link} label="Copy link" />
-      </div>
-      <p className="text-muted-foreground text-xs">{note}</p>
     </div>
   )
 }
@@ -521,7 +433,7 @@ function DeleteUser({ user, onDeleted }: { user: UserDetail; onDeleted: () => vo
             <DialogDescription>
               {user.kind === "technical"
                 ? "Its access tokens stop working at once."
-                : "Their passkeys and access tokens are removed and they are signed out."}{" "}
+                : "Their access tokens are removed and they are signed out. A member of your organization can sign in again and gets a new account."}{" "}
               Devices they run keep going until stopped or reaped; their recordings and app data stay until they expire.
             </DialogDescription>
           </DialogHeader>
@@ -551,198 +463,12 @@ function DeleteUser({ user, onDeleted }: { user: UserDetail; onDeleted: () => vo
   )
 }
 
-const expiryOptions = [
-  { value: "86400", label: "in 1 day" },
-  { value: "604800", label: "in 7 days" },
-  { value: "2592000", label: "in 30 days" },
-  { value: "0", label: "never" },
-]
-
-function InviteList({ invites, now, loading }: { invites: Invite[]; now: number; loading: boolean }) {
-  const remove = useDeleteInvite()
-  return (
-    <>
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-muted-foreground text-sm">
-          A link signs people up with its role. Use &quot;waiting for approval&quot; for an open link you approve by
-          hand.
-        </p>
-        <NewInvite />
-      </div>
-      {loading ? (
-        <Skeleton className="h-32 rounded-2xl" />
-      ) : invites.length === 0 ? (
-        <EmptyPanel>No invite links yet.</EmptyPanel>
-      ) : (
-        <ListPanel>
-          {invites.map((inv) => {
-            const expired =
-              (inv.expiresAt && new Date(inv.expiresAt).getTime() <= now) || (inv.singleUse && inv.uses > 0)
-            return (
-              <li key={inv.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="grid min-w-0 flex-1 gap-0.5">
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-medium">{inv.note || "Invite link"}</span>
-                    <RoleBadge role={inv.role} />
-                    {expired && <Badge variant="secondary">{inv.singleUse && inv.uses > 0 ? "used" : "expired"}</Badge>}
-                  </div>
-                  <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-                    <span>{inv.singleUse ? "single use" : `reusable · used ${inv.uses}×`}</span>
-                    <span>
-                      {inv.expiresAt
-                        ? `${new Date(inv.expiresAt).getTime() > now ? "expires" : "expired"} ${formatRelative(inv.expiresAt, now)}`
-                        : "never expires"}
-                    </span>
-                    {inv.domains.length > 0 && <span>{inv.domains.join(", ")}</span>}
-                    <span>created {formatRelative(inv.createdAt, now)}</span>
-                  </div>
-                </div>
-                {inv.link && !expired && <CopyButton text={inv.link} label="Copy link" className="size-9" />}
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Revoke"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(inv.id)}
-                >
-                  <Trash2Icon />
-                </Button>
-              </li>
-            )
-          })}
-        </ListPanel>
-      )}
-    </>
-  )
-}
-
-function NewInvite() {
-  const create = useCreateInvite()
-  const [open, setOpen] = useState(false)
-  const [role, setRole] = useState<Role>("user")
-  const [ttl, setTtl] = useState("604800")
-  const [singleUse, setSingleUse] = useState(true)
-  const [domains, setDomains] = useState("")
-  const [note, setNote] = useState("")
-
-  const start = () => {
-    create.reset()
-    setOpen(true)
-  }
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    create.mutate({
-      role,
-      ttl: Number(ttl),
-      singleUse,
-      note,
-      domains: domains
-        .split(/[\s,]+/)
-        .map((d) => d.trim())
-        .filter(Boolean),
-    })
-  }
-
-  return (
-    <>
-      <Button size="sm" onClick={start}>
-        <PlusIcon />
-        New invite
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="grid-cols-[minmax(0,1fr)]">
-          <DialogHeader>
-            <DialogTitle>New invite link</DialogTitle>
-            <DialogDescription>Anyone with the link can sign up while it is valid.</DialogDescription>
-          </DialogHeader>
-          {create.data ? (
-            <LinkBox
-              link={create.data.link}
-              note={singleUse ? "It works once." : "It works until it expires or you revoke it."}
-            />
-          ) : (
-            <form id="new-invite" onSubmit={submit} className="grid gap-4">
-              <div className="grid gap-2">
-                <Label>Role of new users</Label>
-                <Select value={toSelect(role)} onValueChange={(v) => setRole(fromSelect(v))}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="user">User</SelectItem>
-                    <SelectItem value="admin">Admin</SelectItem>
-                    <SelectItem value={PENDING}>Waiting for approval</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <Label>Expires</Label>
-                  <Select value={ttl} onValueChange={setTtl}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {expiryOptions.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="single-use">Single use</Label>
-                  <Switch id="single-use" checked={singleUse} onCheckedChange={setSingleUse} className="mt-2" />
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="invite-domains">Email domains (optional)</Label>
-                <Input
-                  id="invite-domains"
-                  placeholder="example.com, example.org"
-                  value={domains}
-                  onChange={(e) => setDomains(e.target.value)}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="invite-note">Note (optional)</Label>
-                <Input
-                  id="invite-note"
-                  placeholder="Who it is for"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  maxLength={200}
-                />
-              </div>
-              {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
-            </form>
-          )}
-          <DialogFooter>
-            {create.data ? (
-              <Button key="done" type="button" onClick={() => setOpen(false)}>
-                Done
-              </Button>
-            ) : (
-              <Button key="create" type="submit" form="new-invite" disabled={create.isPending}>
-                <UserPlusIcon />
-                Create link
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-}
-
 function NewUser({ onOpen }: { onOpen: (id: string) => void }) {
   const create = useCreateUser()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [role, setRole] = useState<Role>("user")
-  const [ttl, setTtl] = useState("604800")
 
   const start = () => {
     create.reset()
@@ -752,7 +478,15 @@ function NewUser({ onOpen }: { onOpen: (id: string) => void }) {
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    create.mutate({ kind: "person", name, email, role, ttl: Number(ttl) })
+    create.mutate(
+      { kind: "person", name, email, role },
+      {
+        onSuccess: (made) => {
+          setOpen(false)
+          onOpen(made.id)
+        },
+      },
+    )
   }
 
   return (
@@ -764,90 +498,44 @@ function NewUser({ onOpen }: { onOpen: (id: string) => void }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="grid-cols-[minmax(0,1fr)]">
           <DialogHeader>
-            <DialogTitle>{create.data ? `${create.data.user.name} is added` : "New user"}</DialogTitle>
+            <DialogTitle>New user</DialogTitle>
             <DialogDescription>
-              {create.data
-                ? "Send them this link: it registers their first passkey and signs them in."
-                : "The account has no passkey until they open the link you send them."}
+              They still sign in through your organization&apos;s provider; the email has to match the one it verified.
             </DialogDescription>
           </DialogHeader>
-          {create.data?.link ? (
-            <LinkBox
-              link={create.data.link.link}
-              note={`Single use, expires ${new Date(create.data.link.expiresAt).toLocaleString()}. It is shown only now; make a new one from the user's page if it gets lost.`}
-            />
-          ) : (
-            <form id="new-user" onSubmit={submit} className="grid gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="new-user-name">Name</Label>
-                <Input id="new-user-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="new-user-email">Email</Label>
-                <Input id="new-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <Label>Role</Label>
-                  <Select value={toSelect(role)} onValueChange={(v) => setRole(fromSelect(v))}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="user">User</SelectItem>
-                      <SelectItem value="admin">Admin</SelectItem>
-                      <SelectItem value={PENDING}>Waiting for approval</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label>Link expires in</Label>
-                  <Select value={ttl} onValueChange={setTtl}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {ttlOptions.map((o) => (
-                        <SelectItem key={o.value} value={o.value}>
-                          {o.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
-            </form>
-          )}
+          <form id="new-user" onSubmit={submit} className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="new-user-name">Name</Label>
+              <Input id="new-user-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-user-email">Email</Label>
+              <Input id="new-user-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div className="grid gap-2">
+              <Label>Role</Label>
+              <Select value={toSelect(role)} onValueChange={(v) => setRole(fromSelect(v))}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="user">User</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                  <SelectItem value={PENDING}>Waiting for approval</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {create.isError && <p className="text-destructive text-sm">{create.error.message}</p>}
+          </form>
           <DialogFooter>
-            {create.data ? (
-              <>
-                <Button
-                  key="open"
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setOpen(false)
-                    if (create.data) onOpen(create.data.user.id)
-                  }}
-                >
-                  Set limits
-                </Button>
-                <Button key="done" type="button" onClick={() => setOpen(false)}>
-                  Done
-                </Button>
-              </>
-            ) : (
-              <Button
-                key="create"
-                type="submit"
-                form="new-user"
-                disabled={create.isPending || name.trim() === "" || !email.includes("@")}
-              >
-                <UserPlusIcon />
-                Create user
-              </Button>
-            )}
+            <Button
+              type="submit"
+              form="new-user"
+              disabled={create.isPending || name.trim() === "" || !email.includes("@")}
+            >
+              <UserPlusIcon />
+              Create user
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -873,11 +561,11 @@ function NewTechnical({ onOpen }: { onOpen: (id: string) => void }) {
     e.preventDefault()
     const limits: Overrides = devices.trim() ? { maxSessions: Math.round(Number(devices)) } : {}
     create.mutate(
-      { kind: "technical", name, role, ttl: 604800, limits },
+      { kind: "technical", name, role, limits },
       {
         onSuccess: (made) => {
           setOpen(false)
-          onOpen(made.user.id)
+          onOpen(made.id)
         },
       },
     )
@@ -894,8 +582,8 @@ function NewTechnical({ onOpen }: { onOpen: (id: string) => void }) {
           <DialogHeader>
             <DialogTitle>New technical account</DialogTitle>
             <DialogDescription>
-              For CI suites and WebDriver runs. It has no email or passkey and never signs in; it works only through
-              access tokens you issue on its page next.
+              For CI suites and WebDriver runs. It has no email and never signs in; it works only through access tokens
+              you issue on its page next.
             </DialogDescription>
           </DialogHeader>
           <form id="new-technical" onSubmit={submit} className="grid gap-4">
