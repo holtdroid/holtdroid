@@ -1,5 +1,5 @@
 import { HourglassIcon, KeyRoundIcon, LogOutIcon } from "lucide-react"
-import { type FormEvent, type ReactNode, useState } from "react"
+import { type FormEvent, type ReactNode, useEffect, useState } from "react"
 import { type Provider, useAuth, useLogin, useLogout } from "@/api/queries"
 import { ProviderIcon } from "@/components/provider-icon"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import { linkedPassword } from "@/lib/auth-link"
 import logo from "@/logo.svg"
 
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -108,6 +109,12 @@ function Pending({ name }: { name: string }) {
 function PasswordForm() {
   const login = useLogin()
   const [password, setPassword] = useState("")
+  const { mutate } = login
+
+  useEffect(() => {
+    const linked = linkedPassword()
+    if (linked) mutate(linked)
+  }, [mutate])
 
   const submit = (e: FormEvent) => {
     e.preventDefault()

@@ -10,6 +10,7 @@ import { AppShell } from "@/components/app-shell"
 import { AuthGate } from "@/components/auth-gate"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { takeAuthLink } from "@/lib/auth-link"
 import { AccountPage } from "@/pages/account"
 import { ScriptsPage, validateScriptsSearch } from "@/pages/scripts"
 import { AppDataPage } from "@/pages/app-data"
@@ -26,6 +27,8 @@ import { RecordingsPage } from "@/pages/recordings"
 import { SessionPage } from "@/pages/session"
 import { UsagePage, validateUsageSearch } from "@/pages/usage"
 import { UsersPage, validateUsersSearch } from "@/pages/users"
+
+takeAuthLink()
 
 const onUnauthorized = (error: Error) => {
   if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: ["auth"] })

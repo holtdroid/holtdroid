@@ -85,6 +85,12 @@ auth:
 The sign-in page asks for the password once, then hands out a random name just
 like the anonymous mode. Failed attempts are slowed down.
 
+To let people in with one click, put the password into the link:
+`https://android.example.com/#auth=<password>`. It works on any page of the
+portal. The part after `#` never reaches the server or its logs, and the
+portal removes it from the address bar. Percent-encode special characters.
+The link is the password: whoever has it can sign in.
+
 ## OIDC
 
 Any OpenID Connect provider works (Authelia, Keycloak, Authentik, Dex, Google,

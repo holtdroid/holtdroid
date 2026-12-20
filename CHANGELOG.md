@@ -38,6 +38,8 @@ Everything under `internal/` may change at any time.
   Configure a provider and `auth.users.admins` before upgrading; the api
   refuses to start without a provider. Accounts stay and are found by
   verified email; passkeys and invites are deleted.
+- `auth.mode: password` signs people in from a link: `#auth=<password>` on any
+  page of the portal.
 
 ### Web packages
 
