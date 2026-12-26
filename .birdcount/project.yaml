@@ -1,0 +1,7 @@
+title: Holtdroid
+description: Self-hosted Android sandboxes in a browser tab for APK and WebView testing
+url: https://holtdroid.dev/
+accent:
+  light: "#188649"
+  dark: "#3ddc84"
+glow: ["#14b8a6", "#a3e635"]
