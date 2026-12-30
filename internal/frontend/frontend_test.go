@@ -376,6 +376,12 @@ func TestFrontendCrawlsOneRevisionAtATimeBrowserFirst(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	for f.Status("@bbbbbbbbbbbbbbbb").State == StateWarming {
+		if time.Now().After(deadline) {
+			t.Fatal("the last crawl did not finish")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func TestFrontendArchivesListedAndDeleted(t *testing.T) {
