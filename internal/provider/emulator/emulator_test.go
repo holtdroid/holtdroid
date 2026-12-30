@@ -97,6 +97,11 @@ func TestRender(t *testing.T) {
 		}, "", nil, "tablet", "", nil},
 		{"appdata", func(c *Config) {}, "", &contract.AppDataRestore{URL: "http://holtdroid-api-internal:8081/internal/app-data/x.tar.zst", Cache: true}, "", "", nil},
 		{"pinned", func(c *Config) { c.ImagePullPolicy = "Always" }, "", nil, "", "", nil},
+		{"elastic", func(c *Config) {
+			elastic(c)
+			c.NodeSelector = "holtdroid/sessions=true"
+			c.PodAnnotations = []Annotation{{Name: "karpenter.sh/do-not-disrupt", Value: "true"}}
+		}, "", nil, "", "", nil},
 		{"webview", func(c *Config) {}, "", nil, "", "14", &contract.WebViewInstall{
 			URL: "http://holtdroid-api-internal:8081/internal/webview/Y2hyb21pdW0tMTU4LmFwaw", Version: "158.0.8123.0", Frontend: "7d74334854bbfcbaf1c955e86589d8b7cc9acc31",
 			ABI: "x86_64",
@@ -139,7 +144,11 @@ func TestRender(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pod := p.renderPod("0a1b2c3d4e", "k3s-1-2", "k3s-1", r, session.Device{Screen: screen, RefreshRate: 30, Version: version, Image: image, Location: tt.location}, epoch)
+			place := placement{slot: "k3s-1-2", node: "k3s-1", arch: archAMD64}
+			if cfg.Mode == ModeElastic {
+				place = placement{slot: "elastic-2", arch: archARM64}
+			}
+			pod := p.renderPod("0a1b2c3d4e", place, r, session.Device{Screen: screen, RefreshRate: 30, Version: version, Image: image, Location: tt.location}, epoch)
 			got, err := yaml.Marshal(pod)
 			if err != nil {
 				t.Fatal(err)
@@ -285,6 +294,17 @@ func TestValidate(t *testing.T) {
 			c.Nodes = map[string]Node{"core": {Resources: Resources{Requests: map[string]string{"memory": "much"}}}}
 		}},
 		{"pull policy", func(c *Config) { c.ImagePullPolicy = "Sometimes" }},
+		{"mode", func(c *Config) { c.Mode = "cloud" }},
+		{"arch", func(c *Config) { c.Arch = "riscv64" }},
+		{"elastic without slots", func(c *Config) { c.Mode = ModeElastic }},
+		{"elastic with nodes", func(c *Config) {
+			c.Mode, c.Slots = ModeElastic, 2
+			c.Nodes = map[string]Node{"core": {Slots: 2}}
+		}},
+		{"elastic start timeout", func(c *Config) {
+			c.Mode, c.Slots = ModeElastic, 2
+			c.Elastic.StartTimeout = 0
+		}},
 		{"vpn", func(c *Config) {
 			c.VPN.Locations = []vpn.Location{{ID: "direct", Outbound: map[string]any{"type": "direct"}}}
 		}},
@@ -553,7 +573,7 @@ func TestPendingDetail(t *testing.T) {
 		{waiting("CreateContainerConfigError"), "CreateContainerConfigError: boom"},
 	}
 	for _, tt := range tests {
-		if got := pending(corev1.Pod{Status: tt.status}); got != tt.want {
+		if got := pending(corev1.Pod{Labels: map[string]string{labelNode: "k3s-1"}, Status: tt.status}); got != tt.want {
 			t.Errorf("%+v: detail %q, want %q", tt.status, got, tt.want)
 		}
 	}

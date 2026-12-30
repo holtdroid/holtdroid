@@ -254,7 +254,12 @@ uploads/3f9a1c02b7d4/my.apk.meta.json
   or cordoned nodes are `offline`. A session takes the first free slot and
   its Pod is pinned to the slot's node with required node affinity and
   labelled with both (decisions.md #29, #82). When no slot is free,
-  launching is disabled in the UI.
+  launching is disabled in the UI. With `mode: elastic` (decision #246) the
+  provider offers `slots` slots with ids `elastic-<n>` that belong to no
+  node; their Pods carry only `nodeSelector`, `arch` and tolerations, stay
+  Pending when nothing fits so that a cluster autoscaler adds a node, and
+  fail after `elastic.startTimeout` (the provider sets the Pod's phase to
+  `Failed`, so nothing schedules it later). A provider offers one CPU architecture.
 - **Maintenance** (decisions.md #79): admins hold a slot, or a whole
   provider, from the Inventory page. A held slot reports `maintenance` and
   takes no new sessions; a running session keeps going and the slot reads
@@ -296,6 +301,12 @@ system heap `/dev/dma_heap/system` when the node has it (#238) and
 (each container mounts its own binderfs) and every loop device. In the
 container holtdroid-redroid's init wrapper mounts a writable cgroup2 and
 makes `/sys/devices/virtual/block` writable under a read-only `/sys`.
+
+While the plugin serves the runtime it touches
+`/run/holtdroid/<namespace>/session-devices` on the node every 3 s. Pods of `mode: elastic` have an init container
+(`wait-for-devices`, session image) that waits for a fresh one, because on a
+node added for the Pod both start at once; it gives up after
+`elastic.startTimeout` (decision #246).
 
 All three share the Pod's network namespace. Plus a Secret (sing-box config,
 may contain VPN credentials) with an ownerReference to the Pod, so it is
@@ -1291,7 +1302,7 @@ one Linux x86_64 host (decision #207):
 | Concern            | Kubernetes (`provider-emulator`) | Docker (`provider-docker`)                                                                                    |
 | ------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Session state      | Pod labels/annotations           | Container labels (`holtdroid.session=…`) + optional `stateFile` for mutable `lastActivity`/`artifactRef`/holds |
-| Slots              | `slotsPerNode` on matching nodes | Fixed `slots` per host (CPU/RAM budget)                                                                       |
+| Slots              | `slotsPerNode` on matching nodes, or `slots` bound to no node (`mode: elastic`) | Fixed `slots` per host (CPU/RAM budget)                                                                       |
 | VPN                | `vpn` container in the Pod       | `sing-box` container owns netns; `android` and `agent` join it with `network_mode: container:<vpn>`           |
 | Without VPN        | Pod netns                        | `android` container owns netns; `agent` joins it with `network_mode: container:<android>`                     |
 | Per-session secret | Secret with ownerReference       | `config.json` uploaded into `vpn` container via `PUT /containers/{id}/archive` before start                   |

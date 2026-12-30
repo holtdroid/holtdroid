@@ -87,6 +87,19 @@ nodeInfo:
 | `maintenance`              | Name of the ConfigMap in `namespace` that keeps maintenance holds. The provider creates it on the first hold. Empty turns holds off                                                                                                                                                                                                                        |
 | `nodeInfo`                 | Label `selector` and `port` of the `holtdroid node-info` Pods that describe session nodes on the Inventory page. Empty selector: Node objects only                                                                                                                                                                                                         |
 
+More keys choose where capacity comes from; [Capacity and autoscaling](/configuration/autoscaling/)
+explains them:
+
+| Key                    | Default | Meaning                                                                                                                                                                             |
+| ---------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                 | `nodes` | `nodes`: slots on the nodes that exist. `elastic`: `slots` devices bound to no node, so a cluster autoscaler can add nodes, also from zero                                          |
+| `arch`                 | empty   | `amd64` or `arm64`. Empty: detected from the nodes, `amd64` in `mode: elastic`. Nodes of the other architecture aren't used                                                         |
+| `elastic.names`        | `[]`    | Labels of elastic slots, in order; the rest are "Device N"                                                                                                                          |
+| `elastic.startTimeout` | `10m`   | A session that no node has taken for this long fails                                                                                                                                |
+| `podAnnotations`       | `[]`    | Annotations of session Pods, `{ name, value }` each. The chart takes a map in `session.podAnnotations` and sets the ones that keep autoscalers from removing a node under a session |
+
+The rest of this section describes `mode: nodes`.
+
 Every matching node has `slotsPerNode` slots, named `<node>-1`, `<node>-2`,
 …, and labelled with those ids unless `nodes.<name>.names` gives them
 labels; the Inventory page shows both. A session takes the first free
@@ -109,7 +122,8 @@ whatever else the node runs.
 - Linux with binder (`CONFIG_ANDROID_BINDERFS`); ashmem is not needed.
 - A GPU with a Mesa driver and a render node (`/dev/dri/renderD128`): Intel
   and AMD integrated graphics work. WebGL runs on it; WebGPU is not
-  available in WebView.
+  available in WebView. Without one set `redroid.gpu: ""`: Android draws on
+  the CPU, and the node needs `/dev/dma_heap/system` for the screen stream.
 - For [network conditions](#network-conditions): the `sch_netem`, `sch_htb`, `ifb`, `cls_u32`,
   `act_mirred` and `cls_matchall` kernel modules (stock distribution kernels
   have them; they load on first use).
@@ -140,7 +154,8 @@ whatever else the node runs.
   enforced and what to add (AppArmor, kernel updates, separate nodes for
   untrusted APKs).
 
-Sessions run `x86_64` and 32-bit `x86` apps natively. Apps with only
+On `arm64` nodes sessions run `arm64-v8a` apps natively and nothing else. On
+`amd64` nodes they run `x86_64` and 32-bit `x86` apps natively. Apps with only
 `arm64-v8a` native code run through `libndk_translation`; separate ARM
 executables don't (that would need `binfmt_misc` on the node). When a
 version of an app has both an x86 and an ARM build, a launch on a virtual
@@ -208,7 +223,13 @@ session Pods in the provider's namespace that carry the
 `holtdroid/devices` annotation, which the provider sets on unprivileged
 sessions, and replaces that container's seccomp profile with the one above
 (the Pod asks for `RuntimeDefault`, which blocks `userfaultfd`). A session started while the plugin isn't running gets no devices
-and fails to boot. What these limits do and don't protect is in
+and fails to boot. In `mode: elastic`, where a new node starts both at once,
+the plugin keeps the file `/run/holtdroid/<namespace>/session-devices` on the
+node fresh while it serves the runtime, and an init container of the session
+waits for it, for `elastic.startTimeout` at most.
+`sessionDevices.kernelModules` makes the chart load modules such as
+`binder_linux` first, from a privileged init container, and
+`installKernelModules` installs them with `apt`. What these limits do and don't protect is in
 [Emulator isolation](/operations/emulator-security/).
 
 ## Screens and Android versions
@@ -423,6 +444,9 @@ ClusterRole to list Nodes. The chart fills `namespace`, `image` and
 providers:
   emulator:
     enabled: true
+    mode: nodes # or elastic
+    arch: "" # amd64 | arm64; empty: detected
+    elastic: { names: [], startTimeout: 10m, spare: 0 } # spare: room kept free by placeholder Pods
     slots: 0
     slotsPerNode: 1
     nodeSelector: { holtdroid/sessions: "true" } # a map here; the chart turns it into a selector
@@ -456,6 +480,8 @@ providers:
       enabled: true # DaemonSet of holtdroid node-info for the Inventory page
     sessionDevices: # DaemonSet of holtdroid session-devices, unless redroid.privileged
       socket: /var/run/nri/nri.sock # the runtime's NRI socket on the nodes
+      kernelModules: [] # loaded on each node first, e.g. [binder_linux]
+      installKernelModules: false # apt-install linux-modules-extra when they are missing
 ```
 
 The chart names the maintenance ConfigMap

@@ -4,13 +4,14 @@ Snapshot for whoever continues the work — human or agent. Update the
 "Where things stand" and "Next steps" sections whenever a phase moves; the
 rest changes rarely.
 
-_Last updated: 2026-12-09._
+_Last updated: 2026-12-30._
 
 ## Where things stand
 
 **Works today** (deployed at https://holtdroid.homelab.example, see "Maintainer's
 deployment"):
 
+- **Elastic mode for node autoscalers** (decision #246, 2026-12-30, unit tests plus a manual run on an arm64 Ubuntu 24.04 VM with k3s and no binder: launch with no matching node, the node labelled later, modules installed by the chart, Android 15 ready and streaming; 36 s from launch to ready on a warm node; spare Pods preempted, the start timeout final): the emulator provider's `mode: elastic` offers `slots` devices bound to no node, so Karpenter, Cluster Autoscaler or GKE add nodes for Pending session Pods, also from zero; `arch` (arm64 nodes on Kubernetes), `elastic.spare`, `sessionDevices.kernelModules`. Docs: Capacity and autoscaling, AWS, Google Cloud. Not run on a live EKS or GKE cluster yet. The maintainer's deployment doesn't use it. The run also found that nodes without a GPU had a black screen on Kubernetes: the session-devices Pod couldn't see `/dev/dma_heap`, now mounted when `redroid.gpu` is empty (#238).
 - **provider-docker on an untrusted network** (decision #242, 2026-12-09, unit and end-to-end tests through `httptest` TLS servers): provider-docker's `publicURL` (agents proxied under `/agents/{id}`), `token`, `tls` and `relay.listen`; the api's `providers[].token`, `ca`, `internalURL` and `relay` (a WebSocket with yamux the api keeps open, carrying agents' internal requests back). No connection starts on the provider's side; browsers' cookies and tokens never reach it. SSH tunnels (`holtdroid connect`, SSH ADB, published ports) go gateway → api `/internal/tunnels/{provider}/{id}` → provider `/tunnels/{id}` with the token (decision #244).
 
 - **Public Go packages for Molo** (decision #228, 2026-12-03, phase E wave 1): `contract`, `session`, `provider/docker`, `provider/fake`, `vpn`, `hostinfo`, `secrets`, `storage`, `telemetry`, `audit`, `mcpfmt` and `apk` live at the module root and can be imported by other modules; the ssh-gateway APIs and the agent tunnel protocol moved to `internal/contract/sshgw`, `ShellPolicy` to `contract`, `ValidDexopt` to `session`. `internal/publicapi` fails `make test` when a public package exposes an internal type; `CHANGELOG.md` holds the versioning rule. No behaviour change. Next in the phase: `apidiff` in CI, `doc.go` files, `doctor`, `contract/conformance`.

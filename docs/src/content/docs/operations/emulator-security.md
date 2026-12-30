@@ -24,6 +24,13 @@ namespace) with three containers sharing a network namespace.
 | `agent`   | root    | All capabilities dropped, `allowPrivilegeEscalation: false`; `NET_ADMIN` only when VPN locations are configured. Mounts the node's `/sys/fs/cgroup` read-only                                                                                                                                                                                            |
 | `vpn`     | image's | Only with VPN locations: sing-box with `NET_ADMIN` and the node's `/dev/net/tun`                                                                                                                                                                                                                                                                         |
 
+In [`mode: elastic`](/configuration/autoscaling/) an unprivileged session
+also has the init container `wait-for-devices`, without capabilities, that
+mounts the node's `/run/holtdroid/<namespace>` read-only. On a cloud, a session on a node
+can also reach whatever the node's own identity can: keep that role minimal
+and block the metadata service ([AWS](/configuration/aws/),
+[Google Cloud](/configuration/google-cloud/)).
+
 The full capability and device lists, and how `holtdroid session-devices`
 (an [NRI](https://github.com/containerd/nri) plugin run as a DaemonSet on
 the session nodes) hands the `android` container its devices and seccomp
@@ -78,6 +85,10 @@ without configuration:
 - **The plugin's reach is narrow.** `session-devices` runs as root without
   capabilities and changes only the `android` container of Pods in the
   provider's namespace that carry the `holtdroid/devices` annotation.
+  `sessionDevices.kernelModules` (empty by default) adds a privileged init
+  container in the node's PID namespace to that DaemonSet, which loads the
+  modules and, with `installKernelModules`, runs `apt` on the node. Put the
+  modules into the node image instead where you can.
 - **Node sysctls stay untouched.** holtdroid-redroid's init wrapper
   remounts `/proc/sys` read-only except `/proc/sys/net`, which belongs to
   the Pod's network namespace.

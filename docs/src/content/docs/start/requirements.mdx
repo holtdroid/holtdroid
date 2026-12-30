@@ -142,6 +142,8 @@ The Lima VM gets a 100 GiB disk. On Linux, 60 GB free is a comfortable start.
   `ImageVolume` feature gate.
 - **containerd 2.0+** or **CRI-O 1.26+** with [NRI](https://github.com/containerd/nri) enabled, for the session-devices
   plugin. Without NRI set `redroid.privileged: true`.
+- On EKS and GKE: Ubuntu node images. See [Capacity and autoscaling](/configuration/autoscaling/),
+  [AWS](/configuration/aws/) and [Google Cloud](/configuration/google-cloud/).
 - The namespace at Pod Security level **`privileged`**.
 - **Nodes dedicated to sessions**, labelled (`holtdroid/sessions=true`) and ideally tainted: root inside a device can
   reach the node's kernel. See [Emulator isolation](/operations/emulator-security/).

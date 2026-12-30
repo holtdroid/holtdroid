@@ -107,6 +107,11 @@ func (p *Provider) Inventory(ctx context.Context) (contract.Inventory, error) {
 	if err != nil {
 		return contract.Inventory{}, err
 	}
+	if p.cfg.Mode == ModeElastic {
+		if err := p.locate(ctx, &c); err != nil {
+			return contract.Inventory{}, err
+		}
+	}
 	sessions := map[string]string{}
 	for _, pod := range c.pods {
 		sessions[pod.Labels[labelSlot]] = pod.Labels[labelSession]
@@ -117,9 +122,13 @@ func (p *Provider) Inventory(ctx context.Context) (contract.Inventory, error) {
 	for i, slot := range c.Slots {
 		d := &inv.Devices[i]
 		d.Slot, d.Session = slot, sessions[slot.ID]
-		host := nodeHost(c.nodes[i])
+		node, ok := c.nodes[c.places[i].node]
+		if !ok {
+			continue
+		}
+		host := nodeHost(node)
 		d.Host = &host
-		switch url, ok := urls[c.nodes[i].Name]; {
+		switch url, ok := urls[node.Name]; {
 		case p.cfg.NodeInfo.Selector == "":
 		case urlErr != nil:
 			d.Error = urlErr.Error()
@@ -138,6 +147,22 @@ func (p *Provider) Inventory(ctx context.Context) (contract.Inventory, error) {
 	}
 	wg.Wait()
 	return inv, nil
+}
+
+// locate fills in the nodes that elastic slots' Pods were scheduled to.
+func (p *Provider) locate(ctx context.Context, c *snapshot) error {
+	nodes, err := p.kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("list nodes: %w", err)
+	}
+	c.nodes = map[string]corev1.Node{}
+	for _, n := range nodes.Items {
+		c.nodes[n.Name] = n
+	}
+	for i, s := range c.Slots {
+		c.places[i].node = s.Group
+	}
+	return nil
 }
 
 func (p *Provider) nodeInfoURLs(ctx context.Context) (map[string]string, error) {

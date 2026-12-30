@@ -1,5 +1,8 @@
 {{- $e := .Values.providers.emulator -}}
 {{- if $e.enabled }}
+{{- if and (eq $e.mode "elastic") (not $e.slots) }}
+{{- fail "providers.emulator.mode elastic needs providers.emulator.slots, the most sessions at once" }}
+{{- end }}
 {{- $name := include "holtdroid.fullname" . -}}
 {{- $component := "provider-emulator" -}}
 {{- $sessionImage := printf "%s:%s" $e.session.image.repository ($e.session.image.tag | default (include "holtdroid.tag" .)) -}}
@@ -15,9 +18,17 @@
 {{- range .Values.imagePullSecrets }}
 {{- $pullSecrets = append $pullSecrets .name -}}
 {{- end }}
+{{- $podAnnotations := list -}}
+{{- range $k, $v := $e.session.podAnnotations }}
+{{- $podAnnotations = append $podAnnotations (dict "name" $k "value" (toString $v)) -}}
+{{- end }}
 {{- $cfg := dict
   "listen" ":8080"
   "namespace" .Release.Namespace
+  "mode" $e.mode
+  "arch" $e.arch
+  "elastic" (dict "names" $e.elastic.names "startTimeout" $e.elastic.startTimeout)
+  "podAnnotations" $podAnnotations
   "slots" $e.slots
   "slotsPerNode" $e.slotsPerNode
   "fillOrder" $e.fillOrder
@@ -87,6 +98,11 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [get, list, create, delete, patch]
+  {{- if eq $e.mode "elastic" }}
+  - apiGroups: [""]
+    resources: [pods/status]
+    verbs: [update]
+  {{- end }}
   - apiGroups: [""]
     resources: [secrets]
     verbs: [create]
@@ -372,12 +388,38 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with $e.sessionDevices.kernelModules }}
+      hostPID: true
+      initContainers:
+        - name: kernel-modules
+          image: {{ $sessionImage }}
+          imagePullPolicy: {{ $e.session.image.pullPolicy }}
+          command: [nsenter, --target, "1", --mount, --net, --, sh, -ec]
+          args:
+            - |
+              modprobe -a {{ join " " . }} && exit
+              {{- if $e.sessionDevices.installKernelModules }}
+              export DEBIAN_FRONTEND=noninteractive
+              dpkg --configure -a
+              for i in $(seq 30); do apt-get update && break; sleep 5; done
+              apt-get install -y -o DPkg::Lock::Timeout=300 "linux-modules-extra-$(uname -r)"
+              modprobe -a {{ join " " . }}
+              {{- else }}
+              exit 1
+              {{- end }}
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            privileged: true
+      {{- end }}
       containers:
         - name: session-devices
           image: {{ include "holtdroid.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: [session-devices]
           env:
+            - { name: HOLTDROID_READYFILE, value: /run/holtdroid/session-devices }
             - { name: HOLTDROID_NAMESPACE, value: {{ .Release.Namespace | quote }} }
             - { name: HOLTDROID_GPU, value: {{ $e.redroid.gpu | quote }} }
             - { name: HOLTDROID_SOCKET, value: {{ $e.sessionDevices.socket | quote }} }
@@ -393,15 +435,76 @@ spec:
             {{- toYaml $e.sessionDevices.resources | nindent 12 }}
           volumeMounts:
             - { name: nri, mountPath: {{ dir $e.sessionDevices.socket }} }
-            {{- with $e.redroid.gpu }}
-            - { name: gpu, mountPath: {{ . }}, readOnly: true }
+            - { name: ready, mountPath: /run/holtdroid }
+            {{- if $e.redroid.gpu }}
+            - { name: gpu, mountPath: {{ $e.redroid.gpu }}, readOnly: true }
+            {{- else }}
+            - { name: dma-heap, mountPath: /dev/dma_heap, readOnly: true }
             {{- end }}
       volumes:
         - name: nri
           hostPath: { path: {{ dir $e.sessionDevices.socket }}, type: Directory }
-        {{- with $e.redroid.gpu }}
+        - name: ready
+          hostPath: { path: /run/holtdroid/{{ .Release.Namespace }}, type: DirectoryOrCreate }
+        {{- if $e.redroid.gpu }}
         - name: gpu
-          hostPath: { path: {{ . }}, type: CharDevice }
+          hostPath: { path: {{ $e.redroid.gpu }}, type: CharDevice }
+        {{- else }}
+        - name: dma-heap
+          hostPath: { path: /dev/dma_heap, type: DirectoryOrCreate }
+        {{- end }}
+{{- end }}
+{{- if and (eq $e.mode "elastic") $e.elastic.spare }}
+---
+# Cluster Autoscaler and GKE add no nodes for priorities below -10.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}-session-spare
+  labels:
+    {{- include "holtdroid.labels" . | nindent 4 }}
+value: -10
+preemptionPolicy: Never
+description: Room kept free for the next Holtdroid sessions.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-session-spare
+  labels:
+    {{- include "holtdroid.labels" . | nindent 4 }}
+    app.kubernetes.io/component: session-spare
+spec:
+  replicas: {{ $e.elastic.spare }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      {{- include "holtdroid.selector" (dict "root" . "component" "session-spare") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "holtdroid.selector" (dict "root" . "component" "session-spare") | nindent 8 }}
+    spec:
+      {{- include "holtdroid.pod" (dict "root" .) | nindent 6 }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 0
+      priorityClassName: {{ .Release.Namespace }}-{{ $name }}-session-spare
+      nodeSelector:
+        {{- toYaml (merge (dict) $e.nodeSelector (dict "kubernetes.io/arch" ($e.arch | default "amd64"))) | nindent 8 }}
+      {{- with $e.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- range $container, $resources := dict "android" $e.redroid.resources "agent" $e.session.resources }}
+        - name: {{ $container }}
+          image: {{ $e.prepull.pauseImage }}
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml $resources | nindent 12 }}
         {{- end }}
 {{- end }}
 {{- if $e.nodeInfo.enabled }}

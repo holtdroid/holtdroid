@@ -7703,3 +7703,43 @@ already have Slack and GitLab.
 without one. Slack doesn't mark guests in its claims, so they get in.
 Removing someone at the provider takes effect at their next sign-in, not at
 once; an admin can delete them for that.
+
+### #246 — Elastic slots leave placement to the scheduler and the cluster's autoscaler
+
+**Context.** Slots were the matching nodes that exist, and a session's Pod
+was pinned to one of them. On EKS and GKE nodes should appear for a session
+and leave after it, but with no free slot no Pod was created, so an
+autoscaler saw nothing to do, and with no nodes there were no slots. The
+emulator provider also assumed `amd64`, while the cheap cloud nodes are ARM.
+
+**Decision.**
+
+- `mode: elastic` next to the default `mode: nodes`. It offers `slots` slots
+  named `elastic-<n>` whether or not nodes exist. Their Pods carry only
+  `nodeSelector`, the architecture and tolerations; adding nodes is left to
+  Karpenter, Cluster Autoscaler or GKE. Holtdroid calls no cloud API, so it
+  stays infrastructure-agnostic.
+- A Pod that no node has taken within `elastic.startTimeout` gets the phase
+  `Failed` from the provider, through `pods/status`. Only reporting the
+  session as failed would let a late node start it after the user gave up;
+  deleting the Pod would lose the reason.
+- On a node added for the Pod, the session-devices plugin and the session
+  start at once, and a container created before the plugin has no devices.
+  The plugin keeps touching a ready file on the node and an init container
+  waits for a fresh one, so a killed plugin's file doesn't count. Kubernetes has no ordering between a DaemonSet and other Pods, and a
+  startup taint would need a controller to remove it.
+- `elastic.spare` keeps room with placeholder Pods of priority -10, the lowest
+  that Cluster Autoscaler and GKE still add nodes for. Real sessions preempt
+  them.
+- A provider offers one architecture, `arch`, detected from the nodes in
+  `mode: nodes`: builds and WebViews are picked per provider.
+- `sessionDevices.kernelModules` and `installKernelModules` prepare nodes
+  whose image lacks binder, from a privileged init container. Off by default.
+- Sessions left from the other mode, or from a larger `slots`, take up free
+  slots until they end, so switching modes never exceeds the limit.
+
+**Consequences.** The first session on a new node waits for the node and the
+image pulls; `spare` buys that time back. How many sessions share a node
+follows from resource requests, not `slotsPerNode`. WebDriver's start timeout
+has to be raised by hand. A mixed `amd64`/`arm64` pool uses one architecture
+unless two Holtdroid providers are installed.

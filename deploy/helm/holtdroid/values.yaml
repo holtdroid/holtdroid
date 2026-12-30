@@ -181,7 +181,25 @@ providers:
   emulator:
     enabled: false
     name: emulator
-    # Maximum concurrent sessions over all nodes; 0 means no cap.
+    # nodes: slotsPerNode slots on every node that matches nodeSelector and
+    # exists right now. elastic: `slots` slots that belong to no node; their
+    # Pods go wherever they fit, and a cluster autoscaler (Karpenter, GKE,
+    # Cluster Autoscaler) adds nodes when none does, from zero if need be.
+    mode: nodes
+    # CPU architecture of the session nodes: amd64 or arm64. Empty: detected
+    # from the nodes in mode nodes, amd64 in mode elastic.
+    arch: ""
+    elastic:
+      # Slot labels, in order; the rest are "Device N".
+      names: []
+      # A session that no node has taken for this long fails.
+      startTimeout: 10m
+      # Room for this many more sessions is kept free by low-priority
+      # placeholder Pods, so the next launch doesn't wait for a node. A
+      # session evicts one, and the autoscaler adds a node for it again.
+      spare: 0
+    # Maximum concurrent sessions over all nodes; 0 means no cap (mode
+    # elastic needs a number).
     slots: 0
     # Sessions per node, unless nodes.<name>.slots says otherwise.
     slotsPerNode: 1
@@ -192,7 +210,8 @@ providers:
     # occurrences follow, ordered by node name. Empty: ordered by node name.
     fillOrder: []
     # Nodes that may run sessions; they need binder (CONFIG_ANDROID_BINDERFS)
-    # and a GPU with a Mesa driver (/dev/dri/renderD128).
+    # and either a GPU with a Mesa driver (/dev/dri/renderD128) or
+    # redroid.gpu: "".
     nodeSelector: {}
     tolerations: []
     # Where the provider's own Pod runs; nodeSelector above is for sessions.
@@ -210,6 +229,11 @@ providers:
       resources:
         requests: { cpu: 100m, memory: 256Mi }
         limits: { memory: 1Gi }
+      # Annotations of session Pods. These two keep Karpenter and Cluster
+      # Autoscaler from removing a node under a running session.
+      podAnnotations:
+        karpenter.sh/do-not-disrupt: "true"
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
     redroid:
       image:
         # The redroid image has its own repository and releases; its tags are
@@ -226,6 +250,8 @@ providers:
       # the default. 30 Hz halves what apps, WebGL and SurfaceFlinger draw.
       # Replaces `fps`; [60, 30] keeps 60 Hz as the default.
       refreshRates: [30, 60]
+      # The nodes' DRI render node. Empty: Android renders on the CPU, for
+      # nodes without a GPU such as most cloud machines.
       gpu: /dev/dri/renderD128
       # emptyDir for Android's /data.
       dataSize: 8Gi
@@ -301,6 +327,13 @@ providers:
     sessionDevices:
       # The runtime's NRI socket on the nodes.
       socket: /var/run/nri/nri.sock
+      # Kernel modules loaded on the node first, by a privileged init
+      # container, e.g. [binder_linux]. For nodes whose bootstrap can't load
+      # them.
+      kernelModules: []
+      # Install linux-modules-extra on the node with apt when they are
+      # missing (Ubuntu nodes; they need to reach the package archive).
+      installKernelModules: false
       resources:
         requests: { cpu: 1m, memory: 8Mi }
         limits: { memory: 32Mi }

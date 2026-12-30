@@ -35,7 +35,8 @@ On top of plain WebDriver a test can:
 - Starting a device takes about half a minute, much longer than a desktop
   browser. Give the client a read timeout of a few minutes; launches beyond
   the free devices wait in line within `webdriver.startTimeout` (5 minutes by
-  default).
+  default). Where a launch may have to wait for a new node, raise both
+  ([autoscaling](/configuration/autoscaling/#webdriver-and-ci)).
 
 ## A first session
 

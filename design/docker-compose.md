@@ -19,7 +19,7 @@ deployment") and listed under "Later" in [roadmap.md](roadmap.md).
 | Concern | `provider-emulator` (Kubernetes) | `provider-docker` |
 |---------|----------------------------------|-------------------|
 | Session state | Pod labels and annotations | Container labels (`holtdroid.session=…`) |
-| Slots | `slotsPerNode` on matching nodes | Fixed `slots` per host |
+| Slots | `slotsPerNode` on matching nodes, or `slots` bound to no node (`mode: elastic`) | Fixed `slots` per host |
 | Devices, capabilities, seccomp | `session-devices` NRI plugin | `device_cgroup_rules`, `cap_add`, `security_opt` set directly on the container |
 | VPN | `vpn` container in the Pod | sing-box container; redroid and the agent join it with `network_mode: container:<vpn>` |
 | Per-session secret | Secret with an ownerReference | Per-session volume, removed with the session |

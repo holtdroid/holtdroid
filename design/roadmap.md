@@ -334,6 +334,8 @@ Lay design mockups over the screen and find where the app differs (decision #106
 - [x] A shared VPN gateway for that deployment: the homelab `vpn-gateway` (namespace `downloads`) got SOCKS users `holtdroid-{bd,kz,lv,no,pl,ua}` (all its NordVPN endpoints; Bangladesh was added for Holtdroid) (see status.md)
 - [x] Wire those locations into the deployment's `provider-emulator` values (outbounds with the password from `secret/vpn` → `socks_holtdroid_password`, `vpn.resolver`, `vpn.direct` as the maintainer wants)
 - [ ] Fix whatever reality finds; feed it back into docs
+- [x] Elastic slots for node autoscalers, scale from zero, arm64 session nodes on Kubernetes, a warm reserve and docs for EKS and GKE (decision #246)
+- [ ] Run elastic mode on a live EKS and a live GKE cluster; confirm binder on GKE's Ubuntu image
 
 ## Phase 7 — Physical phones
 

@@ -34,9 +34,15 @@ import (
 )
 
 type Config struct {
-	Listen       string
-	Kubeconfig   string
-	Namespace    string
+	Listen     string
+	Kubeconfig string
+	Namespace  string
+	// Mode is ModeNodes (the default) or ModeElastic.
+	Mode string
+	// Arch is the CPU architecture of the session nodes, amd64 or arm64.
+	// Empty: detected from the nodes in ModeNodes, amd64 in ModeElastic.
+	Arch         string
+	Elastic      Elastic
 	Slots        int
 	SlotsPerNode int
 	NodeSelector string
@@ -54,12 +60,35 @@ type Config struct {
 	Redroid          Redroid
 	Resources        Resources
 	AgentResources   Resources
+	PodAnnotations   []Annotation
 	Nodes            map[string]Node
 	VPN              vpn.Config
 	Prepull          Prepull
 	SessionTelemetry SessionTelemetry
 	Maintenance      string
 	NodeInfo         NodeInfo
+}
+
+const (
+	// ModeNodes offers slotsPerNode slots on every matching node.
+	ModeNodes = "nodes"
+	// ModeElastic offers slots that belong to no node: the scheduler places
+	// their Pods, and a cluster autoscaler adds nodes for those that don't fit.
+	ModeElastic = "elastic"
+)
+
+// Elastic configures ModeElastic.
+type Elastic struct {
+	// Names label the slots, in order.
+	Names []string
+	// StartTimeout fails a session that no node has taken for this long.
+	StartTimeout time.Duration
+}
+
+// Annotation is a list entry because the config loader lower-cases map keys.
+type Annotation struct {
+	Name  string
+	Value string
 }
 
 // NodeInfo finds the node-info Pods that describe session nodes: a label
@@ -101,6 +130,8 @@ func DefaultConfig() Config {
 	return Config{
 		Listen:          ":8080",
 		Namespace:       "holtdroid",
+		Mode:            ModeNodes,
+		Elastic:         Elastic{StartTimeout: 10 * time.Minute},
 		SlotsPerNode:    1,
 		Image:           session.DefaultAgentImage,
 		ImagePullPolicy: string(corev1.PullIfNotPresent),
@@ -135,6 +166,29 @@ func (c Config) Validate() error {
 	}
 	if c.Slots < 0 || c.SlotsPerNode < 0 {
 		errs = append(errs, errors.New("slots and slotsPerNode must not be negative"))
+	}
+	switch c.Mode {
+	case ModeNodes:
+	case ModeElastic:
+		if c.Slots == 0 {
+			errs = append(errs, errors.New("mode elastic needs slots, the most sessions at once"))
+		}
+		if len(c.Nodes) > 0 || len(c.FillOrder) > 0 {
+			errs = append(errs, errors.New("nodes and fillOrder only apply to mode nodes"))
+		}
+		if c.Elastic.StartTimeout < time.Second {
+			errs = append(errs, errors.New("elastic.startTimeout must be at least 1s"))
+		}
+		if arch := selectedArch(c.NodeSelector); arch != "" && arch != cmp.Or(c.Arch, arch) {
+			errs = append(errs, fmt.Errorf("arch %q contradicts nodeSelector's %s=%s", c.Arch, corev1.LabelArchStable, arch))
+		} else if c.Arch == "" && arch != "" && arch != archAMD64 && arch != archARM64 {
+			errs = append(errs, fmt.Errorf("nodeSelector: %s %q must be amd64 or arm64", corev1.LabelArchStable, arch))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("mode %q must be nodes or elastic", c.Mode))
+	}
+	if c.Arch != "" && c.Arch != archAMD64 && c.Arch != archARM64 {
+		errs = append(errs, fmt.Errorf("arch %q must be amd64 or arm64", c.Arch))
 	}
 	if c.AgentPort <= 0 || c.AgentPort > 65535 {
 		errs = append(errs, fmt.Errorf("agentPort %d is not a port", c.AgentPort))
@@ -265,6 +319,9 @@ func New(cfg Config, kube kubernetes.Interface, sec vpn.Secrets, opts ...Option)
 		return nil, err
 	}
 	cfg.Redroid = cfg.Redroid.Normalize()
+	if cfg.Mode == ModeElastic {
+		cfg.Arch = cmp.Or(cfg.Arch, selectedArch(cfg.NodeSelector), archAMD64)
+	}
 	res, _ := cfg.Resources.requirements()
 	agentRes, _ := cfg.AgentResources.requirements()
 	nodeRes := map[string]corev1.ResourceRequirements{}
@@ -282,8 +339,16 @@ func New(cfg Config, kube kubernetes.Interface, sec vpn.Secrets, opts ...Option)
 	return p, nil
 }
 
-func (p *Provider) Capabilities(context.Context) (contract.Capabilities, error) {
-	return session.Capabilities(p.cfg.VPN, p.cfg.Redroid), nil
+func (p *Provider) Capabilities(ctx context.Context) (contract.Capabilities, error) {
+	arch := p.cfg.Arch
+	if arch == "" && p.cfg.Mode == ModeNodes {
+		nodes, err := p.eligibleNodes(ctx)
+		if err != nil {
+			return contract.Capabilities{}, err
+		}
+		arch = nodesArch(nodes)
+	}
+	return session.CapabilitiesForArch(p.cfg.VPN, p.cfg.Redroid, cmp.Or(arch, archAMD64)), nil
 }
 
 func (p *Provider) Capacity(ctx context.Context) (contract.Capacity, error) {
@@ -294,15 +359,12 @@ func (p *Provider) Capacity(ctx context.Context) (contract.Capacity, error) {
 type snapshot struct {
 	contract.Capacity
 	pods []corev1.Pod
-	// nodes holds the node of each slot, in the order of Slots.
-	nodes []corev1.Node
+	// places holds where each slot's session goes, in the order of Slots.
+	places []placement
+	nodes  map[string]corev1.Node
 }
 
 func (p *Provider) capacity(ctx context.Context) (snapshot, error) {
-	nodes, err := p.kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: p.selector.String()})
-	if err != nil {
-		return snapshot{}, fmt.Errorf("list nodes: %w", err)
-	}
 	pods, err := p.pods(ctx)
 	if err != nil {
 		return snapshot{}, err
@@ -311,14 +373,24 @@ func (p *Provider) capacity(ctx context.Context) (snapshot, error) {
 	if err != nil {
 		return snapshot{}, err
 	}
+	if p.cfg.Mode == ModeElastic {
+		s := p.elasticSlots(pods)
+		held.Apply(&s.Capacity)
+		return s, nil
+	}
+	eligible, err := p.eligibleNodes(ctx)
+	if err != nil {
+		return snapshot{}, err
+	}
+	arch := cmp.Or(p.cfg.Arch, nodesArch(eligible))
+	eligible = slices.DeleteFunc(eligible, func(n corev1.Node) bool { return nodeArch(n) != arch })
 	busy := map[string]bool{}
 	for _, pod := range pods {
 		busy[pod.Labels[labelSlot]] = true
 	}
-	eligible := slices.DeleteFunc(nodes.Items, func(n corev1.Node) bool { return !p.tolerates(n) })
-	slices.SortFunc(eligible, func(a, b corev1.Node) int { return cmp.Compare(a.Name, b.Name) })
 	c := contract.Capacity{Slots: []contract.Slot{}}
-	var slotNodes []corev1.Node
+	var places []placement
+	byName := map[string]corev1.Node{}
 	for _, e := range p.slotOrder(eligible) {
 		if p.cfg.Slots > 0 && len(c.Slots) == p.cfg.Slots {
 			break
@@ -333,10 +405,26 @@ func (p *Provider) capacity(ctx context.Context) (snapshot, error) {
 			state = contract.SlotOffline
 		}
 		c.Slots = append(c.Slots, contract.Slot{ID: id, Label: p.slotLabel(n.Name, e.n), Group: n.Name, State: state})
-		slotNodes = append(slotNodes, n)
+		places = append(places, placement{slot: id, node: n.Name, arch: arch})
+		byName[n.Name] = n
+	}
+	for _, pod := range pods {
+		if pod.Labels[labelNode] == "" && pod.Spec.NodeName != "" {
+			occupy(c.Slots, func(s contract.Slot) bool { return s.Group == pod.Spec.NodeName })
+		}
 	}
 	held.Apply(&c)
-	return snapshot{c, pods, slotNodes}, nil
+	return snapshot{c, pods, places, byName}, nil
+}
+
+func (p *Provider) eligibleNodes(ctx context.Context) ([]corev1.Node, error) {
+	nodes, err := p.kube.CoreV1().Nodes().List(ctx, metav1.ListOptions{LabelSelector: p.selector.String()})
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+	eligible := slices.DeleteFunc(nodes.Items, func(n corev1.Node) bool { return !p.tolerates(n) })
+	slices.SortFunc(eligible, func(a, b corev1.Node) int { return cmp.Compare(a.Name, b.Name) })
+	return eligible, nil
 }
 
 func (p *Provider) slotsOn(node string) int {
@@ -349,6 +437,9 @@ func (p *Provider) slotsOn(node string) int {
 func slotID(node string, i int) string { return node + "-" + strconv.Itoa(i) }
 
 func (p *Provider) slotLabelOf(node, slot string) string {
+	if node == "" {
+		return p.elasticLabelOf(slot)
+	}
 	if i, err := strconv.Atoi(strings.TrimPrefix(slot, node+"-")); err == nil && i > 0 {
 		return p.slotLabel(node, i)
 	}
@@ -476,7 +567,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 		return contract.Session{}, err
 	}
 
-	pod := p.renderPod(session.RandomID(), c.Slots[i].ID, c.nodes[i].Name, req, session.Device{Screen: screen, RefreshRate: refresh, Version: version, Image: image, Location: location}, p.now())
+	pod := p.renderPod(session.RandomID(), c.places[i], req, session.Device{Screen: screen, RefreshRate: refresh, Version: version, Image: image, Location: location}, p.now())
 	created, err := p.kube.CoreV1().Pods(p.cfg.Namespace).Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
 		return contract.Session{}, fmt.Errorf("create session pod: %w", err)
@@ -493,7 +584,7 @@ func (p *Provider) Create(ctx context.Context, req contract.CreateSession) (cont
 // session asks the agent of a running but not yet ready Pod for its stage,
 // so installing, instrumenting and a failure after boot show up in listings.
 func (p *Provider) session(ctx context.Context, pod corev1.Pod) contract.Session {
-	s := p.podSession(pod)
+	s := p.podSession(p.giveUp(ctx, pod))
 	if s.State != contract.StateBooting || s.AgentURL == "" {
 		return s
 	}

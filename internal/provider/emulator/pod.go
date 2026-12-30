@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"slices"
 	"strconv"
 	"time"
 
@@ -29,6 +30,7 @@ const (
 	annotationScreen       = "holtdroid/screen"
 	annotationAndroid      = "holtdroid/android"
 	annotationRefreshRate  = "holtdroid/refresh-rate"
+	annotationArch         = "holtdroid/arch"
 	annotationAppData      = "holtdroid/app-data"
 	annotationWebView      = "holtdroid/webview"
 	annotationSaveAppData  = "holtdroid/save-app-data"
@@ -38,6 +40,7 @@ const (
 	containerAndroid = session.ContainerAndroid
 	containerAgent   = session.ContainerAgent
 	containerVPN     = session.ContainerVPN
+	containerWait    = "wait-for-devices"
 	vpnConfigKey     = session.VPNConfigKey
 	hostnameLabel    = "kubernetes.io/hostname"
 	hostCgroup       = session.HostCgroup
@@ -51,7 +54,10 @@ var podSelector = map[string]string{
 func podName(id string) string { return "holtdroid-session-" + id }
 
 func sessionLabels(id, slot, node string) map[string]string {
-	l := map[string]string{labelSession: id, labelSlot: slot, labelNode: node}
+	l := map[string]string{labelSession: id, labelSlot: slot}
+	if node != "" {
+		l[labelNode] = node
+	}
 	maps.Copy(l, podSelector)
 	return l
 }
@@ -89,9 +95,9 @@ func (p *Provider) androidSecurity() *corev1.SecurityContext {
 	return sc
 }
 
-func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, dev session.Device, now time.Time) *corev1.Pod {
+func (p *Provider) renderPod(id string, at placement, req contract.CreateSession, dev session.Device, now time.Time) *corev1.Pod {
 	name := podName(id)
-	at := now.UTC().Format(time.RFC3339Nano)
+	created := now.UTC().Format(time.RFC3339Nano)
 	location := dev.Location
 
 	rawEnv := session.AgentEnv(session.Options{
@@ -101,7 +107,7 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		VPN:        p.cfg.VPN,
 		Telemetry:  p.cfg.SessionTelemetry,
 		HostCgroup: hostCgroup,
-	}, id, slot, req, dev, now)
+	}, id, at.slot, req, dev, now)
 	env := make([]corev1.EnvVar, 0, len(rawEnv)+1)
 	for _, e := range rawEnv {
 		env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
@@ -113,7 +119,7 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		}
 	}
 
-	resources, ok := p.nodeRes[node]
+	resources, ok := p.nodeRes[at.node]
 	if !ok {
 		resources = p.resources
 	}
@@ -190,7 +196,18 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		pullSecrets = append(pullSecrets, corev1.LocalObjectReference{Name: s})
 	}
 
-	annotations := map[string]string{
+	var initContainers []corev1.Container
+	if at.node == "" && !p.cfg.Redroid.Privileged {
+		wait, volume := waitForDevices(agentImage, agentPull, p.cfg.Namespace, p.cfg.Elastic.StartTimeout)
+		initContainers = append(initContainers, wait)
+		volumes = append(volumes, volume)
+	}
+
+	annotations := map[string]string{}
+	for _, a := range p.cfg.PodAnnotations {
+		annotations[a.Name] = a.Value
+	}
+	maps.Copy(annotations, map[string]string{
 		annotationOwner:        req.Owner,
 		annotationPackage:      req.Package,
 		annotationArtifactRef:  req.ArtifactRef,
@@ -198,9 +215,10 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 		annotationScreen:       dev.Screen.ID,
 		annotationAndroid:      dev.Version,
 		annotationRefreshRate:  strconv.Itoa(dev.RefreshRate),
-		annotationCreatedAt:    at,
-		annotationLastActivity: at,
-	}
+		annotationCreatedAt:    created,
+		annotationLastActivity: created,
+		annotationArch:         at.arch,
+	})
 	if req.AppData != nil {
 		annotations[annotationAppData] = string(req.AppData.Kind())
 	}
@@ -217,7 +235,7 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 	return &corev1.Pod{
 		Name:        name,
 		Namespace:   p.cfg.Namespace,
-		Labels:      sessionLabels(id, slot, node),
+		Labels:      sessionLabels(id, at.slot, at.node),
 		Annotations: annotations,
 		Spec: corev1.PodSpec{
 			RestartPolicy:                 corev1.RestartPolicyNever,
@@ -231,13 +249,14 @@ func (p *Provider) renderPod(id, slot, node string, req contract.CreateSession, 
 				NodeAffinity: &corev1.NodeAffinity{
 					RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
 						NodeSelectorTerms: []corev1.NodeSelectorTerm{{
-							MatchExpressions: []corev1.NodeSelectorRequirement{{Key: hostnameLabel, Operator: corev1.NodeSelectorOpIn, Values: []string{node}}},
+							MatchExpressions: p.nodeRequirements(at),
 						}},
 					},
 				},
 			},
-			Containers: containers,
-			Volumes:    volumes,
+			InitContainers: initContainers,
+			Containers:     containers,
+			Volumes:        volumes,
 		},
 	}
 }
@@ -296,7 +315,7 @@ func (p *Provider) podSession(pod corev1.Pod) contract.Session {
 		State:        state,
 		Reason:       reason,
 		Detail:       detail,
-		Capabilities: session.SlotCapabilities(p.cfg.Redroid, a[annotationScreen], a[annotationRefreshRate], a[annotationAndroid]),
+		Capabilities: slotCapabilities(p.cfg.Redroid, a),
 		AgentURL:     agentURL,
 		TunnelURL:    tunnelURL,
 		CreatedAt:    created,
@@ -354,12 +373,18 @@ func podState(pod corev1.Pod) (contract.SessionState, string) {
 
 // pending explains what a Pod that hasn't started its device waits for.
 func pending(pod corev1.Pod) string {
+	if _, waiting := unscheduled(pod); waiting && isElastic(pod) {
+		return "Waiting for a node, the cluster may be starting one"
+	}
 	for _, c := range pod.Status.Conditions {
 		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse {
 			return cmp.Or("Waiting for the node: "+c.Message, "Waiting for the node")
 		}
 	}
-	for _, cs := range pod.Status.ContainerStatuses {
+	for _, cs := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
+		if cs.Name == containerWait && cs.State.Running != nil {
+			return "Preparing the node for Android"
+		}
 		w := cs.State.Waiting
 		if cs.Name == containerVPN || w == nil {
 			continue
@@ -379,8 +404,8 @@ func pending(pod corev1.Pod) string {
 }
 
 func terminated(pod corev1.Pod) string {
-	for _, cs := range pod.Status.ContainerStatuses {
-		if t := cs.State.Terminated; t != nil {
+	for _, cs := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
+		if t := cs.State.Terminated; t != nil && (cs.Name != containerWait || t.ExitCode != 0) {
 			return fmt.Sprintf("%s exited with code %d: %s", cs.Name, t.ExitCode, cmp.Or(t.Message, t.Reason))
 		}
 	}

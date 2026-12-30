@@ -1,0 +1,198 @@
+metadata:
+  annotations:
+    holtdroid/android: "15"
+    holtdroid/arch: arm64
+    holtdroid/artifact-ref: slack/C1/F1/app.apk@1f2e
+    holtdroid/created-at: "2026-10-17T12:00:00Z"
+    holtdroid/devices: nri
+    holtdroid/last-activity: "2026-10-17T12:00:00Z"
+    holtdroid/location: ""
+    holtdroid/owner: otter
+    holtdroid/package: com.example.app
+    holtdroid/refresh-rate: "30"
+    holtdroid/screen: classic
+    karpenter.sh/do-not-disrupt: "true"
+  labels:
+    app.kubernetes.io/managed-by: holtdroid-provider-emulator
+    app.kubernetes.io/name: holtdroid-session
+    holtdroid/session: 0a1b2c3d4e
+    holtdroid/slot: elastic-2
+  name: holtdroid-session-0a1b2c3d4e
+  namespace: holtdroid
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: kubernetes.io/arch
+            operator: In
+            values:
+            - arm64
+          - key: holtdroid/sessions
+            operator: In
+            values:
+            - "true"
+  automountServiceAccountToken: false
+  containers:
+  - args:
+    - qemu=1
+    - androidboot.hardware=redroid
+    - androidboot.use_memfd=true
+    - androidboot.redroid_gpu_mode=host
+    - androidboot.redroid_gpu_node=/dev/dri/renderD128
+    - androidboot.redroid_width=1080
+    - androidboot.redroid_height=1920
+    - androidboot.redroid_dpi=480
+    - androidboot.redroid_fps=30
+    image: ghcr.io/holtdroid/holtdroid-redroid:15
+    imagePullPolicy: IfNotPresent
+    name: android
+    resources:
+      limits:
+        memory: 3Gi
+      requests:
+        cpu: 500m
+        memory: 1536Mi
+    securityContext:
+      appArmorProfile:
+        type: Unconfined
+      capabilities:
+        add:
+        - CHOWN
+        - DAC_OVERRIDE
+        - DAC_READ_SEARCH
+        - FOWNER
+        - FSETID
+        - KILL
+        - SETGID
+        - SETUID
+        - SETPCAP
+        - NET_BIND_SERVICE
+        - NET_ADMIN
+        - NET_RAW
+        - IPC_LOCK
+        - SYS_CHROOT
+        - SYS_PTRACE
+        - SYS_ADMIN
+        - SYS_BOOT
+        - SYS_NICE
+        - SYS_RESOURCE
+        - WAKE_ALARM
+        - BLOCK_SUSPEND
+        - BPF
+        drop:
+        - ALL
+      runAsGroup: 0
+      runAsUser: 0
+      seccompProfile:
+        type: RuntimeDefault
+    volumeMounts:
+    - mountPath: /data
+      name: data
+  - env:
+    - name: HOLTDROID_LISTEN
+      value: :18580
+    - name: HOLTDROID_TUNNELLISTEN
+      value: :18581
+    - name: HOLTDROID_ARTIFACTURL
+      value: http://holtdroid-api-internal:8081/internal/artifacts/abc
+    - name: HOLTDROID_PACKAGE
+      value: com.example.app
+    - name: HOLTDROID_SESSION__ID
+      value: 0a1b2c3d4e
+    - name: HOLTDROID_SESSION__OWNER
+      value: otter
+    - name: HOLTDROID_SESSION__ARTIFACTREF
+      value: slack/C1/F1/app.apk@1f2e
+    - name: HOLTDROID_SESSION__SLOT
+      value: elastic-2
+    - name: HOLTDROID_SESSION__CREATEDAT
+      value: "2026-10-17T12:00:00Z"
+    - name: HOLTDROID_ADBSHELL
+      value: allowlist
+    - name: HOLTDROID_REDROID__DEXOPT
+      value: skip
+    - name: ANDROID_ADB_SERVER_PORT
+      value: "5038"
+    - name: HOLTDROID_HOSTCGROUP
+      value: /host/cgroup
+    - name: HOLTDROID_PODUID
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.uid
+    - name: HOLTDROID_DATALIMIT
+      value: "8589934592"
+    image: ghcr.io/holtdroid/holtdroid-session:0123abc
+    imagePullPolicy: IfNotPresent
+    name: agent
+    ports:
+    - containerPort: 18580
+      name: agent
+    - containerPort: 18581
+      name: tunnel
+    readinessProbe:
+      httpGet:
+        path: /v1/health
+        port: agent
+      periodSeconds: 2
+    resources:
+      limits:
+        memory: 1Gi
+      requests:
+        cpu: 100m
+        memory: 256Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+    volumeMounts:
+    - mountPath: /host/cgroup
+      name: cgroup
+      readOnly: true
+  enableServiceLinks: false
+  initContainers:
+  - command:
+    - sh
+    - -c
+    - |-
+      i=0
+      until [ -n "$(find /run/holtdroid/session-devices -newermt '15 seconds ago' 2>/dev/null)" ]; do
+        i=$((i+1))
+        if [ $i -gt 600 ]; then
+          echo "the session-devices plugin didn't come up on the node, see its Pod's log" > /dev/termination-log
+          exit 1
+        fi
+        sleep 1
+      done
+    image: ghcr.io/holtdroid/holtdroid-session:0123abc
+    imagePullPolicy: IfNotPresent
+    name: wait-for-devices
+    resources: {}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+    volumeMounts:
+    - mountPath: /run/holtdroid
+      name: session-devices
+      readOnly: true
+  restartPolicy: Never
+  securityContext:
+    supplementalGroupsPolicy: Strict
+  terminationGracePeriodSeconds: 5
+  volumes:
+  - emptyDir:
+      sizeLimit: 8Gi
+    name: data
+  - hostPath:
+      path: /sys/fs/cgroup
+      type: Directory
+    name: cgroup
+  - hostPath:
+      path: /run/holtdroid/holtdroid
+      type: DirectoryOrCreate
+    name: session-devices
+status: {}
