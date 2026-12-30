@@ -423,8 +423,8 @@ func TestRecordingExport(t *testing.T) {
 }
 
 func TestRecordingShorterThanTheMinimumIsDropped(t *testing.T) {
-	h := newRecordingHarness(t, func(c *RecordingsConfig) { c.MinDuration = 2 * time.Second })
-	if l := h.recordings("alice"); l.MinDuration != 2 {
+	h := newRecordingHarness(t, func(c *RecordingsConfig) { c.MinDuration = 4 * time.Second })
+	if l := h.recordings("alice"); l.MinDuration != 4 {
 		t.Fatalf("minDuration in the list: %d", l.MinDuration)
 	}
 
@@ -445,7 +445,7 @@ func TestRecordingShorterThanTheMinimumIsDropped(t *testing.T) {
 	}
 
 	long := launch()
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(4500 * time.Millisecond)
 	h.stop("alice", long.ID)
 	if items := h.recordings("alice").Items; len(items) != 1 || items[0].State != string(contract.RecordingDone) {
 		t.Fatalf("a long enough recording: %+v", items)
